@@ -21,12 +21,13 @@ public struct Capabilities: Sendable {
         let info = try response.elements(2)
         channel = try info[0].number
         guard channel > 0, case .map(let metadata) = info[1],
-              case .map(let version) = metadata["version"],
-              case .int(let major) = version["major"], case .int(let minor) = version["minor"],
-              case .int(let patch) = version["patch"], case .int(let level) = version["api_level"],
-              case .map(let types) = metadata["types"], case .map(let buffer) = types["Buffer"],
-              case .int(let id) = buffer["id"], let bufferType = Int8(exactly: id),
-              case .array(let options) = metadata["ui_options"] else {
+            case .map(let version) = metadata["version"],
+            case .int(let major) = version["major"], case .int(let minor) = version["minor"],
+            case .int(let patch) = version["patch"], case .int(let level) = version["api_level"],
+            case .map(let types) = metadata["types"], case .map(let buffer) = types["Buffer"],
+            case .int(let id) = buffer["id"], let bufferType = Int8(exactly: id),
+            case .array(let options) = metadata["ui_options"]
+        else {
             throw NeovimError.malformed("missing API metadata")
         }
         self.version = "\(major).\(minor).\(patch)"

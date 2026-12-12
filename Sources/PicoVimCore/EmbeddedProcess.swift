@@ -1,9 +1,9 @@
 import Foundation
 
 #if canImport(Darwin)
-import Darwin
+    import Darwin
 #else
-import Glibc
+    import Glibc
 #endif
 
 struct EmbeddedProcess {
@@ -16,18 +16,22 @@ struct EmbeddedProcess {
         // the parent suppress SIGPIPE locally without changing app signal handlers.
         var descriptors: [Int32] = [-1, -1]
         #if canImport(Darwin)
-        let stream = SOCK_STREAM
+            let stream = SOCK_STREAM
         #else
-        let stream = Int32(SOCK_STREAM.rawValue | SOCK_CLOEXEC.rawValue)
+            let stream = Int32(SOCK_STREAM.rawValue | SOCK_CLOEXEC.rawValue)
         #endif
         guard socketpair(AF_UNIX, stream, 0, &descriptors) == 0 else { throw Self.systemError() }
         channel = FileHandle(fileDescriptor: descriptors[0], closeOnDealloc: true)
         let child = FileHandle(fileDescriptor: descriptors[1], closeOnDealloc: true)
         #if canImport(Darwin)
-        var enabled: Int32 = 1
-        guard setsockopt(descriptors[0], SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout.size(ofValue: enabled))) == 0,
-              fcntl(descriptors[0], F_SETFD, FD_CLOEXEC) == 0,
-              fcntl(descriptors[1], F_SETFD, FD_CLOEXEC) == 0 else { throw Self.systemError() }
+            var enabled: Int32 = 1
+            guard
+                setsockopt(
+                    descriptors[0], SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout.size(ofValue: enabled)))
+                    == 0,
+                fcntl(descriptors[0], F_SETFD, FD_CLOEXEC) == 0,
+                fcntl(descriptors[1], F_SETFD, FD_CLOEXEC) == 0
+            else { throw Self.systemError() }
         #endif
 
         let errors = Pipe()
@@ -67,9 +71,9 @@ struct EmbeddedProcess {
 
     func writeChunk(_ bytes: Data) throws -> Int {
         #if canImport(Darwin)
-        let flags: Int32 = 0
+            let flags: Int32 = 0
         #else
-        let flags = Int32(MSG_NOSIGNAL)
+            let flags = Int32(MSG_NOSIGNAL)
         #endif
         while true {
             let count = bytes.withUnsafeBytes { send(channel.fileDescriptor, $0.baseAddress, $0.count, flags) }

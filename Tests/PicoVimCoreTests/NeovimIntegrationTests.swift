@@ -4,18 +4,18 @@ import Testing
 
 @testable import PicoVimCore
 
-private extension NeovimSession {
-    func command(_ command: String) async throws {
+extension NeovimSession {
+    fileprivate func command(_ command: String) async throws {
         try await rpc.call("nvim_command", [.string(command)])
     }
 
-    func lua(_ code: String) async throws -> Value {
+    fileprivate func lua(_ code: String) async throws -> Value {
         try await rpc.call("nvim_exec_lua", [.string(code), .array([])])
     }
 }
 
-private extension Frame {
-    func text(at window: EditorState.Window) -> String {
+extension Frame {
+    fileprivate func text(at window: EditorState.Window) -> String {
         guard rows.indices.contains(window.row), (0..<width).contains(window.column) else { return "" }
         return rows[window.row].dropFirst(window.column).prefix(window.width).map(\.text).joined()
     }
