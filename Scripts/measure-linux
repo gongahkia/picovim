@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure embedded startup, idle resources and serial scrolling on Linux."""
+"""Measure embedded startup, idle resources, scrolling and presentation on Linux."""
 
 import json
 import math
@@ -100,10 +100,41 @@ def scrolling_sample():
             raise RuntimeError("scroll probe failed")
 
 
+def presentation_sample():
+    command = [str(PROBE), "--presentation", "--sample"]
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as client:
+        for size in [(80, 24), (160, 50), (240, 80), (320, 100)]:
+            for checkpoint in (10, 200):
+                sample = json.loads(client.stdout.readline())
+                if (sample["columns"], sample["rows"]) != size or sample["completed"] != checkpoint:
+                    raise RuntimeError("unexpected presentation checkpoint")
+                time.sleep(0.25)
+                members = snapshot(client.pid)
+                if len(members) < 2:
+                    raise RuntimeError("missing Neovim process")
+                if checkpoint == 10:
+                    print(f"{size[0]}x{size[1]}, {sample['highlights']} highlights")
+                for label, usage in [("probe", members[client.pid]), ("tree", totals(members))]:
+                    print(f"  {checkpoint} frames, {label}: PSS {usage.pss} KiB, "
+                          f"anonymous PSS {usage.anonymous} KiB, SwapPss {usage.swap} KiB")
+                client.stdin.write(b"\n")
+                client.stdin.flush()
+            for key in ("resolvePalette", "prepare", "scrollToFlush", "resizeToFlush"):
+                print(f"  {key}: median {sample[key]['medianMS']:.4f} ms, p95 {sample[key]['p95MS']:.4f} ms")
+            print(f"  Checksum {sample['checksum']}")
+        if client.wait(timeout=10) != 0:
+            raise RuntimeError("presentation probe failed")
+
+
 def main():
     if not sys.platform.startswith("linux") or not PROBE.is_file():
         sys.exit("Run swift build -c release on Linux first")
     print(f"One-minute load at start {os.getloadavg()[0]:.2f} on {os.cpu_count()} logical CPUs")
+    if sys.argv[1:] == ["--presentation"]:
+        presentation_sample()
+        return
+    if len(sys.argv) != 1:
+        sys.exit("usage: Scripts/measure-linux [--presentation]")
     samples = [
         json.loads(subprocess.check_output(COMMAND, input=b"", timeout=20))
         for _ in range(21)
