@@ -1,4 +1,7 @@
 public struct Frame: Sendable, Equatable {
+    package static let maxAxis = 8192
+    package static let maxCells = 1_048_576
+
     public struct Cell: Sendable, Equatable {
         /// An empty string is the continuation cell of a wide character.
         public let text: String
@@ -11,18 +14,33 @@ public struct Frame: Sendable, Equatable {
         public let column: Int
     }
 
+    public struct CursorStyle: Sendable, Equatable {
+        public enum Shape: String, Sendable { case block, vertical, horizontal }
+        public let shape: Shape
+        public let percentage: Int
+        public let highlight: Int
+
+        static let block = Self(shape: .block, percentage: 100, highlight: 0)
+    }
+
     public struct Highlight: Sendable, Equatable {
         public let foreground: Int?
         public let background: Int?
         public let special: Int?
+        public let blend: Int?
         public let traits: Set<String>
     }
 
     public fileprivate(set) var sequence = 0
     public fileprivate(set) var rows: [[Cell]] = []
     public fileprivate(set) var cursor: Cursor?
+    public fileprivate(set) var cursorStyle = CursorStyle.block
+    public fileprivate(set) var cursorHidden = false
     public fileprivate(set) var mode = ""
+    public fileprivate(set) var guiFont = ""
+    public fileprivate(set) var lineSpace = 0
     public fileprivate(set) var highlights: [Int: Highlight] = [:]
+    package fileprivate(set) var highlightRevision = 0
     public var width: Int { rows.first?.count ?? 0 }
     public var height: Int { rows.count }
 }
@@ -31,10 +49,12 @@ public struct Frame: Sendable, Equatable {
 // between snapshots until a subsequent update writes to them.
 struct LineGrid {
     private var frame = Frame()
+    private var cursorStyles: [Frame.CursorStyle] = []
+    private var modeIndex = 0
 
     static func validateSize(width: Int, height: Int) throws {
-        guard width > 0, height > 0, height <= 8192, width <= 8192,
-            width <= 1_048_576 / height
+        guard width > 0, height > 0, height <= Frame.maxAxis, width <= Frame.maxAxis,
+            width <= Frame.maxCells / height
         else {
             throw NeovimError.malformed("unsupported grid size \(width) x \(height)")
         }
@@ -112,30 +132,60 @@ struct LineGrid {
         case "default_colors_set":
             let args = try tuple.elements(3)
             frame.highlights[0] = try .init(
-                foreground: args[0].number, background: args[1].number, special: args[2].number, traits: [])
+                foreground: args[0].number, background: args[1].number, special: args[2].number, blend: nil, traits: [])
+            frame.highlightRevision += 1
         case "hl_attr_define":
             let args = try tuple.elements(2)
             guard case .map(let attributes) = args[1] else { throw NeovimError.malformed("highlight attributes") }
             let id = try args[0].number
+            guard id >= 0 else { throw NeovimError.malformed("negative highlight ID") }
+            guard id != 0 else { return }  // reserved for default_colors_set
             frame.highlights[id] = try .init(
                 foreground: attributes["foreground"]?.number, background: attributes["background"]?.number,
-                special: attributes["special"]?.number,
+                special: attributes["special"]?.number, blend: attributes["blend"]?.number,
                 traits: Set(attributes.compactMap { $1 == .bool(true) ? $0 : nil }))
+            frame.highlightRevision += 1
+        case "mode_info_set":
+            let args = try tuple.elements(2)
+            let styles = try args[1].elements()
+            cursorStyles = try args[0].flag ? styles.map(Self.cursorStyle) : []
         case "mode_change":
-            frame.mode = try tuple.elements(1)[0].text
+            let args = try tuple.elements(2)
+            frame.mode = try args[0].text
+            modeIndex = try args[1].number
+            guard modeIndex >= 0 else { throw NeovimError.malformed("negative mode index") }
+        case "busy_start", "busy_stop":
+            _ = try tuple.elements()
+            frame.cursorHidden = name == "busy_start"
         case "option_set":
             let args = try tuple.elements(2)
-            if args[0] == .string("ext_linegrid"), args[1] != .bool(true) {
+            switch args[0] {
+            case .string("guifont"): frame.guiFont = try args[1].text
+            case .string("linespace"): frame.lineSpace = try args[1].number
+            case .string("ext_linegrid") where args[1] != .bool(true):
                 throw NeovimError.incompatible("ext_linegrid was disabled")
+            default: break
             }
         case "flush":
             _ = try tuple.elements()
             guard !frame.rows.isEmpty else { throw NeovimError.malformed("flush before grid_resize") }
+            frame.cursorStyle = cursorStyles.indices.contains(modeIndex) ? cursorStyles[modeIndex] : .block
             frame.sequence += 1
             publish(frame)
         default:
             break
         }
+    }
+
+    private static func cursorStyle(_ value: Value) throws -> Frame.CursorStyle {
+        guard case .map(let info) = value else { throw NeovimError.malformed("mode properties") }
+        let shape = try Frame.CursorStyle.Shape(rawValue: info["cursor_shape"]?.text ?? "block") ?? .block
+        let percent = try info["cell_percentage"]?.number ?? 0
+        let highlight = try info["attr_id"]?.number ?? 0
+        guard percent >= 0, highlight >= 0 else { throw NeovimError.malformed("cursor style") }
+        // Neovim accepts e.g. ver150. Preserve its value and clip at draw time.
+        // A block generally arrives with percentage zero. Some modes have no shape fields.
+        return .init(shape: shape, percentage: shape == .block || percent == 0 ? 100 : percent, highlight: highlight)
     }
 
     private mutating func scroll(_ args: [Value]) throws {
