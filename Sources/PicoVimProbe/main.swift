@@ -2,43 +2,73 @@ import Foundation
 import IsolatedNeovim
 import PicoVimCore
 
+private struct Sample: Encodable {
+    let version: String
+    let firstFlushMS: Double
+    let inputAcceptedMS: Double
+    let keyToFlushMS: Double
+}
+
+func milliseconds(_ start: ContinuousClock.Instant, _ end: ContinuousClock.Instant) -> Double {
+    let elapsed = start.duration(to: end).components
+    return Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
+}
+
 do {
-    try await withProfile(
-        config: """
-            vim.keymap.set('n', '<F6>', 'iPicoVim via init.lua<Esc>')
-            """
-    ) { profile in
+    let arguments = Array(CommandLine.arguments.dropFirst())
+    guard arguments.isEmpty || arguments == ["--sample"] || arguments == ["--scroll"] else {
+        throw NeovimError.transport("usage: picovim-probe [--sample | --scroll]")
+    }
+    let sampling = !arguments.isEmpty
+    let scroll = arguments == ["--scroll"]
+    let config = scroll ? "vim.o.wrap = false" : "vim.keymap.set('n', '<F6>', 'iPicoVim via init.lua<Esc>')"
+    try await withProfile(config: config) { profile in
         let start = ContinuousClock.now
         let editor = try await profile.launch()
         do {
+            if scroll {
+                try await measureScrolling(in: profile, editor: editor)
+                try await editor.shutdown()
+                return
+            }
             let initial = try await nextMatch(in: editor.frames, "first flush")
             let ready = ContinuousClock.now
             try await editor.input("<F6>")
+            let accepted = ContinuousClock.now
             let edited = try await nextMatch(in: editor.frames, "mapped input") { frame in
                 frame.rows[0].map(\.text).joined().hasPrefix("PicoVim via init.lua")
             }
-            let displayed = ContinuousClock.now
+            let flushed = ContinuousClock.now
             let state = try await editor.state()
             guard let cursor = edited.cursor else { throw NeovimError.malformed("missing cursor") }
             let api = editor.capabilities
-            print("Neovim \(api.version) · API \(api.apiLevel) · channel \(api.channel) · ext_linegrid")
-            print(
-                "\(initial.width)×\(initial.height) · frame \(edited.sequence) · cursor (\(cursor.row), \(cursor.column))"
-            )
-            print(
-                "\(state.listedBuffers.count) listed buffer(s) · \(state.tabpages.flatMap(\.windows).count) window(s) · \(state.tabpages.count) tabpage(s)"
-            )
-            print(edited.rows[0].map(\.text).joined().trimmingCharacters(in: .whitespaces))
-            print(
-                "Launch to first flush \(start.duration(to: ready)) · key to matching flush \(ready.duration(to: displayed))"
-            )
+            let sample = Sample(
+                version: api.version, firstFlushMS: milliseconds(start, ready),
+                inputAcceptedMS: milliseconds(start, accepted), keyToFlushMS: milliseconds(ready, flushed))
+            if sampling {
+                // Keep the process tree alive until the external sampler closes stdin.
+                FileHandle.standardOutput.write(try JSONEncoder().encode(sample) + Data([10]))
+                _ = readLine()
+            } else {
+                print("Neovim \(api.version) · API \(api.apiLevel) · channel \(api.channel) · ext_linegrid")
+                print(
+                    "\(initial.width)×\(initial.height) · frame \(edited.sequence) · cursor (\(cursor.row), \(cursor.column))"
+                )
+                let windows = state.tabpages.flatMap(\.windows).count
+                print(
+                    "\(state.listedBuffers.count) listed buffer(s) · \(windows) window(s) · \(state.tabpages.count) tabpage(s)"
+                )
+                print(edited.rows[0].map(\.text).joined().trimmingCharacters(in: .whitespaces))
+                print(
+                    "Launch to first flush \(sample.firstFlushMS) ms · key to matching flush \(sample.keyToFlushMS) ms")
+            }
             try await editor.shutdown(discardChanges: true)
         } catch {
             try? await editor.shutdown(discardChanges: true)
             throw error
         }
     }
-    print("Neovim exited cleanly.")
+    if !sampling { print("Neovim exited cleanly.") }
 } catch {
     FileHandle.standardError.write(Data("picovim-probe: \(error)\n".utf8))
     exit(1)

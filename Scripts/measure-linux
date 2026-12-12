@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Measure embedded startup, idle resources and serial scrolling on Linux."""
+
+import json
+import math
+import os
+from pathlib import Path
+import statistics
+import subprocess
+import sys
+import time
+from typing import NamedTuple
+
+ROOT = Path(__file__).resolve().parents[1]
+PROBE = ROOT / ".build/release/picovim-probe"
+COMMAND = [str(PROBE), "--sample"]
+
+
+class Resources(NamedTuple):
+    rss: int
+    pss: int
+    anonymous: int
+    swap: int
+    ticks: int
+
+
+def snapshot(root):
+    # A subprocess can belong to any thread in the parent.
+    members = {}
+    pending = [root]
+    while pending:
+        pid = pending.pop()
+        proc = Path("/proc") / str(pid)
+        for task in (proc / "task").iterdir():
+            pending.extend(map(int, (task / "children").read_text().split()))
+        memory = {}
+        for line in (proc / "smaps_rollup").read_text().splitlines():
+            if line.startswith(("Rss:", "Pss:", "Pss_Anon:", "SwapPss:")):
+                name, amount, _unit = line.split()
+                memory[name] = int(amount)
+        fields = (proc / "stat").read_text().rsplit(")", 1)[1].split()
+        members[pid] = Resources(
+            memory["Rss:"], memory["Pss:"], memory["Pss_Anon:"], memory["SwapPss:"],
+            int(fields[11]) + int(fields[12]),
+        )
+    return members
+
+
+def totals(members):
+    return Resources(*(sum(field) for field in zip(*members.values())))
+
+
+def idle_sample():
+    with subprocess.Popen(COMMAND, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as client:
+        json.loads(client.stdout.readline())
+        time.sleep(1)
+        start = time.monotonic()
+        before = snapshot(client.pid)
+        time.sleep(10)
+        after = snapshot(client.pid)
+        elapsed = time.monotonic() - start
+        client.stdin.close()
+        if client.wait(timeout=10) != 0:
+            raise RuntimeError("idle probe failed")
+    if len(before) < 2 or before.keys() != after.keys():
+        raise RuntimeError("incomplete or changing process tree, retry the idle sample")
+    ticks = os.sysconf("SC_CLK_TCK")
+    print(f"Idle interval {elapsed:.3f} s, {ticks} CPU ticks/s, {len(after)} processes")
+    for label, old, new in [
+        ("probe", before[client.pid], after[client.pid]),
+        ("whole tree", totals(before), totals(after)),
+    ]:
+        delta = new.ticks - old.ticks
+        print(f"{label}: RSS {new.rss} KiB, PSS {new.pss} KiB, SwapPss {new.swap} KiB, "
+              f"{delta} CPU ticks ({delta / ticks / elapsed:.3%} of a core)")
+
+
+def scrolling_sample():
+    command = [str(PROBE), "--scroll"]
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as client:
+        for checkpoint in (2000, 20000):
+            sample = json.loads(client.stdout.readline())
+            if sample["completed"] != checkpoint:
+                raise RuntimeError("unexpected scroll checkpoint")
+            # Use the same idle interval before comparing both checkpoints.
+            time.sleep(6)
+            members = snapshot(client.pid)
+            if len(members) < 2:
+                raise RuntimeError("missing Neovim process")
+            if checkpoint == 2000:
+                print(f"10 MB file to first matching flush: {sample['openMS']:.3f} ms")
+            print(f"After {checkpoint} lines: interval median {sample['medianMS']:.3f} ms, "
+                  f"p95 {sample['p95MS']:.3f} ms")
+            for label, usage in [("probe", members[client.pid]), ("whole tree", totals(members))]:
+                print(f"{label}: PSS {usage.pss} KiB, anonymous PSS {usage.anonymous} KiB, "
+                      f"SwapPss {usage.swap} KiB")
+            client.stdin.write(b"\n")
+            client.stdin.flush()
+        if client.wait(timeout=10) != 0:
+            raise RuntimeError("scroll probe failed")
+
+
+def main():
+    if not sys.platform.startswith("linux") or not PROBE.is_file():
+        sys.exit("Run swift build -c release on Linux first")
+    print(f"One-minute load at start {os.getloadavg()[0]:.2f} on {os.cpu_count()} logical CPUs")
+    samples = [
+        json.loads(subprocess.check_output(COMMAND, input=b"", timeout=20))
+        for _ in range(21)
+    ]
+    print(f"Neovim {samples[0]['version']}, 1 initial + 20 subsequent launches")
+    for key in ("firstFlushMS", "inputAcceptedMS", "keyToFlushMS"):
+        values = sorted(sample[key] for sample in samples[1:])
+        p95 = values[math.ceil(0.95 * len(values)) - 1]
+        print(f"{key}: initial {samples[0][key]:.3f}, median {statistics.median(values):.3f}, p95 {p95:.3f}")
+    idle_sample()
+    scrolling_sample()
+
+
+if __name__ == "__main__":
+    main()

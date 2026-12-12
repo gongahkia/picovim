@@ -52,13 +52,19 @@ package func nextMatch<T: Sendable>(
     in stream: AsyncThrowingStream<T, Error>, _ description: String,
     matching: @Sendable @escaping (T) -> Bool = { _ in true }
 ) async throws -> T {
+    try await withTimeout(.seconds(5), description) {
+        for try await item in stream where matching(item) { return item }
+        throw NeovimError.closed
+    }
+}
+
+package func withTimeout<T: Sendable>(
+    _ duration: Duration, _ description: String, operation: @escaping @Sendable () async throws -> T
+) async throws -> T {
     try await withThrowingTaskGroup(of: T.self) { group in
+        group.addTask(operation: operation)
         group.addTask {
-            for try await item in stream where matching(item) { return item }
-            throw NeovimError.closed
-        }
-        group.addTask {
-            try await Task.sleep(for: .seconds(5))
+            try await Task.sleep(for: duration)
             throw NeovimError.timeout(description)
         }
         defer { group.cancelAll() }
