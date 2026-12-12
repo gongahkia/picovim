@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [[ $(uname -s) != Darwin ]]; then
+    echo "Mac verification requires macOS and Xcode." >&2
+    exit 1
+fi
+for command in swift xcodebuild nvim pkg-config; do
+    command -v "$command" >/dev/null || { echo "Missing $command. See docs/testing.md" >&2; exit 1; }
+done
+if command -v brew >/dev/null && prefix=$(brew --prefix msgpack); then
+    export PKG_CONFIG_PATH="$prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+fi
+xcodebuild -version
+swift --version
+nvim --version
+pkg-config --modversion msgpack-c
+pkg-config --cflags --libs msgpack-c
+swift build -j 2
+swift build -c release -j 2
+bin=$(swift build --show-bin-path)
+test -x "$bin/picovim"
+"$bin/picovim-probe"
+"$bin/picovim-probe" --demo
+swift test -j 2
+# Explicit smoke selection catches accidental exclusion of the macOS test target.
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+swift test --skip-build --filter liveNeovimBitmapSmoke 2>&1 | tee "$log"
+grep -q 'liveNeovimBitmapSmoke.*passed' "$log"
