@@ -1,0 +1,101 @@
+public struct BufferID: Sendable, Hashable {
+    public let rawValue: Int
+}
+
+public struct WindowID: Sendable, Hashable {
+    public let rawValue: Int
+}
+
+public struct TabpageID: Sendable, Hashable {
+    public let rawValue: Int
+}
+
+public struct EditorState: Sendable, Equatable {
+    public struct Buffer: Sendable, Equatable {
+        public let id: BufferID
+        public let name: String
+        public let listed: Bool
+        public let modified: Bool
+    }
+
+    public struct Window: Sendable, Equatable {
+        public let id: WindowID
+        public let buffer: BufferID
+        public let row: Int
+        public let column: Int
+        public let width: Int
+        public let height: Int
+    }
+
+    public struct Tabpage: Sendable, Equatable {
+        public let id: TabpageID
+        public let currentWindow: WindowID
+        public let windows: [Window]
+    }
+
+    public let currentTabpage: TabpageID
+    public let tabpages: [Tabpage]
+    public let buffers: [Buffer]
+    public var listedBuffers: [Buffer] { buffers.filter(\.listed) }
+
+    // Read the relationships in a single Neovim turn. No globals, callbacks or
+    // cached ownership, and no interpolation of client-provided strings.
+    static let query = """
+        local api = vim.api
+        local buffers, tabs = {}, {}
+        for _, b in ipairs(api.nvim_list_bufs()) do
+          local bo = vim.bo[b]
+          buffers[#buffers + 1] = { b, api.nvim_buf_get_name(b), bo.buflisted, bo.modified }
+        end
+        for _, t in ipairs(api.nvim_list_tabpages()) do
+          local windows = {}
+          for _, w in ipairs(api.nvim_tabpage_list_wins(t)) do
+            local pos = api.nvim_win_get_position(w)
+            windows[#windows + 1] = { w, api.nvim_win_get_buf(w), pos[1], pos[2],
+                                    api.nvim_win_get_width(w), api.nvim_win_get_height(w) }
+          end
+          tabs[#tabs + 1] = { t, api.nvim_tabpage_get_win(t), windows }
+        end
+        return { api.nvim_get_current_tabpage(), tabs, buffers }
+        """
+
+    init(_ response: Value) throws {
+        let state = try response.elements(3)
+        currentTabpage = try .init(rawValue: state[0].number)
+        tabpages = try state[1].elements(1).map { tab in
+            let fields = try tab.elements(3)
+            let windows = try fields[2].elements(1).map { window in
+                let w = try window.elements(6)
+                return try Window(
+                    id: .init(rawValue: w[0].number), buffer: .init(rawValue: w[1].number),
+                    row: w[2].number, column: w[3].number, width: w[4].number, height: w[5].number)
+            }
+            return try Tabpage(
+                id: .init(rawValue: fields[0].number),
+                currentWindow: .init(rawValue: fields[1].number), windows: windows)
+        }
+        buffers = try state[2].elements().map { buffer in
+            let b = try buffer.elements(4)
+            return try Buffer(id: .init(rawValue: b[0].number), name: b[1].text, listed: b[2].flag, modified: b[3].flag)
+        }
+    }
+}
+
+/// Invalidation hints only. Use a fresh read for authoritative text.
+public enum BufferEvent: Sendable, Equatable {
+    case changed(BufferID, tick: Int)
+    case detached(BufferID)
+
+    init?(method: String, arguments: [Value], type: Int8) throws {
+        guard let first = arguments.first else { throw NeovimError.malformed(method) }
+        let buffer = try BufferID(rawValue: first.handle(type: type))
+        if method == "nvim_buf_detach_event" {
+            self = .detached(buffer)
+        } else {
+            guard arguments.count >= 2 else { throw NeovimError.malformed(method) }
+            // A null changedtick represents a display-only preview.
+            guard arguments[1] != .null else { return nil }
+            self = try .changed(buffer, tick: arguments[1].number)
+        }
+    }
+}

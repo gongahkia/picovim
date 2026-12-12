@@ -1,0 +1,85 @@
+import Foundation
+
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
+
+struct EmbeddedProcess {
+    let process = Process()
+    let channel: FileHandle
+    let diagnostics: FileHandle
+
+    init(executable: URL, environment: [String: String], directory: URL?) throws {
+        // A private duplex pair gives the child ordinary stdin/stdout and lets
+        // the parent suppress SIGPIPE locally without changing app signal handlers.
+        var descriptors: [Int32] = [-1, -1]
+        #if canImport(Darwin)
+        let stream = SOCK_STREAM
+        #else
+        let stream = Int32(SOCK_STREAM.rawValue | SOCK_CLOEXEC.rawValue)
+        #endif
+        guard socketpair(AF_UNIX, stream, 0, &descriptors) == 0 else { throw Self.systemError() }
+        channel = FileHandle(fileDescriptor: descriptors[0], closeOnDealloc: true)
+        let child = FileHandle(fileDescriptor: descriptors[1], closeOnDealloc: true)
+        #if canImport(Darwin)
+        var enabled: Int32 = 1
+        guard setsockopt(descriptors[0], SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout.size(ofValue: enabled))) == 0,
+              fcntl(descriptors[0], F_SETFD, FD_CLOEXEC) == 0,
+              fcntl(descriptors[1], F_SETFD, FD_CLOEXEC) == 0 else { throw Self.systemError() }
+        #endif
+
+        let errors = Pipe()
+        diagnostics = errors.fileHandleForReading
+        for handle in [channel, diagnostics] {
+            let fd = handle.fileDescriptor
+            let flags = fcntl(fd, F_GETFL)
+            guard flags != -1, fcntl(fd, F_SETFL, flags | O_NONBLOCK) != -1 else { throw Self.systemError() }
+        }
+        process.executableURL = executable
+        process.environment = environment
+        process.currentDirectoryURL = directory
+        process.arguments = ["--embed"]
+        process.standardInput = child
+        process.standardOutput = child
+        process.standardError = errors
+    }
+
+    func run() throws {
+        defer { try? (process.standardInput as? FileHandle)?.close() }
+        try process.run()
+    }
+
+    // nil means temporarily unavailable, empty data means EOF.
+    func readChunk(_ handle: FileHandle) throws -> Data? {
+        var data = Data(count: 32 * 1024)
+        while true {
+            let count = data.withUnsafeMutableBytes { read(handle.fileDescriptor, $0.baseAddress, $0.count) }
+            if count >= 0 {
+                data.count = count
+                return data
+            }
+            if errno == EAGAIN || errno == EWOULDBLOCK { return nil }
+            if errno != EINTR { throw Self.systemError() }
+        }
+    }
+
+    func writeChunk(_ bytes: Data) throws -> Int {
+        #if canImport(Darwin)
+        let flags: Int32 = 0
+        #else
+        let flags = Int32(MSG_NOSIGNAL)
+        #endif
+        while true {
+            let count = bytes.withUnsafeBytes { send(channel.fileDescriptor, $0.baseAddress, $0.count, flags) }
+            if count >= 0 { return count }
+            if errno == EAGAIN || errno == EWOULDBLOCK { return 0 }
+            if errno != EINTR { throw Self.systemError() }
+        }
+    }
+
+    private static func systemError() -> NeovimError {
+        .transport(String(cString: strerror(errno)))
+    }
+}

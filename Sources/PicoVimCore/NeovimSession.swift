@@ -1,0 +1,94 @@
+import Foundation
+
+public final class NeovimSession: Sendable {
+    public let capabilities: Capabilities
+    /// One consumer. A slow renderer receives the most recent complete frame.
+    public var frames: AsyncThrowingStream<Frame, Error> { rpc.frames }
+    /// One consumer. Subscribe to specific buffers with observe(_:).
+    public var bufferEvents: AsyncThrowingStream<BufferEvent, Error> { rpc.bufferEvents }
+    let rpc: RPCConnection
+
+    private init(rpc: RPCConnection, capabilities: Capabilities) {
+        self.rpc = rpc
+        self.capabilities = capabilities
+    }
+
+    /// Returns after UI attachment, so even a blocking startup prompt can receive input.
+    public static func launch(
+        executable: URL? = nil,
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        directory: URL? = nil, width: Int = 80, height: Int = 24, requestTimeout: TimeInterval = 5
+    ) async throws -> NeovimSession {
+        try LineGrid.validateSize(width: width, height: height)
+        guard requestTimeout.isFinite, requestTimeout > 0 else {
+            throw NeovimError.transport("invalid request timeout")
+        }
+        let candidates = environment["PATH", default: ""].split(separator: ":").map {
+            URL(fileURLWithPath: String($0), isDirectory: true).appendingPathComponent("nvim")
+        }
+        guard let url = (executable.map { [$0] } ?? candidates).first(where: {
+            $0.isFileURL && FileManager.default.isExecutableFile(atPath: $0.path)
+        }) else {
+            throw NeovimError.executableNotFound(executable?.path ?? "nvim in PATH")
+        }
+
+        let child = try EmbeddedProcess(executable: url, environment: environment, directory: directory)
+        let rpc = try RPCConnection(child: child, timeout: requestTimeout)
+        do {
+            let capabilities = try await Capabilities(rpc.call("nvim_get_api_info"))
+            try await rpc.attach(capabilities, width: width, height: height)
+            return NeovimSession(rpc: rpc, capabilities: capabilities)
+        } catch {
+            rpc.abortStartup()
+            throw error
+        }
+    }
+
+    public func state() async throws -> EditorState {
+        try await EditorState(rpc.call("nvim_exec_lua", [.string(EditorState.query), .array([])]))
+    }
+
+    /// Send Neovim key notation, including <Esc> or <LT>. Acceptance is asynchronous.
+    public func input(_ keys: String) async throws {
+        var bytes = Data(keys.utf8)
+        while !bytes.isEmpty {
+            let count = try await rpc.call("nvim_input", [.binary(bytes)]).number
+            guard count > 0, count <= bytes.count else {
+                throw NeovimError.transport("nvim_input accepted \(count) of \(bytes.count) remaining bytes")
+            }
+            bytes.removeFirst(count)
+        }
+    }
+
+    public func resize(width: Int, height: Int) async throws {
+        try LineGrid.validateSize(width: width, height: height)
+        try await rpc.call("nvim_ui_try_resize", [.int(width), .int(height)])
+    }
+
+    public func observe(_ buffer: BufferID) async throws {
+        let attached = try await rpc.call("nvim_buf_attach", [.int(buffer.rawValue), .bool(false), .map([:])]).flag
+        guard attached else { throw NeovimError.transport("cannot observe unloaded buffer \(buffer.rawValue)") }
+    }
+
+    public func stopObserving(_ buffer: BufferID) async throws {
+        try await rpc.call("nvim_buf_detach", [.int(buffer.rawValue)])
+    }
+
+    public func lines(in buffer: BufferID, from start: Int, to end: Int) async throws -> [String] {
+        let values = try await rpc.call("nvim_buf_get_lines", [.int(buffer.rawValue), .int(start), .int(end), .bool(true)])
+        return try values.elements().map { try $0.text }
+    }
+
+    public func show(_ buffer: BufferID, in window: WindowID) async throws {
+        try await rpc.call("nvim_win_set_buf", [.int(window.rawValue), .int(buffer.rawValue)])
+    }
+
+    public func select(_ tabpage: TabpageID) async throws {
+        try await rpc.call("nvim_set_current_tabpage", [.int(tabpage.rawValue)])
+    }
+
+    /// A refused quit throws the original Neovim error and leaves the session open.
+    public func shutdown(discardChanges: Bool = false) async throws {
+        try await rpc.call("nvim_command", [.string(discardChanges ? "qall!" : "qall")], quitting: true)
+    }
+}

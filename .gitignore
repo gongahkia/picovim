@@ -1,11 +1,5 @@
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.coverage
-.mypy_cache/
-.venv/
-venv/
-build/
-dist/
-*.egg-info/
-AGENTS.md
+.build/
+.swiftpm/
+.toolchain/
+.DS_Store
+xcuserdata/
