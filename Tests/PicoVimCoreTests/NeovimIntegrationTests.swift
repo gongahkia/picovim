@@ -177,4 +177,33 @@ struct NeovimIntegrationTests {
             #expect(lines == [prefix + "<" + suffix])
         }
     }
+
+    @Test func pluginLoadedFromRuntimeCanShowAndDismissACompositedFloat() async throws {
+        try await withProfile { profile in
+            let directory = profile.root.appendingPathComponent("config/nvim/plugin")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let code = """
+                vim.keymap.set('n', '<F7>', function()
+                  local b = vim.api.nvim_create_buf(false, true)
+                  vim.api.nvim_buf_set_lines(b, 0, -1, true, {'Float fixture'})
+                  local w = vim.api.nvim_open_win(b, false, {
+                    relative = 'editor', row = 2, col = 4, width = 16, height = 1, style = 'minimal'
+                  })
+                  vim.keymap.set('n', '<F8>', function() vim.api.nvim_win_close(w, true) end)
+                end)
+                """
+            try code.write(to: directory.appendingPathComponent("fixture.lua"), atomically: true, encoding: .utf8)
+            let editor = try await profile.launch()
+            try await editor.input("<F7>")
+            let overlay = try await nextMatch(in: editor.frames, "plugin float") {
+                $0.rows[2].dropFirst(4).map(\.text).joined().hasPrefix("Float fixture")
+            }
+            #expect(try await editor.state().listedBuffers.count == 1)
+            try await editor.input("<F8>")
+            _ = try await nextMatch(in: editor.frames, "float removed") {
+                $0.sequence > overlay.sequence && !$0.rows[2].map(\.text).joined().contains("Float fixture")
+            }
+            try await editor.shutdown()
+        }
+    }
 }
