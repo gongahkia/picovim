@@ -15,7 +15,7 @@ final class RPCConnection: @unchecked Sendable {
     private let timeout: TimeInterval
     private let timer: DispatchSourceTimer
     private let decoder: MessageStream
-    private var readers: [DispatchSourceRead] = []
+    private var readers: [ObjectIdentifier: DispatchSourceRead] = [:]
     private var writer: DispatchSourceWrite?
     private var outgoing = Data()
     private var diagnostics = Data()
@@ -61,7 +61,7 @@ final class RPCConnection: @unchecked Sendable {
                 let source = DispatchSource.makeReadSource(fileDescriptor: handle.fileDescriptor, queue: queue)
                 source.setEventHandler { [weak self] in self?.read(handle) }
                 source.setCancelHandler { try? handle.close() }
-                readers.append(source)
+                readers[ObjectIdentifier(handle)] = source
                 source.activate()
             }
         }
@@ -70,7 +70,7 @@ final class RPCConnection: @unchecked Sendable {
     deinit {
         timer.cancel()
         writer?.cancel()
-        for source in readers { source.cancel() }
+        for source in readers.values { source.cancel() }
         frameSink.finish()
         bufferSink.finish()
     }
@@ -132,6 +132,9 @@ final class RPCConnection: @unchecked Sendable {
     }
 
     private func drainWrites() throws {
+        // EOF can precede the process exit notification. Let didExit resolve
+        // pending calls with the real status instead of touching a closed fd.
+        guard readers[ObjectIdentifier(child.channel)] != nil else { return }
         while !outgoing.isEmpty {
             let count = try child.writeChunk(outgoing)
             if count == 0 {
@@ -153,12 +156,14 @@ final class RPCConnection: @unchecked Sendable {
     }
 
     private func read(_ handle: FileHandle, draining: Bool = false) {
-        guard terminal == nil else { return }
+        let id = ObjectIdentifier(handle)
+        guard terminal == nil, readers[id] != nil else { return }
         do {
             repeat {
                 guard let chunk = try child.readChunk(handle) else { return }
                 if chunk.isEmpty {
-                    readers.first { $0.handle == UInt(handle.fileDescriptor) }?.cancel()
+                    if handle === child.channel { writer?.cancel() }
+                    readers.removeValue(forKey: id)?.cancel()
                     return
                 }
                 if handle === child.channel {
@@ -208,7 +213,7 @@ final class RPCConnection: @unchecked Sendable {
     private func didExit() {
         guard terminal == nil else { return }
         // A process termination callback can race the final readability event.
-        for handle in [child.channel, child.diagnostics] where handle.fileDescriptor >= 0 {
+        for handle in [child.channel, child.diagnostics] {
             read(handle, draining: true)
         }
         let status = child.process.terminationStatus
@@ -234,7 +239,7 @@ final class RPCConnection: @unchecked Sendable {
         terminal = error ?? .closed
         timer.cancel()
         writer?.cancel()
-        for source in readers { source.cancel() }
+        for source in readers.values { source.cancel() }
         outgoing.removeAll()
         for request in pending.values {
             if request.quitting && error == nil {
