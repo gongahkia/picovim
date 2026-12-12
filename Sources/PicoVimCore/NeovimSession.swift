@@ -51,22 +51,22 @@ public final class NeovimSession: Sendable {
     /// Send Neovim key notation, including <Esc> or <LT>. Acceptance is asynchronous.
     public func input(_ keys: String) async throws {
         var bytes = Data(keys.utf8)
-        var deadline = DispatchTime.now() + rpc.timeout
-        var delay = 1
         while !bytes.isEmpty {
-            let count = try await rpc.call("nvim_input", [.binary(bytes)]).number
-            guard (0...bytes.count).contains(count) else {
-                throw NeovimError.malformed("invalid nvim_input byte count")
+            // Some Neovim versions stop accepting keys if their input queue
+            // fills completely. Keep bursts small and respect UTF-8 boundaries.
+            var chunk = bytes.prefix(2048)
+            while chunk.endIndex < bytes.endIndex && bytes[chunk.endIndex] & 0xc0 == 0x80 {
+                chunk.removeLast()
             }
-            if count == 0 {
-                guard DispatchTime.now() < deadline else { throw NeovimError.timeout("nvim_input") }
-                // Give Neovim's event loop a chance to consume already accepted bytes.
-                try await Task.sleep(for: .milliseconds(delay))
-                delay = min(delay * 2, 16)
-            } else {
-                bytes.removeFirst(count)
-                deadline = .now() + rpc.timeout
-                delay = 1
+            let count = try await rpc.call("nvim_input", [.binary(chunk)]).number
+            guard count > 0, count <= chunk.count else {
+                throw NeovimError.transport("nvim_input accepted \(count) of \(chunk.count) bytes")
+            }
+            bytes.removeFirst(count)
+            if !bytes.isEmpty {
+                // A deferred call lets Neovim process the last chunk before
+                // more fast nvim_input requests. Normal keystrokes skip it.
+                try await rpc.call("nvim_win_get_buf", [.int(0)])
             }
         }
     }
