@@ -46,6 +46,12 @@ public final class NeovimSession: Sendable {
         }
     }
 
+    package func setFocus(_ focused: Bool) async throws {
+        if capabilities.supportsFocus {
+            try await rpc.call("nvim_ui_set_focus", [.bool(focused)])
+        }
+    }
+
     public func state() async throws -> EditorState {
         try await EditorState(rpc.call("nvim_exec_lua", [.string(EditorState.query), .array([])]))
     }

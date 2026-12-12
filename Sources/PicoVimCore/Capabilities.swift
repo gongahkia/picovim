@@ -4,6 +4,7 @@ public struct Capabilities: Sendable {
     public let apiLevel: Int
     public let uiOptions: Set<String>
     let bufferType: Int8
+    let supportsFocus: Bool
 
     static let requiredMethods: Set<String> = [
         "nvim_set_client_info", "nvim_ui_attach", "nvim_ui_try_resize", "nvim_input",
@@ -35,25 +36,27 @@ public struct Capabilities: Sendable {
         self.bufferType = bufferType
         self.uiOptions = try Set(options.map { try $0.text })
 
-        func require(_ names: Set<String>, in key: String) throws {
+        func require(_ names: Set<String>, in key: String) throws -> Set<String> {
             guard case .array(let entries) = metadata[key] else {
                 throw NeovimError.malformed("missing \(key)")
             }
-            let advertised = entries.compactMap { entry -> String? in
-                guard case .map(let fields) = entry, case .string(let name) = fields["name"] else { return nil }
-                return name
-            }
+            let advertised = Set(
+                entries.compactMap { entry -> String? in
+                    guard case .map(let fields) = entry, case .string(let name) = fields["name"] else { return nil }
+                    return name
+                })
             let missing = names.subtracting(advertised)
             if !missing.isEmpty {
                 throw NeovimError.incompatible("missing \(key): \(missing.sorted().joined(separator: ", "))")
             }
+            return advertised
         }
 
         guard uiOptions.contains("ext_linegrid") else {
             throw NeovimError.incompatible("ext_linegrid is required")
         }
-        try require(Self.requiredMethods, in: "functions")
-        try require(Self.requiredEvents, in: "ui_events")
+        supportsFocus = try require(Self.requiredMethods, in: "functions").contains("nvim_ui_set_focus")
+        _ = try require(Self.requiredEvents, in: "ui_events")
     }
 
     var attachOptions: Value {

@@ -1,0 +1,274 @@
+import Foundation
+import IsolatedNeovim
+import PicoVimPresentation
+import Testing
+
+@testable import PicoVimCore
+
+@MainActor
+struct WindowSessionTests {
+    private let initial = GridSize(columns: 80, rows: 24)
+    private typealias Events = AsyncThrowingStream<WindowSession.Event, Error>
+
+    private func fixture() -> (WindowSession, Events) {
+        let window = WindowSession(size: initial)
+        let (events, sink) = Events.makeStream(bufferingPolicy: .bufferingNewest(32))
+        window.onEvent = { event in sink.yield(event) }
+        return (window, events)
+    }
+
+    private func displayed(_ events: Events, _ matches: @Sendable @escaping (Screen) -> Bool = { _ in true })
+        async throws -> Screen
+    {
+        let event = try await nextMatch(in: events, "display") { event in
+            if case .display(let screen) = event { return matches(screen) }
+            return false
+        }
+        guard case .display(let screen) = event else { throw NeovimError.closed }
+        return screen
+    }
+
+    private func finished(_ events: Events) async throws -> Error? {
+        let event = try await nextMatch(in: events, "finished") {
+            if case .finished = $0 { return true }
+            return false
+        }
+        guard case .finished(let error) = event else { throw NeovimError.closed }
+        return error
+    }
+
+    @Test func resizeCoalescesUntilAcknowledgedAndCanReturnToOriginalSize() {
+        var queue = ResizeQueue(initial: initial)
+        #expect(queue.begin() == nil)
+        queue.latest = GridSize(columns: 90, rows: 30)
+        #expect(queue.begin() == queue.latest)
+        for width in 100...200 {
+            queue.latest = GridSize(columns: width, rows: 40)
+            #expect(queue.begin() == nil)
+        }
+        queue.complete(success: true)
+        #expect(queue.begin() == GridSize(columns: 200, rows: 40))
+        queue.latest = initial
+        queue.complete(success: true)
+        #expect(queue.begin() == initial)
+        queue.complete(success: false)
+        #expect(queue.begin() == initial)
+        queue.complete(success: true)
+        #expect(queue.begin() == nil)
+        queue.latest = GridSize(columns: 120, rows: 24)
+        #expect(queue.begin() == queue.latest)
+        queue.latest = initial
+        queue.complete(success: false)
+        #expect(queue.begin() == initial)
+    }
+
+    @Test func resizeDuringStartupAndRapidChangesReachFinalViewport() async throws {
+        let profile = try Profile()
+        defer { withExtendedLifetime(profile) {} }
+        let (window, events) = fixture()
+        window.start { size in try await profile.launch(width: size.columns, height: size.rows) }
+        window.resize(to: GridSize(columns: 101, rows: 32))
+        _ = try await displayed(events) { $0.frame.width == 101 && $0.frame.height == 32 }
+        for i in 1...500 {
+            window.resize(to: GridSize(columns: 90 + i % 50, rows: 30 + i % 7))
+        }
+        window.resize(to: initial)
+        let last = try await displayed(events) { $0.frame.width == 80 && $0.frame.height == 24 }
+        #expect(last.frame.sequence > 1)
+        window.close()
+        #expect(try await finished(events) == nil)
+        #expect(window.phase == .finished)
+        #expect(!window.input("<CR>"))
+    }
+
+    @Test func closeDuringStartupWaitsForTheChildAndRunsVimLeave() async throws {
+        let profile = try Profile(
+            config: """
+                vim.api.nvim_create_autocmd('VimLeave', {
+                  callback = function() vim.fn.writefile({'left'}, 'exit.txt') end,
+                })
+                """)
+        let (window, events) = fixture()
+        window.start { size in try await profile.launch(width: size.columns, height: size.rows) }
+        window.close()
+        window.close()
+        #expect(window.phase == .closing)
+        #expect(try await finished(events) == nil)
+        let path = profile.root.appendingPathComponent("exit.txt")
+        #expect(try String(contentsOf: path, encoding: .utf8) == "left\n")
+    }
+
+    @Test func closeDuringStartupCanBeRefusedAndResumePresentation() async throws {
+        let profile = try Profile(config: "vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'from init.lua' })")
+        let (window, events) = fixture()
+        window.start { _ in
+            let editor = try await profile.launch()
+            _ = try await editor.state()
+            return editor
+        }
+        window.close()
+        window.resize(to: GridSize(columns: 93, rows: 31))
+        _ = try await nextMatch(in: events, "refused startup quit") {
+            if case .closeRefused = $0 { return true }
+            return false
+        }
+        #expect(window.phase == .running)
+        let resumed = try await displayed(events) { $0.frame.width == 93 && $0.frame.height == 31 }
+        #expect(resumed.frame.rows[0].map(\.text).joined().hasPrefix("from init.lua"))
+        #expect(window.input(":write startup.txt<CR>"))
+        window.close()
+        #expect(try await finished(events) == nil)
+        let saved = profile.root.appendingPathComponent("startup.txt")
+        #expect(try String(contentsOf: saved, encoding: .utf8) == "from init.lua\n")
+    }
+
+    @Test func refusedQuitPreservesEditingAndAnOrderedSaveCanClose() async throws {
+        let profile = try Profile()
+        let (window, events) = fixture()
+        window.start { _ in try await profile.launch() }
+        _ = try await displayed(events)
+        #expect(!window.input(String(repeating: "x", count: 4097)))
+        #expect(window.input("iUnsaved"))
+        #expect(window.input(" work<Esc>"))
+        _ = try await displayed(events) { $0.frame.rows[0].map(\.text).joined().hasPrefix("Unsaved work") }
+        window.close()
+        let refused = try await nextMatch(in: events, "refused quit") {
+            if case .closeRefused = $0 { return true }
+            return false
+        }
+        guard case .closeRefused(let reason) = refused, case NeovimError.rpc = reason else {
+            Issue.record("expected Neovim to reject closing a modified buffer")
+            return
+        }
+        #expect(window.phase == .running)
+        #expect(window.input(":write saved.txt<CR>"))
+        window.close()
+        #expect(try await finished(events) == nil)
+        let saved = try String(contentsOf: profile.root.appendingPathComponent("saved.txt"), encoding: .utf8)
+        #expect(saved == "Unsaved work\n")
+    }
+
+    @Test func startupFailureTerminatesOnceAndReleasesOwner() async throws {
+        weak var released: WindowSession?
+        do {
+            let (window, events) = fixture()
+            released = window
+            var terminalCount = 0
+            let record = window.onEvent
+            window.onEvent = { event in
+                if case .finished = event { terminalCount += 1 }
+                record(event)
+            }
+            window.start { _ in throw NeovimError.executableNotFound("missing") }
+            let failure = try await finished(events)
+            #expect(failure as? NeovimError == .executableNotFound("missing"))
+            window.close()
+            #expect(terminalCount == 1)
+        }
+        #expect(released == nil)
+    }
+
+    @Test func closeDrainsAcceptedEditsEvenBeforeTheNextFrame() async throws {
+        let profile = try Profile()
+        let (window, events) = fixture()
+        window.start { _ in try await profile.launch() }
+        _ = try await displayed(events)
+        #expect(window.input("iSave this<Esc>"))
+        window.close()
+        let result = try await nextMatch(in: events, "close after input") {
+            if case .display = $0 { return false }
+            return true
+        }
+        guard case .closeRefused = result else {
+            Issue.record("closing bypassed the last accepted input")
+            return
+        }
+        #expect(window.input(":write last.txt<CR>"))
+        window.close()
+        #expect(try await finished(events) == nil)
+        let file = profile.root.appendingPathComponent("last.txt")
+        #expect(try String(contentsOf: file, encoding: .utf8) == "Save this\n")
+    }
+
+    @Test func demoCanReleaseItsProfileBeforeTheWindowIsDestroyed() async throws {
+        var owner: Profile? = try Profile.demo()
+        let root = try #require(owner?.root)
+        let (window, events) = fixture()
+        window.start { [weak owner] _ in
+            guard let owner else { throw NeovimError.closed }
+            return try await owner.launch(width: 112, height: 32)
+        }
+        _ = try await displayed(events) { $0.palette.normal.background == 0x17202a }
+        #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("evening.lua").path))
+        window.close()
+        #expect(try await finished(events) == nil)
+        owner = nil
+        #expect(!FileManager.default.fileExists(atPath: root.path))
+        #expect(window.phase == .finished)
+    }
+
+    @Test func unexpectedExitEndsWindowWithDiagnostics() async throws {
+        let profile = try Profile()
+        defer { withExtendedLifetime(profile) {} }
+        let editor = try await profile.launch()
+        let (window, events) = fixture()
+        window.start { _ in editor }
+        _ = try await displayed(events)
+        do {
+            try await editor.rpc.call("nvim_exec_lua", [.string("os.exit(18)"), .array([])])
+            Issue.record("exited child returned successfully")
+        } catch NeovimError.exited {}
+        let failure = try await finished(events)
+        guard case .exited(let status, false, _) = failure as? NeovimError else {
+            Issue.record("missing error from frame stream")
+            return
+        }
+        #expect(status == 18 && window.phase == .finished)
+    }
+
+    @Test func activationReachesNeovimFocusAutocommands() async throws {
+        let profile = try Profile(
+            config: """
+                vim.api.nvim_create_autocmd({'FocusGained', 'FocusLost'}, {
+                  callback = function(ev)
+                    vim.api.nvim_buf_set_lines(0, 0, -1, false, {ev.event})
+                    vim.bo.modified = false
+                  end,
+                })
+                """)
+        defer { withExtendedLifetime(profile) {} }
+        let (window, events) = fixture()
+        window.start { _ in try await profile.launch() }
+        _ = try await displayed(events)
+        window.focus(false)
+        _ = try await displayed(events) { $0.frame.rows[0].map(\.text).joined().hasPrefix("FocusLost") }
+        window.focus(true)
+        _ = try await displayed(events) { $0.frame.rows[0].map(\.text).joined().hasPrefix("FocusGained") }
+        window.close()
+        #expect(try await finished(events) == nil)
+    }
+
+    @Test func startupPromptAcceptsAnAnswerWhileFocusAndResizeArePending() async throws {
+        let profile = try Profile(
+            config: """
+                local answer = vim.fn.input('Workspace name: ')
+                vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'Opened ' .. answer })
+                vim.bo.modified = false
+                """)
+        defer { withExtendedLifetime(profile) {} }
+        let (window, events) = fixture()
+        window.focus(true)
+        window.start { _ in try await profile.launch() }
+        window.resize(to: GridSize(columns: 104, rows: 32))
+        _ = try await displayed(events) { screen in
+            screen.frame.rows.contains { $0.map(\.text).joined().contains("Workspace name:") }
+        }
+        #expect(window.input("demo<CR>"))
+        _ = try await displayed(events) {
+            $0.frame.width == 104 && $0.frame.height == 32
+                && $0.frame.rows[0].map(\.text).joined().hasPrefix("Opened demo")
+        }
+        window.close()
+        #expect(try await finished(events) == nil)
+    }
+}
