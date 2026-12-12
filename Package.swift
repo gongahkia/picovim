@@ -23,3 +23,12 @@ let package = Package(
         .testTarget(name: "PicoVimCoreTests", dependencies: ["PicoVimCore", "PicoVimPresentation", "IsolatedNeovim"]),
     ]
 )
+
+#if os(macOS)
+    package.targets += [
+        .target(name: "PicoVimMac", dependencies: ["PicoVimCore", "PicoVimPresentation"]),
+        .testTarget(
+            name: "PicoVimMacTests",
+            dependencies: ["PicoVimCore", "PicoVimPresentation", "PicoVimMac", "IsolatedNeovim"]),
+    ]
+#endif
