@@ -1,0 +1,215 @@
+import Foundation
+
+// All mutable state (including the C decoder) is confined to queue. Both
+// sources and every request completion run there, in wire order.
+final class RPCConnection: @unchecked Sendable {
+    private struct Pending {
+        let method: String
+        let quitting: Bool
+        let continuation: CheckedContinuation<Value, Error>
+    }
+
+    private let queue = DispatchQueue(label: "picovim.rpc")
+    private let child: EmbeddedProcess
+    private let timeout: TimeInterval
+    private let decoder: MessageStream
+    private var readers: [DispatchSourceRead] = []
+    private var writer: DispatchSourceWrite?
+    private var outgoing = Data()
+    private var diagnostics = Data()
+    private var nextID = 0
+    private var pending: [Int: Pending] = [:]
+    private var terminal: NeovimError?
+    private var grid = LineGrid()
+    private var bufferType: Int8?
+
+    let (frames, frameSink) = AsyncThrowingStream<Frame, Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    let (bufferEvents, bufferSink) = AsyncThrowingStream<BufferEvent, Error>.makeStream(bufferingPolicy: .bufferingNewest(32))
+
+    init(child: EmbeddedProcess, timeout: TimeInterval) throws {
+        self.child = child
+        self.timeout = timeout
+        decoder = try MessageStream()
+        try queue.sync {
+            child.process.terminationHandler = { [weak self] _ in
+                guard let self else { return }
+                self.queue.async { self.didExit() }
+            }
+            try child.run()
+            for handle in [child.channel, child.diagnostics] {
+                let source = DispatchSource.makeReadSource(fileDescriptor: handle.fileDescriptor, queue: queue)
+                source.setEventHandler { [weak self] in self?.read(handle) }
+                source.setCancelHandler { try? handle.close() }
+                readers.append(source)
+                source.activate()
+            }
+        }
+    }
+
+    deinit {
+        writer?.cancel()
+        for source in readers { source.cancel() }
+        frameSink.finish()
+        bufferSink.finish()
+    }
+
+    func attach(_ capabilities: Capabilities, width: Int, height: Int) async throws {
+        queue.sync { bufferType = capabilities.bufferType }
+        try await call("nvim_set_client_info", [.string("picovim"), .map([:]), .string("ui"), .map([:]), .map([:])])
+        try await call("nvim_ui_attach", [.int(width), .int(height), capabilities.attachOptions])
+    }
+
+    func abortStartup() {
+        queue.sync { finish(.closed) }
+    }
+
+    @discardableResult
+    func call(_ method: String, _ arguments: [Value] = [], quitting: Bool = false) async throws -> Value {
+        try Task.checkCancellation()
+        return try await withCheckedThrowingContinuation { continuation in
+            queue.async { [self] in
+                if let terminal = self.terminal {
+                    if quitting && terminal == .closed {
+                        continuation.resume(returning: .null)
+                    } else {
+                        continuation.resume(throwing: terminal)
+                    }
+                    return
+                }
+                self.nextID += 1
+                let id = self.nextID
+                self.pending[id] = Pending(method: method, quitting: quitting, continuation: continuation)
+                self.queue.asyncAfter(deadline: .now() + self.timeout) { [weak self] in
+                    if let request = self?.pending.removeValue(forKey: id) {
+                        request.continuation.resume(throwing: NeovimError.timeout(request.method))
+                    }
+                }
+                do {
+                    try self.send(.array([.int(0), .int(id), .string(method), .array(arguments)]))
+                } catch {
+                    self.fail(error)
+                }
+            }
+        }
+    }
+
+    private func send(_ message: Value) throws {
+        outgoing.append(try message.encoded())
+        if writer == nil { try drainWrites() }
+    }
+
+    private func drainWrites() throws {
+        while !outgoing.isEmpty {
+            let count = try child.writeChunk(outgoing)
+            if count == 0 {
+                if writer == nil {
+                    let source = DispatchSource.makeWriteSource(fileDescriptor: child.channel.fileDescriptor, queue: queue)
+                    source.setEventHandler { [weak self] in
+                        do { try self?.drainWrites() } catch { self?.fail(error) }
+                    }
+                    writer = source
+                    source.activate()
+                }
+                return
+            }
+            outgoing.removeFirst(count)
+        }
+        writer?.cancel()
+        writer = nil
+    }
+
+    private func read(_ handle: FileHandle, draining: Bool = false) {
+        guard terminal == nil else { return }
+        do {
+            repeat {
+                guard let chunk = try child.readChunk(handle) else { return }
+                if chunk.isEmpty {
+                    readers.first { $0.handle == UInt(handle.fileDescriptor) }?.cancel()
+                    return
+                }
+                if handle === child.channel {
+                    try decoder.feed(chunk) { try receive(RPCMessage($0)) }
+                } else {
+                    diagnostics.append(chunk)
+                    diagnostics = diagnostics.suffix(4096)
+                }
+            } while draining
+        } catch {
+            fail(error)
+        }
+    }
+
+    private func receive(_ message: RPCMessage) throws {
+        switch message {
+        case .response(let id, let error, let result):
+            // A response may arrive after the caller's deadline.
+            guard let request = pending[id] else { return }
+            if error == .null {
+                if request.quitting { return }
+                request.continuation.resume(returning: result)
+            } else {
+                let fields = try error.elements(2)
+                let failure = try NeovimError.rpc(method: request.method, code: fields[0].number, message: fields[1].text)
+                request.continuation.resume(throwing: failure)
+            }
+            pending[id] = nil
+        case .request(let id, let method, _):
+            // A blocking rpcrequest from a plugin must receive a reply.
+            try send(.array([.int(1), .int(id), .string("Unsupported client method: \(method)"), .null]))
+        case .notification(let method, let arguments):
+            switch method {
+            case "redraw":
+                try grid.apply(arguments) { frameSink.yield($0) }
+            case "nvim_buf_lines_event", "nvim_buf_changedtick_event", "nvim_buf_detach_event":
+                if let bufferType, let event = try BufferEvent(method: method, arguments: arguments, type: bufferType) {
+                    bufferSink.yield(event)
+                }
+            default:
+                break
+            }
+        }
+    }
+
+    private func didExit() {
+        guard terminal == nil else { return }
+        // A process termination callback can race the final readability event.
+        for handle in [child.channel, child.diagnostics] where handle.fileDescriptor >= 0 {
+            read(handle, draining: true)
+        }
+        let status = child.process.terminationStatus
+        let signaled = child.process.terminationReason == .uncaughtSignal
+        if status != 0 || signaled {
+            finish(.exited(status: status, signaled: signaled, stderr: String(decoding: diagnostics, as: UTF8.self)))
+        } else {
+            do {
+                try decoder.finish()
+                finish(nil)
+            } catch {
+                fail(error)
+            }
+        }
+    }
+
+    private func fail(_ error: Error) {
+        finish(error as? NeovimError ?? .transport(String(describing: error)))
+    }
+
+    private func finish(_ error: NeovimError?) {
+        guard terminal == nil else { return }
+        terminal = error ?? .closed
+        writer?.cancel()
+        for source in readers { source.cancel() }
+        outgoing.removeAll()
+        for request in pending.values {
+            if request.quitting && error == nil {
+                request.continuation.resume(returning: .null)
+            } else {
+                request.continuation.resume(throwing: error ?? NeovimError.closed)
+            }
+        }
+        pending.removeAll()
+        frameSink.finish(throwing: error)
+        bufferSink.finish(throwing: error)
+        if child.process.isRunning { child.process.terminate() }
+    }
+}

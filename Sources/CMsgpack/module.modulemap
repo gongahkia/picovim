@@ -1,0 +1,5 @@
+module CMsgpack [system] {
+    header "shim.h"
+    link "msgpack-c"
+    export *
+}

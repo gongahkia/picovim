@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# local toolchain for x86_64 Omarchy. nothing is installed system-wide.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [[ $(uname -sm) != "Linux x86_64" ]] || ! command -v pacman >/dev/null; then
+    echo "This bootstrap is for x86_64 Arch Linux. Use your platform's Swift 6 toolchain." >&2
+    exit 1
+fi
+for tool in curl bsdtar sha256sum gcc pkg-config nvim; do
+    command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
+done
+pkg-config --exists msgpack-c || { echo "Missing msgpack-c" >&2; exit 1; }
+
+mkdir -p .toolchain/downloads
+cd .toolchain
+download() {
+    local url=$1 name=$2 digest=$3
+    if [[ ! -f downloads/$name ]]; then
+        curl --fail --location --retry 3 --output "downloads/$name.part" "$url"
+        mv "downloads/$name.part" "downloads/$name"
+    fi
+    printf '%s  %s\n' "$digest" "downloads/$name" | sha256sum --check
+}
+
+swift=swift-6.4.3-RELEASE-ubuntu24.04
+if [[ ! -f $swift/.ready ]]; then
+    download "https://download.swift.org/swift-6.4.3-release/ubuntu2404/swift-6.4.3-RELEASE/$swift.tar.gz" \
+        "$swift.tar.gz" 9456e95bcbf73849dde44c90e94c6e4f747f72b35f70891eb7ea8562a2aea202
+    bsdtar -xzf "downloads/$swift.tar.gz"
+    touch "$swift/.ready"
+fi
+# Swift Build can clear LD_LIBRARY_PATH when it launches the linker.
+runtime="$swift/usr/lib/swift/linux"
+if [[ ! -e /usr/lib/libncurses.so.6 && ! -e $runtime/libncurses.so.6 ]]; then
+    download 'https://archive.ubuntu.com/ubuntu/pool/main/n/ncurses/libncurses6_6.4+20240113-1ubuntu2_amd64.deb' \
+        libncurses6.deb f2b8efe3a3e2f622c5266d5a1301048306441885d2bbebc02685cb8c2d097537
+    bsdtar -xOf downloads/libncurses6.deb data.tar.zst |
+        bsdtar -xf - -C "$runtime" --strip-components 4 './usr/lib/x86_64-linux-gnu/libncurses.so.6*'
+fi
+if [[ ! -e /usr/lib/libxml2.so.2 && ! -e $runtime/libxml2.so.2 ]]; then
+    read -r url digest < <(pacman -Sp --print-format '%l %h' libxml2-legacy | grep '/libxml2-legacy-')
+    download "$url" "${url##*/}" "$digest"
+    bsdtar -xf "downloads/${url##*/}" -C "$runtime" --strip-components 2 'usr/lib/libxml2.so.2*'
+fi
+
+printf 'export PATH=%q:"$PATH"\n' "$PWD/$swift/usr/bin" > env.sh
+source ./env.sh
+swift --version
+swift package --version
+echo 'Run this from the checkout in your current shell: source .toolchain/env.sh'

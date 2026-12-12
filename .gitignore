@@ -1,0 +1,5 @@
+.build/
+.swiftpm/
+.toolchain/
+.DS_Store
+xcuserdata/
