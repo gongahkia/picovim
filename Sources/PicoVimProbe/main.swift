@@ -20,8 +20,12 @@ do {
         try await runDemo()
         exit(0)
     }
+    if arguments == ["--presentation"] || arguments == ["--presentation", "--sample"] {
+        try await measurePresentation(checkpoints: arguments.contains("--sample"))
+        exit(0)
+    }
     guard arguments.isEmpty || arguments == ["--sample"] || arguments == ["--scroll"] else {
-        throw NeovimError.transport("usage: picovim-probe [--demo | --sample | --scroll]")
+        throw NeovimError.transport("usage: picovim-probe [--demo | --sample | --scroll | --presentation]")
     }
     let sampling = !arguments.isEmpty
     let scroll = arguments == ["--scroll"]
