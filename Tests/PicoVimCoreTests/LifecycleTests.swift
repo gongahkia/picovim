@@ -113,7 +113,8 @@ struct LifecycleTests {
                 return { ok, tostring(reason) }
                 """
             let result = try await editor.rpc.call(
-                "nvim_exec_lua", [.string(code), .array([.int(editor.capabilities.channel)])]).elements(2)
+                "nvim_exec_lua", [.string(code), .array([.int(editor.capabilities.channel)])]
+            ).elements(2)
             #expect(result[0] == .bool(false))
             #expect(try result[1].text.contains("unknown_client_method"))
             #expect(try await editor.state().tabpages.count == 1)

@@ -24,7 +24,8 @@ final class RPCConnection: @unchecked Sendable {
     private var bufferType: Int8?
 
     let (frames, frameSink) = AsyncThrowingStream<Frame, Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
-    let (bufferEvents, bufferSink) = AsyncThrowingStream<BufferEvent, Error>.makeStream(bufferingPolicy: .bufferingNewest(32))
+    let (bufferEvents, bufferSink) = AsyncThrowingStream<BufferEvent, Error>.makeStream(
+        bufferingPolicy: .bufferingNewest(32))
 
     static func start(child: EmbeddedProcess, timeout: TimeInterval) async throws -> RPCConnection {
         // Process.run is synchronous. Keep it and its Foundation run loop off
@@ -43,9 +44,9 @@ final class RPCConnection: @unchecked Sendable {
         try queue.sync {
             child.process.terminationHandler = { [weak self] process in
                 #if os(Linux)
-                // swift-corelibs Foundation releases its retained run-loop source
-                // in waitUntilExit. The child has already exited at this point.
-                process.waitUntilExit()
+                    // swift-corelibs Foundation releases its retained run-loop source
+                    // in waitUntilExit. The child has already exited at this point.
+                    process.waitUntilExit()
                 #endif
                 guard let self else { return }
                 self.queue.async { self.didExit() }
@@ -118,7 +119,8 @@ final class RPCConnection: @unchecked Sendable {
             let count = try child.writeChunk(outgoing)
             if count == 0 {
                 if writer == nil {
-                    let source = DispatchSource.makeWriteSource(fileDescriptor: child.channel.fileDescriptor, queue: queue)
+                    let source = DispatchSource.makeWriteSource(
+                        fileDescriptor: child.channel.fileDescriptor, queue: queue)
                     source.setEventHandler { [weak self] in
                         do { try self?.drainWrites() } catch { self?.fail(error) }
                     }
@@ -164,7 +166,8 @@ final class RPCConnection: @unchecked Sendable {
                 request.continuation.resume(returning: result)
             } else {
                 let fields = try error.elements(2)
-                let failure = try NeovimError.rpc(method: request.method, code: fields[0].number, message: fields[1].text)
+                let failure = try NeovimError.rpc(
+                    method: request.method, code: fields[0].number, message: fields[1].text)
                 request.continuation.resume(throwing: failure)
             }
             pending[id] = nil

@@ -34,7 +34,8 @@ struct LineGrid {
 
     static func validateSize(width: Int, height: Int) throws {
         guard width > 0, height > 0, height <= 8192, width <= 8192,
-              width <= 1_048_576 / height else {
+            width <= 1_048_576 / height
+        else {
             throw NeovimError.malformed("unsupported grid size \(width) x \(height)")
         }
     }
@@ -90,7 +91,9 @@ struct LineGrid {
                 let count = try cell.count > 2 ? cell[2].number : 1
                 // Neovim 0.12.6 can end a welcome-screen line with [" ", 0, 0].
                 guard let highlight, highlight >= 0, count >= 0, count <= frame.width - column else {
-                    throw NeovimError.malformed("invalid cell run at (\(row), \(column)), count \(count), highlight \(String(describing: highlight)), width \(frame.width)")
+                    throw NeovimError.malformed(
+                        "invalid cell run at (\(row), \(column)), count \(count), highlight \(String(describing: highlight)), width \(frame.width)"
+                    )
                 }
                 let contents = Frame.Cell(text: try cell[0].text, highlight: highlight)
                 for index in column..<(column + count) { frame.rows[row][index] = contents }
@@ -143,7 +146,8 @@ struct LineGrid {
         let dy = try args[5].number
         let dx = try args[6].number
         guard top >= 0, top < bottom, bottom <= frame.height, left >= 0, left < right, right <= frame.width,
-              (top - bottom...bottom - top).contains(dy), (left - right...right - left).contains(dx) else {
+            (top - bottom...bottom - top).contains(dy), (left - right...right - left).contains(dx)
+        else {
             throw NeovimError.malformed("invalid scroll rectangle")
         }
 

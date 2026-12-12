@@ -23,8 +23,9 @@ struct LineGridTests {
         #expect(frames.isEmpty)
         try grid.apply([
             group("future_event", [.int(4)]),
-            group("grid_line", line(0, 1, [.string("界"), .int(7)], [.string("")], [.string("e\u{301}")]),
-                  line(1, 0, [.string("x"), .int(1)], [.string(" "), .int(0), .int(0)], [.string("y")])),
+            group(
+                "grid_line", line(0, 1, [.string("界"), .int(7)], [.string("")], [.string("e\u{301}")]),
+                line(1, 0, [.string("x"), .int(1)], [.string(" "), .int(0), .int(0)], [.string("y")])),
             group("grid_cursor_goto", [.int(1), .int(1), .int(2), .null]),
             flush, group("grid_clear", [.int(1)]), group("flush", [], []),
             group("grid_line", line(1, 3, [.string("z"), .int(4)])),
@@ -45,9 +46,10 @@ struct LineGridTests {
         var frames: [Frame] = []
         try grid.apply([
             resize,
-            group("grid_line", line(0, 0, [.string("a"), .int(1), .int(5)]),
-                  line(1, 0, [.string("b"), .int(2), .int(5)]),
-                  line(2, 0, [.string("c"), .int(3), .int(5)])),
+            group(
+                "grid_line", line(0, 0, [.string("a"), .int(1), .int(5)]),
+                line(1, 0, [.string("b"), .int(2), .int(5)]),
+                line(2, 0, [.string("c"), .int(3), .int(5)])),
             group("grid_scroll", [1, 0, 3, 1, 4, -1, 0].map(Value.int)),
             group("grid_line", line(0, 1, [.string("x"), .int(4), .int(3)])), flush,
             group("grid_scroll", [1, 0, 3, 0, 5, 1, 0].map(Value.int)),

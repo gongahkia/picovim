@@ -26,9 +26,11 @@ public final class NeovimSession: Sendable {
         let candidates = environment["PATH", default: ""].split(separator: ":").map {
             URL(fileURLWithPath: String($0), isDirectory: true).appendingPathComponent("nvim")
         }
-        guard let url = (executable.map { [$0] } ?? candidates).first(where: {
-            $0.isFileURL && FileManager.default.isExecutableFile(atPath: $0.path)
-        }) else {
+        guard
+            let url = (executable.map { [$0] } ?? candidates).first(where: {
+                $0.isFileURL && FileManager.default.isExecutableFile(atPath: $0.path)
+            })
+        else {
             throw NeovimError.executableNotFound(executable?.path ?? "nvim in PATH")
         }
 
@@ -86,7 +88,8 @@ public final class NeovimSession: Sendable {
     }
 
     public func lines(in buffer: BufferID, from start: Int, to end: Int) async throws -> [String] {
-        let values = try await rpc.call("nvim_buf_get_lines", [.int(buffer.rawValue), .int(start), .int(end), .bool(true)])
+        let values = try await rpc.call(
+            "nvim_buf_get_lines", [.int(buffer.rawValue), .int(start), .int(end), .bool(true)])
         return try values.elements().map { try $0.text }
     }
 

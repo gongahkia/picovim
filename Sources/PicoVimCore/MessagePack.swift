@@ -127,7 +127,8 @@ enum Value: Sendable, Equatable {
             msgpack_unpack_next(&unpacked, $0.bindMemory(to: CChar.self).baseAddress, $0.count, &offset)
         }
         guard result == MSGPACK_UNPACK_SUCCESS, offset == data.count,
-              case .int(let id) = try Value(unpacked.data), id > 0 else {
+            case .int(let id) = try Value(unpacked.data), id > 0
+        else {
             throw NeovimError.malformed("invalid handle payload")
         }
         return id
