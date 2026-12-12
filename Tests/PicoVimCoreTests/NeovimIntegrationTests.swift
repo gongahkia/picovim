@@ -206,4 +206,29 @@ struct NeovimIntegrationTests {
             try await editor.shutdown()
         }
     }
+
+    @Test func scrollingAndSeekingInAFileUpdateTheVisibleRows() async throws {
+        try await withProfile(config: "vim.o.scrolloff = 0") { profile in
+            let file = profile.root.appendingPathComponent("rows.txt")
+            let contents = (1...10_000).map { "row \($0)\n" }.joined()
+            try contents.write(to: file, atomically: true, encoding: .utf8)
+            let editor = try await profile.launch()
+            try await editor.input(":edit rows.txt<CR>")
+            let first = try await nextMatch(in: editor.frames, "file open") {
+                $0.rows[0].map(\.text).joined().hasPrefix("row 1 ")
+            }
+            try await editor.input("<C-e>")
+            let scrolled = try await nextMatch(in: editor.frames, "one-line scroll") {
+                $0.rows[0].map(\.text).joined().hasPrefix("row 2 ")
+            }
+            #expect(scrolled.rows[0] == first.rows[1])
+            try await editor.input("G")
+            _ = try await nextMatch(in: editor.frames, "end of file") {
+                $0.rows.contains { $0.map(\.text).joined().hasPrefix("row 10000 ") }
+            }
+            let buffer = try #require(try await editor.state().listedBuffers.first { $0.name.hasSuffix("/rows.txt") })
+            #expect(try await editor.lines(in: buffer.id, from: 9999, to: 10_000) == ["row 10000"])
+            try await editor.shutdown()
+        }
+    }
 }
