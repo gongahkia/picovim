@@ -8,7 +8,7 @@ PicoVim is a native macOS client for people who already use Neovim. The target m
 - **File tabs** in every eligible split show the same ordered list of listed buffers. Each strip selects the buffer its own window displays. Choosing a file targets that window only. Unlisted plugin windows need no synthetic tab. Multiple views share edits and may have different cursors and scroll positions.
 - **Compatibility** takes priority over custom chrome. Keep a mode with Neovim's own tabline, message area, command line, popup menu and composited grid. Never rewrite a user's options or configuration files to make a native component work.
 
-These follow Neovim's [window and buffer model](https://neovim.io/doc/user/windows/) and [tabpage model](https://neovim.io/doc/user/tabpage/). M1 exercises the relationships. The native strips belong to M4.
+These follow Neovim's [window and buffer model](https://neovim.io/doc/user/windows/) and [tabpage model](https://neovim.io/doc/user/tabpage/). M1 exercises the relationships. M2 presents Neovim's composed grid in a single window. The native strips belong to M4.
 
 ## Closing a visual file tab
 

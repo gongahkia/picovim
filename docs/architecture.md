@@ -1,10 +1,10 @@
 # Architecture
 
-`PicoVimCore` is a SwiftPM library. `picovim-probe` and the tests use an isolated profile helper. The future Mac target depends only on the core and owns presentation. There is no editable document model in Swift.
+`PicoVimCore` owns the embedded connection and screen reducer. `PicoVimPresentation` projects completed frames for the probe, tests and Mac app. Only `PicoVimMac` (drawing) and `PicoVimApp` (window and lifecycle) need Apple UI frameworks. `IsolatedNeovim` supplies private profiles for tests, probes and the opt-in demo. Neovim owns all editable state.
 
 ## Startup and transport
 
-1. `NeovimSession.launch` resolves a supplied executable URL or searches `PATH` for `nvim`. The default inherits the environment and working directory. The only argument is `--embed`. Configuration and buffer loading follow [Neovim startup](https://neovim.io/doc/user/starting/#--embed).
+1. `NeovimSession.launch` checks an explicit URL, then an absolute `PICOVIM_NVIM` override, then `PATH`. An invalid explicit choice fails. Mac discovery also checks `/opt/homebrew/bin` and `/usr/local/bin`. Normal launch inherits the environment and working directory. The only argument is `--embed`. Configuration and buffer loading follow [Neovim startup](https://neovim.io/doc/user/starting/#--embed).
 2. `EmbeddedProcess` uses Foundation `Process`. A private Unix socket pair backs child stdin and stdout. There is no listening endpoint in PicoVim. Nonblocking parent I/O handles short writes and suppresses SIGPIPE locally. A separate pipe drains stderr and keeps the last 4 KiB for an abnormal exit.
 3. `RPCConnection` confines mutable state and msgpack-c to one serial dispatch queue. A short-lived thread runs the synchronous launch. Read sources handle arbitrary transport chunks. The decoder copies each object before releasing its C storage. Responses resolve by ID, redraws are consumed in order and unsupported inbound requests receive an error.
 4. Before attaching, `nvim_get_api_info` supplies the channel, version, API level, required methods, UI options, event names and buffer extension ID. Advertise a UI client via `nvim_set_client_info`. Request `ext_linegrid` and RGB where advertised. Fail clearly if the required protocol is missing or disabled.
@@ -16,7 +16,22 @@
 
 Only `flush` publishes a `Frame`. A redraw may span notifications and a single notification may contain several flushes. Value snapshots share unchanged rows through Swift copy-on-write. A single-consumer stream retains the newest complete snapshot for a slow renderer. Sequence numbers may skip. Unknown event names and extra trailing fields are ignored. Invalid coordinates, malformed runs and unsupported grids fail the stream. The current bounds are 8,192 per axis, 1,048,576 cells and 16 MiB per incoming RPC message.
 
-M2 should consume snapshots on the main actor and draw with Core Text in one AppKit view. Preserve the grid as the authority for cell advances. Resolve font fallback, scaling, cursor styling and extended highlight attributes there. Use SwiftUI selectively outside the grid. Evaluate Metal against measured rendering costs.
+## From frame to pixels
+
+1. One main-actor `WindowSession` reads the stream. A `Screen` references the latest frame and refuses a sequence at or below its predecessor's. The reducer receives every delta. Only the finished snapshots may be coalesced by `bufferingNewest(1)`. There is no extra drawing queue.
+2. The palette resolves missing RGB values against `default_colors_set`, swaps foreground and background for reverse video, and uses the special color for underlines. ID 0 represents defaults. A revision travels with the frame, so a changed default or reused highlight ID invalidates the palette even across skipped frames. Row iterators walk contiguous highlights and text directly in shared storage.
+3. `mode_change` selects an index in the current `mode_info_set` table. Missing or disabled styles use a block. Attribute 0 inverts the underlying cell. Respect `busy_start` / `busy_stop`, cursor blend, explicit colors and bar percentages. Blocks and horizontal bars cover both cells of a wide glyph. A vertical bar starts at its leading edge. An inactive window shows an outline.
+4. On a new frame the flipped AppKit view requests a full invalidation. `GridRenderer` clears the exposed bounds, then paints disjoint row strips with cell backgrounds, glyphs and decorations, followed by the cursor. The clip includes any area vacated during resize. No stale region depends on an intermediate frame. There is no idle repaint timer.
+
+### Typography and geometry
+
+`GridFont` tries the names and `:h` sizes in `guifont`, falling back to the 14 pt monospaced system font. It builds regular, bold, italic and combined faces. Advance, ascent, descent, leading, a point of spacing and `linespace` determine the cell and baseline. `GridGeometry` rounds to backing pixels, uses a top-left origin and a four-point inset, and fits whole cells. It clamps requests to at least 12×3 and within the reducer limits. Backing scale and font changes recompute the viewport.
+
+[Core Text](https://developer.apple.com/documentation/coretext/ctfontdrawglyphs(_:_:_:_:_:)) draws printable ASCII in batches at fixed cell offsets. Each other Neovim cluster gets an independent clipped box, including its empty continuation cell if present. Core Text handles combining marks and fallback. Oversize glyphs scale down inside their allocation. Installed Symbols Nerd Font Mono can supply missing private-use glyphs. The cache holds up to 512 short shaped lines per font selection and 256 RGB colors. A local transform restores upright text at each baseline.
+
+### Viewport and focus
+
+Only viewport or metric changes submit sizes. A queue holds one in-flight `nvim_ui_try_resize` and the newest desired size, deduplicating against the last successful request. Failure invalidates that acknowledgement. Redraws record Neovim's actual size without echoing it as a request. The old frame remains clipped to the view until a new flush. Key-window changes invalidate the cursor and send `nvim_ui_set_focus` when advertised.
 
 ## Commands and state
 
@@ -33,7 +48,7 @@ M2 should consume snapshots on the main actor and draw with Core Text in one App
 | `ext_linegrid`, active | Apply ordered screen updates. Neovim composes splits, messages, tabline and floats into grid 1. |
 | `ext_tabline`, deferred | Present a replacement tabline from `tabline_update`. Current tab and buffer data do not identify the selected buffer in every split. Preserve a fallback for custom tablines. |
 | `ext_multigrid`, deferred | Position window grids with `win_pos`, handle hide, close and destroy separately, compose `win_float_pos` with anchors and version-dependent ordering, place messages and route input. Explicit per-grid resizing transfers ongoing size management to the UI until reset. |
-| External cmdline, messages or popup menu, deferred | Each externalized component needs its own faithful presentation and interaction. Leave these inside Neovim for M1. |
+| External cmdline, messages or popup menu, deferred | Each externalized component needs its own faithful presentation and interaction. Leave these inside Neovim for M2. |
 
 The [UI protocol](https://neovim.io/doc/user/api-ui-events/) and [RPC contract](https://neovim.io/doc/user/api/) are authoritative.
 
@@ -41,4 +56,6 @@ The [UI protocol](https://neovim.io/doc/user/api-ui-events/) and [RPC contract](
 
 An API error carries its method, code and message. Requests have a configurable deadline, five seconds by default. A timeout releases the waiter without undoing work in Neovim. Late replies cannot resolve another request. A protocol failure closes the session. Unexpected nonzero exits or signals fail outstanding calls and finish both streams with diagnostics.
 
-Normal shutdown uses `:silent qall`. The absence of a bang matters. A refusal leaves the UI attached. A successful quit normally ends the channel without an RPC reply, so completion follows process exit. Explicit discard is reserved for confirmed discard or isolated fixtures. Always await shutdown before removing session resources.
+One window controller owns one session. AppKit stays on the main actor while launch and RPC work run off it. The view accepts basic ASCII and prompt keys. A single task drains bounded pending input and the latest focus state. The demo accepts Space only. The window retains its disposable profile until the child finishes.
+
+Close and Quit share one asynchronous path. A pending launch finishes attaching before quit. The session drains accepted input and requests `:silent qall`. A successful quit normally ends the channel without an RPC reply, so completion follows process exit. [AppKit defers termination](https://developer.apple.com/documentation/appkit/nsapplication/terminatereply/terminatelater) until the result. A refusal returns the session to running, resumes any pending resize and offers a return to the editor to save. Failure or exit finishes once, cancels the window's tasks and reports errors in a native sheet. Only isolated fixtures request forced cleanup.
