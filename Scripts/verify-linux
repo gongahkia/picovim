@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Pass additional absolute nvim paths to exercise other versions in debug.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [[ $(uname -s) != Linux ]]; then
+    echo "Linux verification requires Linux. See docs/testing.md for macOS." >&2
+    exit 1
+fi
+primary=${PICOVIM_NVIM:-$(command -v nvim || true)}
+for binary in "$primary" "$@"; do
+    if [[ $binary != /* || ! -f $binary || ! -x $binary ]]; then
+        echo "Expected an absolute path to a Neovim executable, got $binary" >&2
+        exit 1
+    fi
+done
+swift --version
+pkg-config --modversion msgpack-c
+swift format lint --strict -r Package.swift Sources Tests
+swift build -j 2 -Xswiftc -warnings-as-errors
+export PICOVIM_NVIM="$primary"
+swift test -j 2 -Xswiftc -warnings-as-errors
+bin=$(swift build --show-bin-path)
+"$bin/picovim-probe"
+"$bin/picovim-probe" --demo
+for binary in "$@"; do
+    PICOVIM_NVIM="$binary" swift test --skip-build
+    PICOVIM_NVIM="$binary" "$bin/picovim-probe"
+    PICOVIM_NVIM="$binary" "$bin/picovim-probe" --demo
+done
+
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+for run in {1..15}; do
+    if ! swift test --skip-build --disable-xctest >"$log" 2>&1; then
+        cat "$log" >&2
+        exit 1
+    fi
+    printf 'Repeat %d/15  ' "$run"
+    tail -n 1 "$log"
+done
+swift build -c release -j 2 -Xswiftc -warnings-as-errors
+swift test -c release -j 2 -Xswiftc -warnings-as-errors
+swift test -j 2 --disable-xctest --scratch-path .build/asan --sanitize address
+swift test -j 2 --disable-xctest --scratch-path .build/tsan --sanitize thread
