@@ -45,10 +45,27 @@ package final class Profile: Sendable {
 
     deinit { try? FileManager.default.removeItem(at: root) }
 
+    package static func demo() throws -> Profile {
+        guard let url = Bundle.module.url(forResource: "Demo", withExtension: "lua") else {
+            throw NeovimError.transport("Demo.lua is missing from the SwiftPM resource bundle")
+        }
+        return try Profile(config: String(contentsOf: url, encoding: .utf8))
+    }
+
     package func launch(width: Int = 80, height: Int = 24, timeout: TimeInterval = 5) async throws -> NeovimSession {
         try await NeovimSession.launch(
             executable: executable, environment: environment, directory: root, width: width, height: height,
             requestTimeout: timeout)
+    }
+}
+
+/// Wait for the editor's status line and cursor, including after a scene loops.
+package func demoFrame(_ step: Int, in editor: NeovimSession) async throws -> Frame {
+    let marker = String(format: " %02d ", step)
+    let row = step == 1 ? 1 : (step <= 4 ? 6 : 0)
+    return try await nextMatch(in: editor.frames, "demo step \(step)") { frame in
+        frame.cursor?.row == row && frame.cursor?.column == 6 && !frame.cursorHidden
+            && frame.rows.dropLast().last?.prefix(4).map(\.text).joined() == marker
     }
 }
 

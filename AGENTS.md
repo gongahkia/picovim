@@ -6,8 +6,8 @@ Read [the handoff](docs/handoff.md) and [roadmap](docs/roadmap.md) before changi
 
 - Write PicoVim independently. Reference applications are for design research. Record dependencies and their licenses in [decisions](docs/decisions.md).
 - Neovim owns text, editing, modes, buffers, windows and tabpages. Use public APIs. Never modify a user's Neovim configuration or silently discard edits.
-- Launch `nvim --embed` with the normal environment in production. All probes and integration tests use `Tests/Support` and disposable profiles. Never substitute headless startup for an embedded UI test.
-- Keep the Swift core independent of AppKit, SwiftUI, Core Text and Metal. No cell views, browser engine, GUI for Linux, plugin replacements or alternative editor state.
+- Launch `nvim --embed` with the normal environment in production. The demo, probes and integration tests use `Sources/IsolatedNeovim` and disposable profiles. Never substitute headless startup for an embedded UI test.
+- Keep `PicoVimCore` and `PicoVimPresentation` independent of AppKit, SwiftUI, Core Text and Metal. Keep AppKit on the main actor. No cell views, browser engine, GUI for Linux, plugin replacements or alternative editor state.
 - Consume RPC traffic in order. Keep mutable connection state on its serial queue. Publish only at `flush`. A slow consumer may miss snapshots, never individual deltas needed to construct them.
 - Workspace tabs are tabpages. Each split projects the same listed buffers. Follow [the close policy](docs/product.md#closing-a-visual-file-tab). Keep the Neovim-composited fallback.
 - Mac-specific claims require a real Mac and Xcode. Distinguish protocol timings from visible latency and record measurement conditions.
@@ -21,6 +21,7 @@ swift format lint --strict -r Package.swift Sources Tests
 swift build -j 2 -Xswiftc -warnings-as-errors
 swift test -j 2 -Xswiftc -warnings-as-errors
 .build/debug/picovim-probe
+.build/debug/picovim-probe --demo
 git diff --check
 ```
 

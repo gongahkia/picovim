@@ -16,8 +16,12 @@ func milliseconds(_ start: ContinuousClock.Instant, _ end: ContinuousClock.Insta
 
 do {
     let arguments = Array(CommandLine.arguments.dropFirst())
+    if arguments == ["--demo"] {
+        try await runDemo()
+        exit(0)
+    }
     guard arguments.isEmpty || arguments == ["--sample"] || arguments == ["--scroll"] else {
-        throw NeovimError.transport("usage: picovim-probe [--sample | --scroll]")
+        throw NeovimError.transport("usage: picovim-probe [--demo | --sample | --scroll]")
     }
     let sampling = !arguments.isEmpty
     let scroll = arguments == ["--scroll"]
