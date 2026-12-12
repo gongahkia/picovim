@@ -1,0 +1,178 @@
+import Foundation
+import IsolatedNeovim
+import Testing
+
+@testable import PicoVimCore
+
+private extension NeovimSession {
+    func command(_ command: String) async throws {
+        try await rpc.call("nvim_command", [.string(command)])
+    }
+
+    func lua(_ code: String) async throws -> Value {
+        try await rpc.call("nvim_exec_lua", [.string(code), .array([])])
+    }
+}
+
+private extension Frame {
+    func text(at window: EditorState.Window) -> String {
+        guard rows.indices.contains(window.row), (0..<width).contains(window.column) else { return "" }
+        return rows[window.row].dropFirst(window.column).prefix(window.width).map(\.text).joined()
+    }
+}
+
+struct NeovimIntegrationTests {
+    @Test func normalConfigSeesAttachedUIAndMappedInputChangesBufferAndCursor() async throws {
+        let config = """
+            local ui = vim.api.nvim_list_uis()[1]
+            if ui and ui.ext_linegrid and not ui.ext_multigrid and not ui.ext_tabline then
+              vim.keymap.set('n', '<F6>', 'iMapped by Lua<Esc>')
+            end
+            """
+        try await withEditor(config: config) { editor in
+            let initial = try await nextMatch(in: editor.frames, "initial frame")
+            #expect(initial.width == 80 && initial.height == 24)
+            #expect(initial.highlights[0] != nil)
+            #expect(editor.capabilities.uiOptions.contains("ext_linegrid"))
+            let argv = try await editor.lua("return vim.v.argv").elements()
+            #expect(Array(argv.dropFirst()) == [.string("--embed")])
+            let state = try await editor.state()
+            let buffer = try #require(state.listedBuffers.first?.id)
+            try await editor.observe(buffer)
+            let attached = try await nextMatch(in: editor.bufferEvents, "initial changedtick")
+            guard case .changed(buffer, let before) = attached else {
+                Issue.record("missing initial changedtick for the attached buffer")
+                return
+            }
+
+            try await editor.input("<F6>")
+            let edited = try await nextMatch(in: editor.frames, "Lua mapping") {
+                $0.rows[0].map(\.text).joined().hasPrefix("Mapped by Lua")
+            }
+            #expect(edited.sequence > initial.sequence)
+            #expect(edited.cursor == .init(row: 0, column: 12))
+            let changed = try await nextMatch(in: editor.bufferEvents, "buffer change")
+            guard case .changed(buffer, let after) = changed else {
+                Issue.record("missing lines event for the edited buffer")
+                return
+            }
+            #expect(after > before)
+            #expect(try await editor.lines(in: buffer, from: 0, to: 1) == ["Mapped by Lua"])
+            #expect(try await editor.state().listedBuffers.first?.modified == true)
+
+            try await editor.input("0")
+            let moved = try await nextMatch(in: editor.frames, "cursor movement") {
+                $0.sequence > edited.sequence && $0.cursor == .init(row: 0, column: 0)
+            }
+            #expect(moved.rows[0] == edited.rows[0])
+            try await editor.stopObserving(buffer)
+            #expect(try await nextMatch(in: editor.bufferEvents, "detach") == .detached(buffer))
+        }
+    }
+
+    @Test func splitSelectionIsLocalAndSharedEditsRedrawBothViews() async throws {
+        try await withEditor { editor in
+            try await editor.command("edit left.txt")
+            try await editor.command("rightbelow vsplit right.txt")
+            try await editor.command("lua vim.api.nvim_create_buf(false, true)")
+            let before = try await editor.state()
+            let tab = try #require(before.tabpages.first)
+            try #require(tab.windows.count == 2)
+            let left = tab.windows[0]
+            let right = tab.windows[1]
+            #expect(left.buffer != right.buffer)
+            #expect(left.column < right.column)
+            #expect(tab.currentWindow == right.id)
+            #expect(before.buffers.count > before.listedBuffers.count)
+            #expect(Set(before.listedBuffers.map(\.id)) == [left.buffer, right.buffer])
+
+            try await editor.show(right.buffer, in: left.id)
+            let shared = try await editor.state()
+            #expect(shared.tabpages[0].windows.map(\.buffer) == [right.buffer, right.buffer])
+            #expect(shared.tabpages[0].currentWindow == right.id)
+            try await editor.input("iShared text<Esc>")
+            let edited = try await nextMatch(in: editor.frames, "two views of one edit") {
+                $0.text(at: left).hasPrefix("Shared text") && $0.text(at: right).hasPrefix("Shared text")
+            }
+            #expect(edited.cursor == .init(row: right.row, column: right.column + 10))
+            #expect(try await editor.lines(in: right.buffer, from: 0, to: 1) == ["Shared text"])
+
+            try await editor.show(left.buffer, in: left.id)
+            let restored = try await editor.state()
+            #expect(restored.tabpages == before.tabpages)
+            #expect(restored.buffers.first { $0.id == right.buffer }?.modified == true)
+            _ = try await nextMatch(in: editor.frames, "independent split contents") {
+                !$0.text(at: left).hasPrefix("Shared text") && $0.text(at: right).hasPrefix("Shared text")
+            }
+            try await editor.input(":bprevious<CR>")
+            _ = try await nextMatch(in: editor.frames, "native buffer command") {
+                !$0.text(at: right).hasPrefix("Shared text")
+            }
+            #expect(try await editor.state().tabpages[0].windows.map(\.buffer) == [left.buffer, left.buffer])
+        }
+    }
+
+    @Test func nativeAndAPITabSwitchesPreserveBothSplitLayouts() async throws {
+        try await withEditor(config: "vim.o.showtabline = 2") { editor in
+            try await editor.command("edit a.txt")
+            try await editor.command("rightbelow vsplit b.txt")
+            try await editor.command("vertical resize 26")
+            try await editor.command("tabnew c.txt")
+            try await editor.command("rightbelow split d.txt")
+            try await editor.command("resize 6")
+            try await editor.input("iSecond workspace<Esc>")
+            _ = try await nextMatch(in: editor.frames, "second workspace") {
+                $0.rows.contains { $0.map(\.text).joined().hasPrefix("Second workspace") }
+            }
+            let initial = try await editor.state()
+            try #require(initial.tabpages.count == 2)
+            let first = initial.tabpages[0]
+            let second = initial.tabpages[1]
+            try #require(first.windows.count == 2 && second.windows.count == 2)
+            #expect(first.windows[0].column < first.windows[1].column)
+            #expect(second.windows[0].row < second.windows[1].row)
+            #expect(initial.currentTabpage == second.id)
+            let layouts = try await editor.lua("return {vim.fn.winlayout(1), vim.fn.winlayout(2)}")
+
+            try await editor.select(first.id)
+            let selected = try await editor.state()
+            #expect(selected.currentTabpage == first.id)
+            #expect(selected.tabpages == initial.tabpages)
+            _ = try await nextMatch(in: editor.frames, "first workspace") {
+                !$0.text(at: second.windows[1]).hasPrefix("Second workspace")
+            }
+            try await editor.input("gt")
+            _ = try await nextMatch(in: editor.frames, "native gt") {
+                $0.text(at: second.windows[1]).hasPrefix("Second workspace")
+            }
+            #expect(try await editor.state() == initial)
+            #expect(try await editor.lua("return {vim.fn.winlayout(1), vim.fn.winlayout(2)}") == layouts)
+        }
+    }
+
+    @Test func wideCellsAndResizingUseScreenCoordinates() async throws {
+        try await withEditor { editor in
+            try await editor.resize(width: 95, height: 28)
+            try await editor.input("iA界e\u{301}<Esc>")
+            let frame = try await nextMatch(in: editor.frames, "wide text after resize") {
+                $0.width == 95 && $0.height == 28 && $0.rows[0][1].text == "界"
+            }
+            #expect(frame.rows[0].prefix(4).map(\.text) == ["A", "界", "", "e\u{301}"])
+            #expect(frame.cursor == .init(row: 0, column: 3))
+            #expect(try await editor.lua("return vim.api.nvim_win_get_cursor(0)") == .array([.int(1), .int(4)]))
+        }
+    }
+
+    @Test func keyBurstSurvivesNeovimInputQueueBackpressure() async throws {
+        try await withEditor(config: "vim.o.wrap = false") { editor in
+            let buffer = try #require(try await editor.state().listedBuffers.first?.id)
+            let text = String(repeating: "0123456789", count: 2048)
+            try await editor.input("i\(text)<Esc>0")
+            _ = try await nextMatch(in: editor.frames, "last key of burst") {
+                $0.rows[0][0].text == "0" && $0.cursor == .init(row: 0, column: 0) && $0.mode == "normal"
+            }
+            let lines = try await editor.lines(in: buffer, from: 0, to: 1)
+            #expect(lines == [text])
+        }
+    }
+}

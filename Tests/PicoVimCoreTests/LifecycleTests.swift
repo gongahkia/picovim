@@ -1,0 +1,122 @@
+import Foundation
+import IsolatedNeovim
+import Testing
+
+@testable import PicoVimCore
+
+struct LifecycleTests {
+    @Test func missingExecutableAndInvalidDimensionsFailBeforeLaunch() async {
+        let path = "/missing/picovim/nvim"
+        await #expect(throws: NeovimError.executableNotFound(path)) {
+            try await NeovimSession.launch(executable: URL(fileURLWithPath: path), environment: [:])
+        }
+        await #expect(throws: NeovimError.self) {
+            try await NeovimSession.launch(environment: [:], width: .max, height: .max)
+        }
+    }
+
+    @Test func refusedQuitAndInvalidWindowLeaveTheSessionUsable() async throws {
+        try await withEditor { editor in
+            let buffer = try #require(try await editor.state().listedBuffers.first?.id)
+            do {
+                try await editor.show(buffer, in: WindowID(rawValue: 987654))
+                Issue.record("Neovim accepted a nonexistent window")
+            } catch NeovimError.rpc(let method, _, let message) {
+                #expect(method == "nvim_win_set_buf")
+                #expect(message.contains("987654"))
+            }
+
+            try await editor.input("iKeep these edits<Esc>")
+            _ = try await nextMatch(in: editor.frames, "unsaved edit") {
+                $0.rows[0].map(\.text).joined().hasPrefix("Keep these edits")
+            }
+            do {
+                try await editor.shutdown()
+                Issue.record("normal quit discarded an unsaved change")
+            } catch NeovimError.rpc(let method, _, let message) {
+                #expect(method == "nvim_command")
+                #expect(message.contains("E37") || message.contains("E162"))
+            }
+            #expect(try await editor.lines(in: buffer, from: 0, to: 1) == ["Keep these edits"])
+            try await editor.input("u")
+            _ = try await nextMatch(in: editor.frames, "undo") { $0.rows[0][0].text == " " }
+            try await editor.shutdown()
+            try await editor.shutdown()
+            await #expect(throws: NeovimError.closed) { try await editor.state() }
+            var iterator = editor.frames.makeAsyncIterator()
+            while try await iterator.next() != nil {}
+        }
+    }
+
+    @Test func unsolicitedExitFailsThePendingRPCAndBothStreamsWithDiagnostics() async throws {
+        try await withProfile { profile in
+            let editor = try await profile.launch()
+            _ = try await nextMatch(in: editor.frames, "initial frame")
+            let code = """
+                io.stderr:write(string.rep('x', 131072) .. 'exit marker')
+                io.stderr:flush()
+                os.exit(23)
+                """
+            let failure: NeovimError
+            do {
+                try await editor.rpc.call("nvim_exec_lua", [.string(code), .array([])])
+                Issue.record("abrupt exit unexpectedly returned an RPC result")
+                return
+            } catch let error as NeovimError {
+                guard case .exited(let status, let signaled, let stderr) = error else { throw error }
+                #expect(status == 23 && !signaled)
+                #expect(stderr.utf8.count == 4096)
+                #expect(stderr.hasSuffix("exit marker"))
+                failure = error
+            }
+            await #expect(throws: failure) { try await editor.state() }
+            await #expect(throws: failure) { for try await _ in editor.frames {} }
+            await #expect(throws: failure) { for try await _ in editor.bufferEvents {} }
+        }
+    }
+
+    @Test func startupPromptIsVisibleAndAcceptsInput() async throws {
+        try await withEditor(config: "vim.g.answer = vim.fn.input('Startup question: ')") { editor in
+            _ = try await nextMatch(in: editor.frames, "startup question") { frame in
+                frame.rows.contains { $0.map(\.text).joined().contains("Startup question:") }
+            }
+            try await editor.input("answer<CR>")
+            let answer = try await editor.rpc.call("nvim_get_var", [.string("answer")])
+            #expect(answer == .string("answer"))
+        }
+    }
+
+    @Test func lateResponsesDoNotSatisfyOtherRequests() async throws {
+        try await withProfile { profile in
+            let editor = try await profile.launch(timeout: 1)
+            await #expect(throws: NeovimError.timeout("nvim_eval")) {
+                try await editor.rpc.call("nvim_eval", [.string("input('Wait here: ')")])
+            }
+            try await editor.input("late<CR>")
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                for index in 1...16 {
+                    group.addTask {
+                        let result = try await editor.rpc.call("nvim_eval", [.string(String(index))])
+                        #expect(result == .int(index))
+                    }
+                }
+                try await group.waitForAll()
+            }
+            try await editor.shutdown()
+        }
+    }
+
+    @Test func blockingPluginRequestGetsAnErrorInsteadOfDeadlocking() async throws {
+        try await withEditor { editor in
+            let code = """
+                local ok, reason = pcall(vim.rpcrequest, ..., 'unknown_client_method')
+                return { ok, tostring(reason) }
+                """
+            let result = try await editor.rpc.call(
+                "nvim_exec_lua", [.string(code), .array([.int(editor.capabilities.channel)])]).elements(2)
+            #expect(result[0] == .bool(false))
+            #expect(try result[1].text.contains("unknown_client_method"))
+            #expect(try await editor.state().tabpages.count == 1)
+        }
+    }
+}
