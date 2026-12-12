@@ -17,7 +17,7 @@ let package = Package(
         ),
         .target(name: "PicoVimCore", dependencies: ["CMsgpack"]),
         .target(name: "PicoVimPresentation", dependencies: ["PicoVimCore"]),
-        .target(name: "IsolatedNeovim", dependencies: ["PicoVimCore"], path: "Tests/Support"),
+        .target(name: "IsolatedNeovim", dependencies: ["PicoVimCore"]),
         .executableTarget(name: "PicoVimProbe", dependencies: ["PicoVimCore", "IsolatedNeovim"]),
         .testTarget(name: "PicoVimCoreTests", dependencies: ["PicoVimCore", "PicoVimPresentation", "IsolatedNeovim"]),
     ]
