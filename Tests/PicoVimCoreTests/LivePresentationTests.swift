@@ -67,6 +67,71 @@ struct LivePresentationTests {
         }
     }
 
+    @Test func demoUsesRealSplitsHighlightChangesAndCompleteFrames() async throws {
+        let profile = try Profile.demo()
+        defer { withExtendedLifetime(profile) {} }
+        let editor = try await profile.launch(width: 112, height: 32)
+        do {
+            var previous: Screen?
+            var rightColumn = 0
+            var rightBuffer: BufferID?
+            var originalWidth = 0
+            for step in Array(1...10) + [1] {
+                if previous != nil { try await editor.input("<Space>") }
+                let frame = try await demoFrame(step, in: editor)
+                let screen = try #require(Screen(frame, replacing: previous))
+                let windows = try await editor.state().tabpages[0].windows
+                try #require(windows.count == (step == 8 ? 3 : 2))
+                let left = windows[0]
+                let right = windows[1]
+                func line(_ row: Int) -> String { frame.rows[row].map(\.text).joined() }
+                func style(_ row: Int, _ col: Int) -> Style { screen.palette[frame.rows[row][col].highlight] }
+                let overlay = frame.rows.contains { $0.map(\.text).joined().contains("Neovim floating window") }
+                #expect(overlay == (step == 8))
+                #expect(screen.cursor != nil)
+                switch step {
+                case 1:
+                    #expect(left.column == 0 && right.column > left.width)
+                    #expect(left.buffer != right.buffer)
+                    rightColumn = right.column
+                    rightBuffer = right.buffer
+                    originalWidth = left.width
+                    #expect(line(1).hasPrefix("local city = \"Kyoto\""))
+                    #expect(line(5).contains("京都") && line(6).contains("Cafe\u{301}   🙂"))
+                    #expect(line(7).contains("\u{e0b0}"))
+                    #expect(frame.rows[5][rightColumn + 1].text == "")
+                    #expect(line(30).contains("evening.lua") && line(30).contains("notes.txt"))
+                    #expect(screen.palette.normal.background == 0x17202a)
+                    #expect(style(0, rightColumn).background != screen.palette.normal.background)
+                    #expect(style(1, 0).foreground != style(1, 14).foreground)
+                    #expect(style(2, rightColumn).bold && style(2, rightColumn + 7).italic)
+                    #expect(style(3, rightColumn).underline == .single)
+                    #expect(style(3, rightColumn + 12).underline == .curl)
+                    #expect(style(3, rightColumn + 24).strikethrough)
+                case 2: #expect(screen.cursor?.row == 6 && previous?.cursor?.row == 1)
+                case 3: #expect(line(1).hasPrefix("local city = \"Osaka\""))
+                case 4:
+                    #expect(style(2, rightColumn).foreground == 0xffb454)
+                    #expect(style(2, rightColumn).background == 0x55321a)
+                case 5: #expect(line(0).hasPrefix("local value_013"))
+                case 6:
+                    #expect(right.buffer != rightBuffer)
+                    #expect(line(0).contains("Shared buffers"))
+                case 7: #expect(left.width > originalWidth)
+                case 10:
+                    #expect(screen.palette.normal.background == 0xf7f5ee)
+                    #expect(right.buffer == rightBuffer)
+                default: break
+                }
+                previous = screen
+            }
+            try await editor.shutdown()
+        } catch {
+            try? await editor.shutdown(discardChanges: true)
+            throw error
+        }
+    }
+
     @Test func queuedFramesKeepTheLatestGridAndAllEarlierMutations() async throws {
         try await withEditor { editor in
             _ = try await nextMatch(in: editor.frames, "first frame")
