@@ -11,7 +11,7 @@ final class RPCConnection: @unchecked Sendable {
 
     private let queue = DispatchQueue(label: "picovim.rpc")
     private let child: EmbeddedProcess
-    private let timeout: TimeInterval
+    let timeout: TimeInterval
     private let decoder: MessageStream
     private var readers: [DispatchSourceRead] = []
     private var writer: DispatchSourceWrite?
@@ -26,12 +26,27 @@ final class RPCConnection: @unchecked Sendable {
     let (frames, frameSink) = AsyncThrowingStream<Frame, Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
     let (bufferEvents, bufferSink) = AsyncThrowingStream<BufferEvent, Error>.makeStream(bufferingPolicy: .bufferingNewest(32))
 
-    init(child: EmbeddedProcess, timeout: TimeInterval) throws {
+    static func start(child: EmbeddedProcess, timeout: TimeInterval) async throws -> RPCConnection {
+        // Process.run is synchronous. Keep it and its Foundation run loop off
+        // the cooperative pool, with no dedicated thread left behind at idle.
+        try await withCheckedThrowingContinuation { continuation in
+            Thread.detachNewThread {
+                continuation.resume(with: Result { try RPCConnection(child: child, timeout: timeout) })
+            }
+        }
+    }
+
+    private init(child: EmbeddedProcess, timeout: TimeInterval) throws {
         self.child = child
         self.timeout = timeout
         decoder = try MessageStream()
         try queue.sync {
-            child.process.terminationHandler = { [weak self] _ in
+            child.process.terminationHandler = { [weak self] process in
+                #if os(Linux)
+                // swift-corelibs Foundation releases its retained run-loop source
+                // in waitUntilExit. The child has already exited at this point.
+                process.waitUntilExit()
+                #endif
                 guard let self else { return }
                 self.queue.async { self.didExit() }
             }

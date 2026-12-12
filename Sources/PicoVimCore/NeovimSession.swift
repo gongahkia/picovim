@@ -33,7 +33,7 @@ public final class NeovimSession: Sendable {
         }
 
         let child = try EmbeddedProcess(executable: url, environment: environment, directory: directory)
-        let rpc = try RPCConnection(child: child, timeout: requestTimeout)
+        let rpc = try await RPCConnection.start(child: child, timeout: requestTimeout)
         do {
             let capabilities = try await Capabilities(rpc.call("nvim_get_api_info"))
             try await rpc.attach(capabilities, width: width, height: height)
@@ -51,12 +51,23 @@ public final class NeovimSession: Sendable {
     /// Send Neovim key notation, including <Esc> or <LT>. Acceptance is asynchronous.
     public func input(_ keys: String) async throws {
         var bytes = Data(keys.utf8)
+        var deadline = DispatchTime.now() + rpc.timeout
+        var delay = 1
         while !bytes.isEmpty {
             let count = try await rpc.call("nvim_input", [.binary(bytes)]).number
-            guard count > 0, count <= bytes.count else {
-                throw NeovimError.transport("nvim_input accepted \(count) of \(bytes.count) remaining bytes")
+            guard (0...bytes.count).contains(count) else {
+                throw NeovimError.malformed("invalid nvim_input byte count")
             }
-            bytes.removeFirst(count)
+            if count == 0 {
+                guard DispatchTime.now() < deadline else { throw NeovimError.timeout("nvim_input") }
+                // Give Neovim's event loop a chance to consume already accepted bytes.
+                try await Task.sleep(for: .milliseconds(delay))
+                delay = min(delay * 2, 16)
+            } else {
+                bytes.removeFirst(count)
+                deadline = .now() + rpc.timeout
+                delay = 1
+            }
         }
     }
 
@@ -89,6 +100,8 @@ public final class NeovimSession: Sendable {
 
     /// A refused quit throws the original Neovim error and leaves the session open.
     public func shutdown(discardChanges: Bool = false) async throws {
-        try await rpc.call("nvim_command", [.string(discardChanges ? "qall!" : "qall")], quitting: true)
+        // Older Neovim versions can block on hit-enter before returning E37.
+        // :silent (without !) keeps RPC errors and normal quit protections.
+        try await rpc.call("nvim_command", [.string(discardChanges ? "qall!" : "silent qall")], quitting: true)
     }
 }
