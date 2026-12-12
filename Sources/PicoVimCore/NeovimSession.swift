@@ -34,8 +34,8 @@ public final class NeovimSession: Sendable {
             throw NeovimError.executableNotFound(executable?.path ?? "nvim in PATH")
         }
 
-        let child = try EmbeddedProcess(executable: url, environment: environment, directory: directory)
-        let rpc = try await RPCConnection.start(child: child, timeout: requestTimeout)
+        let rpc = try await RPCConnection.start(
+            executable: url, environment: environment, directory: directory, timeout: requestTimeout)
         do {
             let capabilities = try await Capabilities(rpc.call("nvim_get_api_info"))
             try await rpc.attach(capabilities, width: width, height: height)
