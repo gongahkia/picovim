@@ -1,37 +1,61 @@
 import Foundation
 import PicoVimCore
 
-package struct Profile: Sendable {
+package final class Profile: Sendable {
     package let root: URL
     package let environment: [String: String]
     package let executable: URL?
 
-    package func launch(timeout: TimeInterval = 5) async throws -> NeovimSession {
+    package init(config: String = "") throws {
+        let files = FileManager.default
+        #if os(macOS)
+            // The default per-user temporary path can exhaust Darwin's short
+            // Unix socket path limit when Neovim adds its server directory.
+            let temporary = URL(fileURLWithPath: "/tmp", isDirectory: true)
+            let locale = "en_US.UTF-8"
+        #else
+            let temporary = files.temporaryDirectory
+            let locale = "C.UTF-8"
+        #endif
+        let root = temporary.appendingPathComponent("picovim-\(UUID().uuidString)", isDirectory: true)
+        try files.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        var ready = false
+        defer { if !ready { try? files.removeItem(at: root) } }
+        let configDir = root.appendingPathComponent("config/nvim", isDirectory: true)
+        try files.createDirectory(at: configDir, withIntermediateDirectories: true)
+        try config.write(to: configDir.appendingPathComponent("init.lua"), atomically: true, encoding: .utf8)
+
+        // Allowlist rather than inheriting NVIM_APPNAME, VIMINIT, NVIM or the user's XDG roots.
+        let host = ProcessInfo.processInfo.environment
+        let environment = [
+            "PATH": host["PATH"] ?? "/usr/bin:/bin", "HOME": root.path, "TMPDIR": root.path,
+            "LANG": locale, "XDG_RUNTIME_DIR": root.path,
+            "XDG_CONFIG_HOME": root.path + "/config", "XDG_CONFIG_DIRS": root.path + "/etc",
+            "XDG_DATA_HOME": root.path + "/data", "XDG_DATA_DIRS": root.path + "/share",
+            "XDG_STATE_HOME": root.path + "/state", "XDG_CACHE_HOME": root.path + "/cache",
+        ]
+        self.root = root
+        self.environment = environment
+        self.executable = try host["PICOVIM_NVIM"].map { path in
+            guard path.hasPrefix("/") else { throw NeovimError.executableNotFound(path) }
+            return URL(fileURLWithPath: path)
+        }
+        ready = true
+    }
+
+    deinit { try? FileManager.default.removeItem(at: root) }
+
+    package func launch(width: Int = 80, height: Int = 24, timeout: TimeInterval = 5) async throws -> NeovimSession {
         try await NeovimSession.launch(
-            executable: executable, environment: environment, directory: root, requestTimeout: timeout)
+            executable: executable, environment: environment, directory: root, width: width, height: height,
+            requestTimeout: timeout)
     }
 }
 
 package func withProfile<T>(config: String = "", _ body: (Profile) async throws -> T) async throws -> T {
-    let files = FileManager.default
-    let root = files.temporaryDirectory.appendingPathComponent("picovim-\(UUID().uuidString)", isDirectory: true)
-    try files.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-    defer { try? files.removeItem(at: root) }
-    let configDir = root.appendingPathComponent("config/nvim", isDirectory: true)
-    try files.createDirectory(at: configDir, withIntermediateDirectories: true)
-    try config.write(to: configDir.appendingPathComponent("init.lua"), atomically: true, encoding: .utf8)
-
-    // Allowlist rather than inheriting NVIM_APPNAME, VIMINIT, NVIM or the user's XDG roots.
-    let host = ProcessInfo.processInfo.environment
-    let environment = [
-        "PATH": host["PATH"] ?? "/usr/bin:/bin", "HOME": root.path, "TMPDIR": root.path,
-        "LANG": "C.UTF-8", "XDG_RUNTIME_DIR": root.path,
-        "XDG_CONFIG_HOME": root.path + "/config", "XDG_CONFIG_DIRS": root.path + "/etc",
-        "XDG_DATA_HOME": root.path + "/data", "XDG_DATA_DIRS": root.path + "/share",
-        "XDG_STATE_HOME": root.path + "/state", "XDG_CACHE_HOME": root.path + "/cache",
-    ]
-    let executable = host["PICOVIM_NVIM"].map { URL(fileURLWithPath: $0) }
-    return try await body(Profile(root: root, environment: environment, executable: executable))
+    let profile = try Profile(config: config)
+    defer { withExtendedLifetime(profile) {} }
+    return try await body(profile)
 }
 
 package func withEditor<T>(config: String = "", _ body: (NeovimSession) async throws -> T) async throws -> T {
