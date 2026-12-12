@@ -231,4 +231,12 @@ struct NeovimIntegrationTests {
             try await editor.shutdown()
         }
     }
+
+    @Test func largeBidirectionalRPCPreservesEveryByte() async throws {
+        try await withEditor { editor in
+            let text = String(repeating: "UTF-8: 界", count: 65_536)
+            let result = try await editor.rpc.call("nvim_exec_lua", [.string("return ..."), .array([.string(text)])])
+            #expect(try result.text.utf8.elementsEqual(text.utf8))
+        }
+    }
 }
