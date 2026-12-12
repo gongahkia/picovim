@@ -6,12 +6,14 @@ final class RPCConnection: @unchecked Sendable {
     private struct Pending {
         let method: String
         let quitting: Bool
+        let deadline: DispatchTime
         let continuation: CheckedContinuation<Value, Error>
     }
 
     private let queue = DispatchQueue(label: "picovim.rpc")
     private let child: EmbeddedProcess
-    let timeout: TimeInterval
+    private let timeout: TimeInterval
+    private let timer: DispatchSourceTimer
     private let decoder: MessageStream
     private var readers: [DispatchSourceRead] = []
     private var writer: DispatchSourceWrite?
@@ -41,6 +43,9 @@ final class RPCConnection: @unchecked Sendable {
         self.child = child
         self.timeout = timeout
         decoder = try MessageStream()
+        timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.setEventHandler { [weak self] in self?.expireRequests() }
+        timer.activate()
         try queue.sync {
             child.process.terminationHandler = { [weak self] process in
                 #if os(Linux)
@@ -63,6 +68,7 @@ final class RPCConnection: @unchecked Sendable {
     }
 
     deinit {
+        timer.cancel()
         writer?.cancel()
         for source in readers { source.cancel() }
         frameSink.finish()
@@ -94,18 +100,29 @@ final class RPCConnection: @unchecked Sendable {
                 }
                 self.nextID += 1
                 let id = self.nextID
-                self.pending[id] = Pending(method: method, quitting: quitting, continuation: continuation)
-                self.queue.asyncAfter(deadline: .now() + self.timeout) { [weak self] in
-                    if let request = self?.pending.removeValue(forKey: id) {
-                        request.continuation.resume(throwing: NeovimError.timeout(request.method))
-                    }
-                }
+                let deadline = DispatchTime.now() + self.timeout
+                // Deadlines increase in request order. One timer covers the
+                // oldest outstanding call without retaining a timer per key.
+                if self.pending.isEmpty { self.timer.schedule(deadline: deadline) }
+                self.pending[id] = Pending(
+                    method: method, quitting: quitting, deadline: deadline, continuation: continuation)
                 do {
                     try self.send(.array([.int(0), .int(id), .string(method), .array(arguments)]))
                 } catch {
                     self.fail(error)
                 }
             }
+        }
+    }
+
+    private func expireRequests() {
+        let now = DispatchTime.now()
+        for (id, request) in pending where request.deadline <= now {
+            pending[id] = nil
+            request.continuation.resume(throwing: NeovimError.timeout(request.method))
+        }
+        if let next = pending.values.map(\.deadline).min() {
+            timer.schedule(deadline: next)
         }
     }
 
@@ -215,6 +232,7 @@ final class RPCConnection: @unchecked Sendable {
     private func finish(_ error: NeovimError?) {
         guard terminal == nil else { return }
         terminal = error ?? .closed
+        timer.cancel()
         writer?.cancel()
         for source in readers { source.cancel() }
         outgoing.removeAll()

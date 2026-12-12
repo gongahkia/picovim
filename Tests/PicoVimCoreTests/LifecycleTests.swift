@@ -124,9 +124,17 @@ struct LifecycleTests {
     @Test func lateResponsesDoNotSatisfyOtherRequests() async throws {
         try await withProfile { profile in
             let editor = try await profile.launch(timeout: 1)
-            await #expect(throws: NeovimError.timeout("nvim_eval")) {
+            let prompt = Task {
                 try await editor.rpc.call("nvim_eval", [.string("input('Wait here: ')")])
             }
+            _ = try await nextMatch(in: editor.frames, "blocking prompt") {
+                $0.rows.contains { $0.map(\.text).joined().contains("Wait here:") }
+            }
+            // Neovim can service nested requests while waiting in input().
+            await #expect(throws: NeovimError.timeout("nvim_exec_lua")) {
+                try await editor.rpc.call("nvim_exec_lua", [.string("return vim.fn.getcharstr()"), .array([])])
+            }
+            await #expect(throws: NeovimError.timeout("nvim_eval")) { try await prompt.value }
             try await editor.input("late<CR>")
             try await withThrowingTaskGroup(of: Void.self) { group in
                 for index in 1...16 {
