@@ -29,12 +29,19 @@ final class RPCConnection: @unchecked Sendable {
     let (bufferEvents, bufferSink) = AsyncThrowingStream<BufferEvent, Error>.makeStream(
         bufferingPolicy: .bufferingNewest(32))
 
-    static func start(child: EmbeddedProcess, timeout: TimeInterval) async throws -> RPCConnection {
+    static func start(executable: URL, environment: [String: String], directory: URL?, timeout: TimeInterval)
+        async throws -> RPCConnection
+    {
         // Process.run is synchronous. Keep it and its Foundation run loop off
         // the cooperative pool, with no dedicated thread left behind at idle.
         try await withCheckedThrowingContinuation { continuation in
             Thread.detachNewThread {
-                continuation.resume(with: Result { try RPCConnection(child: child, timeout: timeout) })
+                continuation.resume(
+                    with: Result {
+                        let child = try EmbeddedProcess(
+                            executable: executable, environment: environment, directory: directory)
+                        return try RPCConnection(child: child, timeout: timeout)
+                    })
             }
         }
     }
