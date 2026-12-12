@@ -26,8 +26,7 @@ struct EmbeddedProcess {
         #if canImport(Darwin)
             var enabled: Int32 = 1
             guard
-                setsockopt(
-                    descriptors[0], SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout.size(ofValue: enabled)))
+                setsockopt(descriptors[0], SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout<Int32>.size))
                     == 0,
                 fcntl(descriptors[0], F_SETFD, FD_CLOEXEC) == 0,
                 fcntl(descriptors[1], F_SETFD, FD_CLOEXEC) == 0
@@ -43,7 +42,7 @@ struct EmbeddedProcess {
         }
         process.executableURL = executable
         process.environment = environment
-        process.currentDirectoryURL = directory
+        if let directory { process.currentDirectoryURL = directory }
         process.arguments = ["--embed"]
         process.standardInput = child
         process.standardOutput = child
@@ -52,6 +51,14 @@ struct EmbeddedProcess {
 
     func run() throws {
         defer { try? (process.standardInput as? FileHandle)?.close() }
+        // Dispatch workers can pass a blocked SIGTERM to the launch thread.
+        // Give the child a normal signal mask without changing process-wide handlers.
+        var empty = sigset_t()
+        var previous = sigset_t()
+        sigemptyset(&empty)
+        let result = pthread_sigmask(SIG_SETMASK, &empty, &previous)
+        guard result == 0 else { throw NeovimError.transport(String(cString: strerror(result))) }
+        defer { pthread_sigmask(SIG_SETMASK, &previous, nil) }
         try process.run()
     }
 

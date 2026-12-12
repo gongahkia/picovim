@@ -75,6 +75,41 @@ struct LifecycleTests {
         }
     }
 
+    @Test func signaledNeovimReportsTheSignal() async throws {
+        try await withProfile { profile in
+            let editor = try await profile.launch()
+            _ = try await nextMatch(in: editor.frames, "initial frame")
+            do {
+                try await editor.rpc.call(
+                    "nvim_exec_lua", [.string("vim.uv.kill(vim.fn.getpid(), 9)"), .array([])])
+                Issue.record("killed Neovim unexpectedly returned an RPC result")
+            } catch NeovimError.exited(let signal, let signaled, _) {
+                #expect(signal == SIGKILL)
+                #expect(signaled)
+            }
+        }
+    }
+
+    @Test func stalledHandshakeTerminatesTheLaunchedChild() async throws {
+        try await withProfile { profile in
+            let stub = profile.root.appendingPathComponent("unresponsive")
+            let script = "#!/bin/sh\necho $$ > child.pid\nexec /bin/sleep 10\n"
+            try script.write(to: stub, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: stub.path)
+            await #expect(throws: NeovimError.timeout("nvim_get_api_info")) {
+                try await NeovimSession.launch(
+                    executable: stub, environment: profile.environment, directory: profile.root, requestTimeout: 0.5)
+            }
+            let pidText = try String(contentsOf: profile.root.appendingPathComponent("child.pid"), encoding: .utf8)
+            let pid = try #require(Int32(pidText.trimmingCharacters(in: .whitespacesAndNewlines)))
+            let deadline = ContinuousClock.now + .seconds(2)
+            while kill(pid, 0) == 0 && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(kill(pid, 0) == -1 && errno == ESRCH)
+        }
+    }
+
     @Test func startupPromptIsVisibleAndAcceptsInput() async throws {
         try await withEditor(config: "vim.g.answer = vim.fn.input('Startup question: ')") { editor in
             _ = try await nextMatch(in: editor.frames, "startup question") { frame in
