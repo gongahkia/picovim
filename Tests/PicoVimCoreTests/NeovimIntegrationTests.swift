@@ -166,13 +166,15 @@ struct NeovimIntegrationTests {
     @Test func keyBurstSurvivesNeovimInputQueueBackpressure() async throws {
         try await withEditor(config: "vim.o.wrap = false") { editor in
             let buffer = try #require(try await editor.state().listedBuffers.first?.id)
-            let text = String(repeating: "0123456789", count: 2048)
-            try await editor.input("i\(text)<Esc>0")
+            // Straddle successive chunk boundaries with a wide scalar and a key name.
+            let prefix = String(repeating: "0", count: 2046) + "界" + String(repeating: "1", count: 2043)
+            let suffix = String(repeating: "23456789", count: 2048)
+            try await editor.input("i\(prefix)<LT>\(suffix)<Esc>0")
             _ = try await nextMatch(in: editor.frames, "last key of burst") {
                 $0.rows[0][0].text == "0" && $0.cursor == .init(row: 0, column: 0) && $0.mode == "normal"
             }
             let lines = try await editor.lines(in: buffer, from: 0, to: 1)
-            #expect(lines == [text])
+            #expect(lines == [prefix + "<" + suffix])
         }
     }
 }
