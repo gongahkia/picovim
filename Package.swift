@@ -25,8 +25,11 @@ let package = Package(
 )
 
 #if os(macOS)
+    package.products.append(.executable(name: "picovim", targets: ["PicoVimApp"]))
     package.targets += [
         .target(name: "PicoVimMac", dependencies: ["PicoVimCore", "PicoVimPresentation"]),
+        .executableTarget(
+            name: "PicoVimApp", dependencies: ["PicoVimCore", "PicoVimPresentation", "PicoVimMac", "IsolatedNeovim"]),
         .testTarget(
             name: "PicoVimMacTests",
             dependencies: ["PicoVimCore", "PicoVimPresentation", "PicoVimMac", "IsolatedNeovim"]),
