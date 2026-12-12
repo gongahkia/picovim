@@ -23,16 +23,7 @@ public final class NeovimSession: Sendable {
         guard requestTimeout.isFinite, requestTimeout > 0 else {
             throw NeovimError.transport("invalid request timeout")
         }
-        let candidates = environment["PATH", default: ""].split(separator: ":").map {
-            URL(fileURLWithPath: String($0), isDirectory: true).appendingPathComponent("nvim")
-        }
-        guard
-            let url = (executable.map { [$0] } ?? candidates).first(where: {
-                $0.isFileURL && FileManager.default.isExecutableFile(atPath: $0.path)
-            })
-        else {
-            throw NeovimError.executableNotFound(executable?.path ?? "nvim in PATH")
-        }
+        let url = try resolveExecutable(executable, environment: environment)
 
         let rpc = try await RPCConnection.start(
             executable: url, environment: environment, directory: directory, timeout: requestTimeout)
@@ -44,6 +35,29 @@ public final class NeovimSession: Sendable {
             rpc.abortStartup()
             throw error
         }
+    }
+
+    static func resolveExecutable(_ executable: URL?, environment: [String: String]) throws -> URL {
+        let candidates: [URL]
+        if let executable {
+            candidates = [executable]
+        } else if let override = environment["PICOVIM_NVIM"] {
+            guard override.hasPrefix("/") else { throw NeovimError.executableNotFound(override) }
+            candidates = [URL(fileURLWithPath: override)]
+        } else {
+            var directories = environment["PATH", default: ""].split(separator: ":").map(String.init)
+            #if os(macOS)
+                // A Finder launch may lack Homebrew's bin directory.
+                directories += ["/opt/homebrew/bin", "/usr/local/bin"]
+            #endif
+            candidates = directories.map { URL(fileURLWithPath: $0, isDirectory: true).appendingPathComponent("nvim") }
+        }
+        let files = FileManager.default
+        for url in candidates where url.isFileURL && files.isExecutableFile(atPath: url.path) {
+            var directory: ObjCBool = false
+            if files.fileExists(atPath: url.path, isDirectory: &directory), !directory.boolValue { return url }
+        }
+        throw NeovimError.executableNotFound(executable?.path ?? environment["PICOVIM_NVIM"] ?? "nvim in PATH")
     }
 
     package func setFocus(_ focused: Bool) async throws {

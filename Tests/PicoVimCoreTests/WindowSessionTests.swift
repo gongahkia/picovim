@@ -271,4 +271,19 @@ struct WindowSessionTests {
         window.close()
         #expect(try await finished(events) == nil)
     }
+
+    @Test func explicitExecutableWinsAndInvalidOverrideDoesNotFallThrough() throws {
+        let profile = try Profile()
+        defer { withExtendedLifetime(profile) {} }
+        let installed = try NeovimSession.resolveExecutable(profile.executable, environment: profile.environment)
+        let bad = ["PATH": installed.deletingLastPathComponent().path, "PICOVIM_NVIM": "relative"]
+        #expect(try NeovimSession.resolveExecutable(installed, environment: bad) == installed)
+        #expect(throws: NeovimError.executableNotFound("relative")) {
+            try NeovimSession.resolveExecutable(nil, environment: bad)
+        }
+        #expect(try NeovimSession.resolveExecutable(nil, environment: ["PICOVIM_NVIM": installed.path]) == installed)
+        #expect(throws: NeovimError.self) {
+            try NeovimSession.resolveExecutable(profile.root, environment: profile.environment)
+        }
+    }
 }
