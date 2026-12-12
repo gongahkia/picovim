@@ -1,0 +1,167 @@
+import AppKit
+import CoreFoundation
+import CoreText
+import PicoVimCore
+import PicoVimPresentation
+
+/// Font-dependent data lives for one guifont selection. Backing scale changes
+/// only recompute the device-aligned cell metrics.
+@MainActor
+final class GridFont {
+    private struct Face {
+        let font: CTFont
+        let ascii: [CGGlyph]
+
+        init(_ font: CTFont) {
+            self.font = font
+            let characters = (32...126).map { UniChar($0) }
+            var glyphs = [CGGlyph](repeating: 0, count: characters.count)
+            _ = CTFontGetGlyphsForCharacters(font, characters, &glyphs, characters.count)
+            ascii = glyphs
+        }
+    }
+
+    private struct Key: Hashable {
+        let face: Int
+        let text: String
+    }
+
+    private let faces: [Face]
+    private let advance: CGFloat
+    private var lines: [Key: CTLine] = [:]
+    private var glyphs: [CGGlyph] = []
+    private var positions: [CGPoint] = []
+    private lazy var symbols: NSFont? = {
+        let size = CTFontGetSize(faces[0].font)
+        return NSFont(name: "SymbolsNFM", size: size) ?? NSFont(name: "Symbols Nerd Font Mono", size: size)
+    }()
+
+    init(option: String) {
+        let font = Self.select(option) as CTFont
+        let face = Face(font)
+        let variants: [CTFontSymbolicTraits] = [.traitBold, .traitItalic, [.traitBold, .traitItalic]]
+        faces =
+            [face]
+            + variants.map {
+                Face(CTFontCreateCopyWithSymbolicTraits(font, 0, nil, $0, $0) ?? font)
+            }
+        var glyph = face.ascii[77 - 32]  // M
+        var size = CGSize.zero
+        _ = CTFontGetAdvancesForGlyphs(font, .horizontal, &glyph, &size, 1)
+        advance = size.width > 0 ? size.width : CTFontGetSize(font) * 0.6
+    }
+
+    private static func select(_ option: String) -> NSFont {
+        var pointSize: CGFloat = 14
+        for candidate in option.split(separator: ",") {
+            let fields = candidate.split(separator: ":")
+            guard let name = fields.first else { continue }
+            for field in fields.dropFirst() where field.hasPrefix("h") {
+                if let value = Double(field.dropFirst()), (6...96).contains(value) { pointSize = CGFloat(value) }
+            }
+            let family = String(name).replacingOccurrences(of: "_", with: " ").replacingOccurrences(
+                of: "\\ ", with: " ")
+            if let selected = NSFont(name: family, size: pointSize)
+                ?? NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: pointSize)
+            {
+                return selected
+            }
+        }
+        return NSFont.monospacedSystemFont(ofSize: pointSize, weight: .regular)
+    }
+
+    private func clusterFont(_ text: String, face: Int) -> CTFont {
+        let primary = faces[face].font
+        // Prefer an explicitly selected patched font. Private-use scalars have
+        // no universal meaning for the system's automatic fallback cascade.
+        guard let first = text.unicodeScalars.first, first.properties.generalCategory == .privateUse,
+            !CFCharacterSetIsLongCharacterMember(CTFontCopyCharacterSet(primary), first.value),
+            let symbols, symbols.coveredCharacterSet.contains(first)
+        else { return primary }
+        return symbols as CTFont
+    }
+
+    func metrics(scale: CGFloat, lineSpace: Int) -> GridGeometry {
+        let font = faces[0].font
+        return GridGeometry(
+            advance: advance, ascent: CTFontGetAscent(font), descent: CTFontGetDescent(font),
+            leading: CTFontGetLeading(font) + 1, scale: scale, lineSpace: lineSpace)
+    }
+
+    /// Position every ASCII glyph explicitly. Font advances, kerning and
+    /// ligatures must never displace the next Neovim cell.
+    func draw(
+        cells: [Frame.Cell], columns: Range<Int>, ascii: Bool, style: Style,
+        box: CGRect, geometry: GridGeometry, context: CGContext
+    ) {
+        let index = (style.bold ? 1 : 0) + (style.italic ? 2 : 0)
+        let face = faces[index]
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.clip(to: box)
+        context.translateBy(x: box.minX, y: box.minY + geometry.baseline)
+        context.scaleBy(x: 1, y: -1)
+        context.textMatrix = .identity
+        context.textPosition = .zero
+        if ascii {
+            glyphs.removeAll(keepingCapacity: true)
+            positions.removeAll(keepingCapacity: true)
+            for column in columns {
+                let byte = cells[column].text.utf8.first ?? 32
+                let glyph = face.ascii[Int(byte) - 32]
+                let x = CGFloat(column - columns.lowerBound) * geometry.cell.width
+                if glyph == 0 {
+                    context.saveGState()
+                    context.translateBy(x: x, y: 0)
+                    drawCluster(
+                        cells[column].text, face: index, width: geometry.cell.width, geometry: geometry,
+                        context: context)
+                    context.restoreGState()
+                } else {
+                    glyphs.append(glyph)
+                    positions.append(CGPoint(x: x, y: 0))
+                }
+            }
+            if !glyphs.isEmpty {
+                CTFontDrawGlyphs(face.font, glyphs, positions, glyphs.count, context)
+            }
+        } else {
+            drawCluster(
+                cells[columns.lowerBound].text, face: index, width: box.width, geometry: geometry, context: context)
+        }
+    }
+
+    /// Core Text supplies shaping and font fallback within one Neovim cluster,
+    /// including combining marks and color emoji. Reuse lines across colors.
+    private func drawCluster(
+        _ text: String, face: Int, width: CGFloat, geometry: GridGeometry, context: CGContext
+    ) {
+        let key = Key(face: face, text: text)
+        let line: CTLine
+        if let cached = lines[key] {
+            line = cached
+        } else {
+            let attributed = NSAttributedString(
+                string: text,
+                attributes: [
+                    NSAttributedString.Key(kCTFontAttributeName as String): clusterFont(text, face: face),
+                    NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true,
+                ])
+            line = CTLineCreateWithAttributedString(attributed as CFAttributedString)
+            if text.utf8.count <= 128 {
+                if lines.count >= 512 { lines.removeAll(keepingCapacity: true) }
+                lines[key] = line
+            }
+        }
+        var ascent: CGFloat = 0
+        var descent: CGFloat = 0
+        let natural = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
+        let fit = min(
+            1, width / max(1, natural), geometry.baseline / max(1, ascent),
+            (geometry.cell.height - geometry.baseline) / max(1, descent))
+        context.translateBy(x: max(0, (width - natural * fit) / 2), y: 0)
+        context.scaleBy(x: fit, y: fit)
+        context.textPosition = .zero
+        CTLineDraw(line, context)
+    }
+}

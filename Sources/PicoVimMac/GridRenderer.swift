@@ -1,0 +1,163 @@
+import AppKit
+import CoreGraphics
+import PicoVimCore
+import PicoVimPresentation
+
+@MainActor
+package final class GridRenderer {
+    private var font: GridFont
+    private var option = ""
+    private var lineSpace = 0
+    private var colors: [Int: CGColor] = [:]
+    package private(set) var geometry: GridGeometry
+
+    package init(scale: CGFloat) {
+        let font = GridFont(option: "")
+        self.font = font
+        geometry = font.metrics(scale: scale, lineSpace: 0)
+    }
+
+    package func configure(frame: Frame?, scale: CGFloat) {
+        let requested = frame?.guiFont ?? ""
+        let spacing = frame?.lineSpace ?? 0
+        guard requested != option || spacing != lineSpace || scale != geometry.scale else { return }
+        if requested != option {
+            option = requested
+            font = GridFont(option: requested)
+        }
+        lineSpace = spacing
+        geometry = font.metrics(scale: scale, lineSpace: spacing)
+    }
+
+    private func color(_ rgb: Int) -> CGColor {
+        if let cached = colors[rgb] { return cached }
+        let value = CGColor(
+            srgbRed: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+            blue: CGFloat(rgb & 255) / 255, alpha: 1)
+        if colors.count >= 256 { colors.removeAll(keepingCapacity: true) }
+        colors[rgb] = value
+        return value
+    }
+
+    /// Accepts a flipped (top-left origin) context in points. The caller's clip
+    /// may be smaller than the view. Clear the entire exposed area, including
+    /// edges vacated by an old grid during a live resize.
+    package func draw(_ screen: Screen, in context: CGContext, bounds: CGRect, focused: Bool) {
+        let matrix = context.textMatrix
+        let position = context.textPosition
+        context.saveGState()
+        defer {
+            context.restoreGState()
+            context.textMatrix = matrix
+            context.textPosition = position
+        }
+        context.clip(to: bounds)
+        let background = screen.palette.normal.background
+        context.setFillColor(color(background))
+        context.fill(bounds)
+
+        let frame = screen.frame
+        let clip = context.boundingBoxOfClipPath
+        for row in frame.rows.indices {
+            let strip = geometry.rect(row: row, column: 0, width: frame.width)
+            guard strip.intersects(clip) else { continue }
+            screen.forEachRun(in: row) { columns, style in
+                guard style.background != background else { return }
+                context.setFillColor(color(style.background))
+                context.fill(geometry.rect(row: row, column: columns.lowerBound, width: columns.count))
+            }
+            screen.forEachText(in: row) { run in
+                let box = geometry.rect(row: row, column: run.columns.lowerBound, width: run.columns.count)
+                guard box.intersects(clip) else { return }
+                context.setFillColor(color(run.style.foreground))
+                if run.style.dim { context.setAlpha(0.5) }
+                font.draw(
+                    cells: frame.rows[row], columns: run.columns, ascii: run.ascii, style: run.style,
+                    box: box, geometry: geometry, context: context)
+                if run.style.dim { context.setAlpha(1) }
+            }
+            screen.forEachRun(in: row) { columns, style in
+                guard !style.concealed, style.underline != .none || style.strikethrough || style.overline else {
+                    return
+                }
+                let box = geometry.rect(row: row, column: columns.lowerBound, width: columns.count)
+                decorate(style, in: box, context: context)
+            }
+        }
+        if let cursor = screen.cursor { drawCursor(cursor, screen: screen, focused: focused, context: context) }
+    }
+
+    private func decorate(_ style: Style, in box: CGRect, context: CGContext) {
+        let pixel = geometry.pixel
+        let y = box.maxY - 2 * pixel
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.clip(to: box)
+        context.setFillColor(color(style.foreground))
+        func rule(_ y: CGFloat) {
+            context.fill(CGRect(x: box.minX, y: y, width: box.width, height: pixel))
+        }
+        if style.overline { rule(box.minY) }
+        if style.strikethrough { rule(box.minY + (geometry.baseline * geometry.scale * 0.6).rounded() * pixel) }
+        context.setFillColor(color(style.special))
+        switch style.underline {
+        case .none: break
+        case .single: rule(y)
+        case .double:
+            rule(y)
+            rule(y - 2 * pixel)
+        case .curl:
+            context.setLineWidth(pixel)
+            context.setStrokeColor(color(style.special))
+            let radius = max(pixel, 1)
+            var x = box.minX
+            let center = box.maxY - radius - pixel
+            var direction: CGFloat = 1
+            context.beginPath()
+            context.move(to: CGPoint(x: x, y: center))
+            while x < box.maxX {
+                context.addQuadCurve(
+                    to: CGPoint(x: x + 2 * radius, y: center),
+                    control: CGPoint(x: x + radius, y: center + direction * 2 * radius))
+                direction = -direction
+                x += 2 * radius
+            }
+            context.strokePath()
+        case .dotted, .dashed:
+            let length = style.underline == .dotted ? pixel : 3
+            var x = box.minX
+            while x < box.maxX {
+                context.fill(CGRect(x: x, y: y, width: length, height: pixel))
+                x += length + 2 * pixel
+            }
+        }
+    }
+
+    private func drawCursor(_ cursor: Screen.Cursor, screen: Screen, focused: Bool, context: CGContext) {
+        let cell = geometry.rect(row: cursor.row, column: cursor.column, width: cursor.width)
+        if cursor.blend > 0 {
+            context.setAlpha(CGFloat(100 - cursor.blend) / 100)
+            context.beginTransparencyLayer(in: cell, auxiliaryInfo: nil)
+        }
+        defer { if cursor.blend > 0 { context.endTransparencyLayer() } }
+        if !focused {
+            let half = geometry.pixel / 2
+            context.setStrokeColor(color(cursor.background))
+            context.stroke(cell.insetBy(dx: half, dy: half), width: geometry.pixel)
+            return
+        }
+        context.setFillColor(color(cursor.background))
+        context.fill(geometry.cursorRect(cursor))
+        guard cursor.style.shape == .block else { return }
+        let cells = screen.frame.rows[cursor.row]
+        let current = cells[cursor.column]
+        let style = screen.palette[current.highlight]
+        guard !style.concealed, !current.text.isEmpty, current.text != " " else { return }
+        context.setFillColor(color(cursor.foreground))
+        let bytes = current.text.utf8
+        let ascii = cursor.width == 1 && bytes.count == 1 && (32...126).contains(bytes.first ?? 0)
+        font.draw(
+            cells: cells, columns: cursor.column..<(cursor.column + cursor.width), ascii: ascii,
+            style: style, box: cell, geometry: geometry, context: context)
+    }
+}
