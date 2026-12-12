@@ -5,7 +5,7 @@
 | Choice | Consequence and alternative considered |
 | --- | --- |
 | Spawn the selected Neovim over stdio | The user's executable, runtime, config and plugins stay together. A bundled Neovim or linked editing engine would add update and compatibility responsibilities. Finder's environment may differ from a login shell. Provide explicit discovery and an override on Mac. |
-| Swift 6, SwiftPM, one native library | Linux tests cover the real protocol now. The future AppKit host can depend directly on the same Swift types. The package declares macOS 13 as a provisional build floor. Verify it with Xcode before promising support. |
+| Swift 6, SwiftPM, one core library | Linux tests cover the real protocol. The AppKit host shares the same Swift types. The package declares macOS 13 as a provisional build floor. Verify it with Xcode before promising support. |
 | System msgpack-c | A mature streaming parser handles partial and adjacent objects. Keep C storage inside the codec. A future app bundle needs a deliberate library distribution strategy. |
 | Single serial connection and bounded snapshots | Retain only the newest complete frame for the renderer, with copy-on-write rows. Skip polling and per-notification Swift tasks that could reorder updates. The transport has one audited `@unchecked Sendable` boundary. |
 | Negotiate features before startup | Discover methods, event names, type IDs and UI options instead of inferring them from version strings. Early attachment lets users answer blocking startup prompts. |
@@ -19,6 +19,19 @@
 - In the 0.11.7 and 0.12.6 tests, filling the input queue completely caused later calls to accept zero bytes even after a delay. Bound bursts, let Neovim consume each chunk and advance by its reported byte count. Use the dedicated paste API when M3 adds clipboard paste.
 - On Swift 6.4.3 for Linux, the termination handler alone left Foundation process objects retained. A short-lived launch thread and an exit-time `waitUntilExit()` released the retained state in the sanitizer tests. Recheck on toolchain changes.
 
+## M2
+
+| Decision | Reason and tradeoff |
+| --- | --- |
+| A package-internal presentation target | Geometry, style resolution and the window session can be exercised with live frames on Linux. The core stays usable by non-graphical clients. SwiftPM adds the Mac targets only on a Mac host. |
+| One invalidated view and full-frame repaint | The stream may omit intermediate flushes. Dirty regions from the newest delta alone would miss earlier edits. Bound the work to AppKit's exposed clip and consider row damage only with measured need and tests across frame gaps. |
+| Core Text and Core Graphics first | Fixed glyph positions keep ASCII aligned. Shape other clusters within their assigned cells. This trades cross-cell ligatures for reliable origins. Keep Metal deferred until the [performance criteria](performance.md#mac-acceptance-plan) are met. |
+| Mode indices and revisioned highlights | Re-read cursor attributes at each flush and rebuild the palette after a definition or default change. All four sampled Neovim versions accepted `ver150`. Keep the percentage in the frame and limit the bar to one cell. Respect transparent cursor highlights. |
+| Coalesce viewport changes, never protocol deltas | Wait for one resize response at a time. A redraw may reflect a clamped grid. Feeding that result back into the size queue could create a loop. |
+| One asynchronous owner for close and quit | Wait through startup and drain accepted input before quitting. Refusal resumes the same editor. Neovim and its autocommands decide whether a normal quit succeeds. |
+
+The Mac renderer handles common `guifont` names and point sizes. Full option escaping, `guifontwide`, alternative fonts, hyperlink interaction and text blinking remain open. Cursor blinking is deferred. When added, use the current mode's blink timings and a cancellable main-actor timer that invalidates only the cursor, stops on loss of focus or busy state and resets on movement or mode changes.
+
 ## Design research
 
 - [Nvmm](https://github.com/sfsam/Nvmm) illustrates native presentation, a helper CLI and buffer-oriented workflows. Preserve distinct workspace and file controls in PicoVim.
@@ -26,6 +39,7 @@
 - [VimR](https://github.com/qvacua/vimr) separates a Swift API layer from a Cocoa view and workspace components. Keep presentation dependencies outside the protocol target.
 - [Neovide](https://neovide.dev/command-line-reference.html) documents a multigrid opt-out and its effect on rendering features. Treat the simpler composition path as a compatibility tool.
 - [nvim-gpui](https://github.com/imkerberos/nvim-gpui) calls out version-dependent UI payloads, IME and font handling. Exercise multiple Neovim versions and test actual Mac typography separately.
+- [Ghostty's font settings](https://ghostty.org/docs/config/reference) illustrate fallback faces and cell metrics. PicoVim gets cell occupancy from Neovim and needs no terminal width table.
 
 The implementation follows the [Neovim API](https://neovim.io/doc/user/api/), [UI event](https://neovim.io/doc/user/api-ui-events/), [startup](https://neovim.io/doc/user/starting/), [windows](https://neovim.io/doc/user/windows/) and [tabpage](https://neovim.io/doc/user/tabpage/) contracts. No editor codebase was forked or vendored.
 

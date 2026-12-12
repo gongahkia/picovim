@@ -17,9 +17,9 @@ Run `:vsplit` and change a line. Both views of the file should update. Switch wo
 
 - Your own [Neovim executable](https://neovim.io/doc/user/starting/#--embed) loads your configuration, plugins, keymaps and colourscheme.
 - A [Swift](https://www.swift.org/) core sends input over [MessagePack-RPC](https://neovim.io/doc/user/api/) and assembles the screen Neovim sends back.
-- The planned Mac app will use AppKit for windows and menus, and Core Text to draw the editor.
+- One AppKit view draws Neovim's grid with Core Text and Core Graphics.
 
-**PicoVim is at M1.** You can run the core and its command-line probe on Linux today. The Mac window comes [next](docs/roadmap.md).
+**PicoVim is at M2.** The presentation layer and live demo are tested on Linux. The Mac app is implemented and [awaiting its first Mac build and visual checks](docs/testing.md#mac-verification).
 
 ## What it does
 
@@ -28,7 +28,7 @@ Run `:vsplit` and change a line. Both views of the file should update. Switch wo
 | ⌨️ **Your keymaps** | Keys go to a real `nvim --embed` process. The probe runs a mapping loaded from a temporary `init.lua`. |
 | 🪟 **Splits and shared buffers** | Switch the buffer in one split independently, or show the same buffer in both and watch both views update. |
 | 🗂️ **Workspaces** | Switch Neovim tabpages by API or with `gt`. Each keeps its own split layout and selected window. |
-| 🎨 **Screen updates** | The core tracks text, wide cells, highlights, scrolling and the cursor. It publishes a complete frame each time Neovim sends `flush`. |
+| 🎨 **Screen updates** | Each `flush` publishes a complete frame. Text runs, wide cells, decorations and mode-specific cursors follow Neovim's grid as it resizes. |
 | 🔌 **Plugin windows** | Neovim draws floating windows into the same grid. An integration test opens and dismisses one from a Lua plugin. |
 | 💾 **Unsaved changes** | If Neovim refuses a normal quit, the session stays open with your edits intact. |
 
@@ -46,13 +46,15 @@ Launch to first flush 18.682442 ms · key to matching flush 1.470715 ms
 Neovim exited cleanly.
 ```
 
-Timings vary. They measure when Swift receives a complete frame. The probe and tests use temporary profiles and leave your dotfiles alone.
+Timings vary. They measure when Swift receives a complete frame. Try `.build/debug/picovim-probe --demo` for a [ten-step session](Sources/IsolatedNeovim/Demo.lua) with two splits, Unicode text, a floating window and a change of colourscheme. The probe, demo and tests use temporary profiles and leave your dotfiles alone.
 
 ## Using PicoVim
 
 ### macOS
 
-The native app is still to come. The Swift package hasn't been tested on a Mac yet. See the [Mac build notes](docs/testing.md#prerequisites) for the first Xcode build.
+With Xcode and Swift 6 installed, run `brew install neovim msgpack pkgconf` and [`./Scripts/verify-macos`](Scripts/verify-macos). Then run `swift run picovim --demo` and press **Space** to advance the scene.
+
+`swift run picovim` loads your usual Neovim configuration. Set `PICOVIM_NVIM` to an absolute executable path to override discovery. Input is limited to basic prompt keys and ASCII commands such as `:write`. Full keyboard, mouse and input method support are [planned for M3](docs/roadmap.md).
 
 ### Linux (Omarchy, x86_64)
 
@@ -73,6 +75,7 @@ PICOVIM_NVIM=/absolute/path/to/nvim .build/debug/picovim-probe  # try another Ne
 swift test -j 2 --filter NeovimIntegrationTests                  # exercise real editor sessions
 swift build -c release -j 2                                     # build the release probe
 ./Scripts/measure-linux                                         # measure startup, memory and scrolling
+./Scripts/measure-linux --presentation                          # measure four grid sizes before drawing
 ```
 
 | Action | Swift API |
