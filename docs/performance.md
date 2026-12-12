@@ -1,12 +1,13 @@
 # Performance
 
-The target is an 8 GB MacBook. Set budgets from repeated measurements against the same Neovim version, profile, workload, window size and display. M1 measures the embedded client on Linux. There is no Mac GUI measurement yet.
+The target is an 8 GB MacBook. Set budgets from repeated measurements against the same Neovim version, profile, workload, window size and display. The Linux probes cover the embedded client and portable presentation. There is no Mac GUI measurement yet.
 
 ## Reproduce the Linux probe
 
 ```sh
 swift build -c release -j 2
 ./Scripts/measure-linux
+./Scripts/measure-linux --presentation
 ```
 
 The optional sampler uses Python 3's standard library and Linux `/proc`. It launches the release binary directly. The 80×24 probe uses an isolated configuration with a single normal-mode mapping, no external plugins and no language servers.
@@ -16,7 +17,7 @@ The optional sampler uses Python 3's standard library and Linux `/proc`. It laun
 - Start a separate idle session. After one second, sample CPU tick deltas for roughly ten seconds. Read resident set size (RSS) and proportional set size (PSS) for the client and its descendants. Summing RSS double-counts shared pages. Zero observed ticks means activity fell below this sample's resolution.
 - In another session create a 10,000,000-byte ASCII file with 100,000 lines and wrapping disabled. File generation is outside the timer and leaves the file cache warm. Measure `:edit` to the first matching frame. Send one `<C-e>` at a time and verify the expected top row at every step. Report the first 2,000 and following 18,000 scrolls separately. Allow six seconds at each checkpoint before sampling memory. This measures a bounded serial workload, with no claim about smooth animation or multi-hour stability.
 
-## Linux sample · 12 December 2026
+## M1 Linux baseline · 12 December 2026
 
 Omarchy 4.6.1, Core i7-1355U, 12 logical CPUs, 16 GB class machine, Swift 6.4.3 release build, msgpack-c 7.0.2, Neovim 0.12.6. The one-minute load average at the start was 6.97. This was a shared desktop with uncontrolled caches and background work.
 
@@ -37,9 +38,64 @@ The warm 10 MB file took 14.125 ms to reach the first matching frame. Median / p
 
 Earlier development runs reached a 40.307 ms median first flush under heavier load. Both processes had pages swapped out during one scroll run. Report swap alongside resident memory and repeat under controlled conditions before setting budgets. These measurements cannot establish GUI overhead, display latency or long-term stability.
 
+## M2 Linux sample · 12 December 2026
+
+Same host, release toolchain and Neovim as M1. Load averages at the start of the two workloads were 15.51 (original probe) and 16.34 (presentation). This desktop was busy. All reported swap PSS values were zero.
+
+**Original probe.** The initial launch took 23.607 ms to first flush and 23.702 ms to input acknowledgement. The first key reached its matching flush in 1.659 ms. For the 20 subsequent runs the corresponding median / p95 values were 21.753 / 29.002, 22.097 / 29.666 and 1.617 / 4.289 ms. Over 10.003 idle seconds the probe and tree each accumulated zero measured CPU ticks. Probe RSS / PSS was 23,724 / 19,618 KiB and tree RSS / PSS was 34,936 / 27,981 KiB.
+
+The warm 10 MB file reached its matching flush in 23.714 ms. Scroll median / p95 was 0.325 / 0.513 ms for the first 2,000 and 0.241 / 0.443 ms for the next 18,000. Between those checkpoints probe PSS grew from 19,888 to 20,776 KiB, anonymous PSS from 2,740 to 3,628 KiB and tree PSS from 43,215 to 44,026 KiB.
+
+A repeat at load 6.61 measured median / p95 first flush of 12.316 / 13.707 ms, input acknowledgement of 12.421 / 13.797 ms and key-to-flush of 0.660 / 0.862 ms. Idle PSS was 19,711 KiB for the client and 28,051 KiB for the tree. The file opened in 19.583 ms. The last 18,000 scrolls took 0.224 / 0.377 ms each. Load and cache state were uncontrolled in both samples.
+
+**Startup comparison.** To reduce the effect of different desktop loads, rebuild the M1 probe and alternate the launch order within 60 pairs after three warmups per binary.
+
+```sh
+(
+  set -euo pipefail
+  baseline=$(mktemp -d)
+  trap 'rm -rf "$baseline"' EXIT
+  git archive 129eb94 Package.swift Sources Tests | tar -x -C "$baseline"
+  swift build --package-path "$baseline" -c release -j 2
+  ./Scripts/measure-linux --compare "$baseline/.build/release/picovim-probe"
+)
+```
+
+| Median in ms | M1, run 1 | M2, run 1 | M1, run 2 | M2, run 2 |
+| --- | ---: | ---: | ---: | ---: |
+| Launch to first flush | 14.8490 | 15.0481 | 14.6930 | 14.6068 |
+| Launch to key acknowledgement | 15.0587 | 15.1579 | 14.8847 | 14.7348 |
+| Key to matching flush | 0.8087 | 0.8271 | 0.7834 | 0.8333 |
+
+The direction of the startup difference changed between runs. The median of the within-pair key-to-flush differences was +0.0313 and +0.0705 ms respectively. Track this in controlled runs before attributing a change to the core. The default probe never calls the renderer.
+
+### Portable presentation
+
+Each grid uses a fresh embedded demo in one release probe. Rebuild the 208-entry palette 100 times, then alternate between the requested width and one extra column for 20 resizes. Verify each returned size. Scroll one line at a time for 200 steps and verify the expected top row. Use one stream iterator. The timed preparation constructs a `Screen`, reuses an unchanged palette, visits background, text and decoration runs and consumes cursor data in a checksum. No font shaping or pixel drawing takes place.
+
+| Grid | Palette rebuild | Preparation | Scroll to flush | Resize to flush |
+| --- | ---: | ---: | ---: | ---: |
+| 80×24 | 0.0473 / 0.0540 | 0.0458 / 0.0561 | 0.4059 / 0.5525 | 1.9793 / 2.2913 |
+| 160×50 | 0.0897 / 0.1089 | 0.1316 / 0.1719 | 0.7019 / 1.1462 | 3.6466 / 5.2829 |
+| 240×80 | 0.0859 / 0.1004 | 0.2235 / 0.2838 | 0.8354 / 1.2115 | 4.3348 / 5.4222 |
+| 320×100 | 0.0915 / 0.0999 | 0.3951 / 0.7537 | 1.3876 / 2.9539 | 5.7268 / 6.8391 |
+
+Times are median / nearest-rank p95 in ms. Scroll and resize include the editor, RPC, ordered reduction and waiting for the matching complete frame. Preparation starts after that match. The palette measurement is a separate full rebuild. These numbers do not measure input-to-display latency.
+
+| Grid | Probe PSS, KiB | Probe anonymous PSS, KiB | Whole tree PSS, KiB |
+| --- | ---: | ---: | ---: |
+| 80×24 | 19,720 → 19,732 | 2,520 → 2,532 | 29,633 → 29,657 |
+| 160×50 | 20,416 → 20,422 | 3,220 → 3,228 | 30,533 → 30,555 |
+| 240×80 | 21,402 → 21,406 | 4,208 → 4,212 | 31,777 → 31,793 |
+| 320×100 | 22,528 → 22,528 | 5,336 → 5,336 | 33,375 → 33,387 |
+
+Each arrow compares 10 and 200 scrolls after the same 250 ms pause. These short intervals include the sampler's own bookkeeping. They cannot predict multi-hour retention.
+
+In a second run at load 6.93, preparation medians in the same size order were 0.0332, 0.0830, 0.1736 and 0.2842 ms. The corresponding anonymous probe PSS changes were +4, 0, 0 and +128 KiB. Each grid produced the same checksum as in the first run.
+
 ## Mac acceptance plan
 
-| Metric | Method once the native window exists |
+| Metric | Method on a real Mac |
 | --- | --- |
 | Cold and warm startup, input readiness | Separate first launches after reboot from repeated launches. Timestamp process start, UI attachment, first flush, first presented frame and a confirmed mapped edit. Include Finder and CLI launches. |
 | Idle and incremental memory, idle CPU | Use Instruments and process samples after the same settling interval. Record the GUI alone and the whole tree, including Neovim and each language server. Compare the equivalent terminal session and report the difference with shared-memory accounting. |
@@ -47,3 +103,5 @@ Earlier development runs reached a 40.307 ms median first flush under heavier lo
 | Large files and stability | Test long lines, Unicode, syntax highlighting, repeated edits, split and float churn, idle recovery and a multi-hour session. Track peaks and retained memory across repeated cycles. |
 
 Use terminal Neovim in Ghostty and available native clients such as VimR, Veil, Nvmm and Neovide. Record exact binaries, bundled runtimes, font, scale, refresh rate, power mode, macOS build, profile revision and running jobs. Compare clean, representative plugin-heavy and real daily profiles separately. Report unmatched conditions and variability before proposing any budget or renderer change.
+
+Consider Metal only if traces repeatedly attribute missed display deadlines to drawing after checking run batching, glyph cache behavior and damage tracking. Compare the same frames for typography, tail latency, GPU and CPU cost, energy and total memory on the reference Mac before switching renderers.

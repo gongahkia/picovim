@@ -126,6 +126,32 @@ def presentation_sample():
             raise RuntimeError("presentation probe failed")
 
 
+def compare_startup(baseline):
+    commands = [[str(baseline), "--sample"], COMMAND]
+
+    def run(index):
+        data = subprocess.check_output(commands[index], input=b"", timeout=20)
+        return json.loads(data)
+
+    for _ in range(3):
+        run(0)
+        run(1)
+    pairs = []
+    for index in range(60):
+        # Alternate the launch order to share short-term load changes.
+        pair = (run(0), run(1)) if index % 2 == 0 else (run(1), run(0))[::-1]
+        pairs.append(pair)
+    if len({sample["version"] for pair in pairs for sample in pair}) != 1:
+        raise RuntimeError("Neovim versions differ across samples")
+    print(f"Neovim {pairs[0][0]['version']}, 60 pairs after 3 warmups each")
+    for key in ("firstFlushMS", "inputAcceptedMS", "keyToFlushMS"):
+        before = [a[key] for a, _ in pairs]
+        after = [b[key] for _, b in pairs]
+        delta = statistics.median(b - a for a, b in zip(before, after))
+        print(f"{key}: baseline median {statistics.median(before):.4f}, "
+              f"current median {statistics.median(after):.4f}, paired median delta {delta:+.4f}")
+
+
 def main():
     if not sys.platform.startswith("linux") or not PROBE.is_file():
         sys.exit("Run swift build -c release on Linux first")
@@ -133,8 +159,11 @@ def main():
     if sys.argv[1:] == ["--presentation"]:
         presentation_sample()
         return
+    if len(sys.argv) == 3 and sys.argv[1] == "--compare":
+        compare_startup(Path(sys.argv[2]).resolve(strict=True))
+        return
     if len(sys.argv) != 1:
-        sys.exit("usage: Scripts/measure-linux [--presentation]")
+        sys.exit("usage: Scripts/measure-linux [--presentation | --compare baseline-probe]")
     samples = [
         json.loads(subprocess.check_output(COMMAND, input=b"", timeout=20))
         for _ in range(21)
