@@ -1,0 +1,101 @@
+import AppKit
+
+@main
+@MainActor
+struct PicoVim {
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.setActivationPolicy(.regular)
+        app.delegate = delegate
+        withExtendedLifetime(delegate) { app.run() }
+    }
+}
+
+@MainActor
+private final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var editor: EditorWindowController?
+    private var pendingQuit = false
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        installMenus()
+        if #available(macOS 14.0, *) {
+            NSApp.activate()
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        do {
+            let arguments = Array(CommandLine.arguments.dropFirst())
+            guard arguments.isEmpty || arguments == ["--demo"] else {
+                let alert = NSAlert()
+                alert.messageText = "Unknown PicoVim arguments"
+                alert.informativeText = "Run picovim for your configuration or picovim --demo for an isolated session."
+                alert.runModal()
+                NSApp.terminate(nil)
+                return
+            }
+            let controller = try EditorWindowController(demo: arguments == ["--demo"])
+            editor = controller
+            controller.closeCompleted = { [weak self] allow in
+                guard let self else { return }
+                if self.pendingQuit {
+                    self.pendingQuit = false
+                    NSApp.reply(toApplicationShouldTerminate: allow)
+                } else if allow {
+                    NSApp.terminate(nil)
+                }
+            }
+            controller.start()
+        } catch {
+            let alert = NSAlert(error: error)
+            alert.messageText = "Could not prepare the isolated demo"
+            alert.runModal()
+            NSApp.terminate(nil)
+        }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let editor, !editor.finished else { return .terminateNow }
+        if editor.window?.attachedSheet != nil { return .terminateCancel }
+        if !pendingQuit {
+            pendingQuit = true
+            editor.requestClose()
+        }
+        return .terminateLater
+    }
+
+    private func installMenus() {
+        let bar = NSMenu()
+        func menu(_ name: String) -> NSMenu {
+            let item = NSMenuItem(title: name, action: nil, keyEquivalent: "")
+            bar.addItem(item)
+            let menu = NSMenu(title: name)
+            item.submenu = menu
+            return menu
+        }
+        let app = menu("PicoVim")
+        app.addItem(
+            withTitle: "About PicoVim", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
+            keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Hide PicoVim", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(
+            withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h"
+        )
+        .keyEquivalentModifierMask = [.option, .command]
+        app.addItem(
+            withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Quit PicoVim", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let file = menu("File")
+        file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let window = menu("Window")
+        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        window.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        window.addItem(.separator())
+        window.addItem(
+            withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
+        NSApp.windowsMenu = window
+        NSApp.mainMenu = bar
+    }
+}
