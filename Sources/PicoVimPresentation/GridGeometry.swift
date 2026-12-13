@@ -1,6 +1,10 @@
 import Foundation
 import PicoVimCore
 
+#if canImport(CoreGraphics)
+    import CoreGraphics
+#endif
+
 package struct GridSize: Sendable, Equatable {
     package let columns: Int
     package let rows: Int
