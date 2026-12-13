@@ -134,19 +134,23 @@ package final class WindowSession {
                     // Keep listening for its initial notification.
                 }
                 var external = false
+                var previous: WorkspaceProjection?
                 for await revision in editor.workspaceChanges {
                     guard !Task.isCancelled else { return }
                     do {
-                        guard let state = try await editor.workspace(at: revision), !Task.isCancelled,
-                            let projection = WorkspaceProjection(state)
+                        guard
+                            let projection = try await WorkspaceProjection.read(
+                                editor, at: revision, reusing: previous),
+                            !Task.isCancelled
                         else { continue }
-                        let requested = !state.customTabline
+                        let requested = !projection.state.customTabline
                         if requested != external {
                             try await editor.setNativeTabline(requested)
                             external = requested
-                            guard !Task.isCancelled else { return }
+                            guard await editor.workspaceIsCurrent(revision), !Task.isCancelled else { continue }
                         }
-                        self?.onWorkspace?(external ? projection : nil)
+                        previous = external ? projection : nil
+                        self?.onWorkspace?(previous)
                     } catch {
                         await self?.reportUIFailure(error)
                     }

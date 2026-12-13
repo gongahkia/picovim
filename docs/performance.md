@@ -108,6 +108,20 @@ The first run ended with 12,952 KiB of tree `SwapPss`, making its resident figur
 
 Both presentation runs (loads 11.77 and 11.09) matched all four previous checksums. At 80×24 through 320×100 the second run's preparation medians were 0.0470, 0.1183, 0.2394 and 0.3875 ms. Resize to flush was the longest repeated grid operation at every size. At 320×100 it took 5.6608 ms, compared with 1.2343 ms for scroll to flush and 0.0887 ms to rebuild the palette. Flush intervals include Neovim, RPC and reduction. They cannot isolate a drawing bottleneck. Shared host load and cache variability preclude a speedup or regression claim.
 
+## Interaction measurements · 13 December 2026
+
+On the same Linux host, Swift 6.4.3 release and Neovim 0.12.6, fresh label construction for 1,000 buffers took 3.53 ms median in one run. It originally ran on the main actor. The observer now prepares the projection off that actor and reuses the previous labels and indexes when every buffer is unchanged. A new snapshot still comes from Neovim on each structural invalidation.
+
+Four pairs of `picovim-probe --interaction` runs alternated the order of the original (`745ccee`) and revised binaries. The table gives the median of the four run medians for keyboard `gt` to updated projection, in ms. Caches and desktop load were uncontrolled.
+
+| Listed buffers | Original | Revised |
+| ---: | ---: | ---: |
+| 10 | 0.694 | 0.681 |
+| 100 | 2.274 | 1.680 |
+| 1,000 | 16.241 | 10.446 |
+
+At 1,000 buffers the individual medians ranged from 12.41–18.15 ms before and 8.56–12.83 ms after. The full editor query, serialization and decoding still scale with the collection. These timings end before AppKit layout and drawing.
+
 ## Mac acceptance plan
 
 No native measurements are available. After [Mac verification](testing.md#mac-verification), run `"$(swift build -c release --show-bin-path)/picovim" --demo` outside SwiftPM. Record the app and its descendants in Instruments. Use physical footprint for Mac memory and keep the Linux PSS series separate. Distinguish time spent preparing the screen, returning from `GridRenderer.draw`, submitting the window frame and actual display. A Neovim flush is earlier than any of those drawing milestones.

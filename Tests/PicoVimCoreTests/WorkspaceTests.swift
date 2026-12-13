@@ -13,7 +13,7 @@ func nextWorkspace(
 {
     try await withTimeout(.seconds(5), description) {
         for await revision in editor.workspaceChanges {
-            if let state = try await editor.workspace(at: revision), let projection = WorkspaceProjection(state),
+            if let projection = try await WorkspaceProjection.read(editor, at: revision),
                 matches(projection)
             {
                 return (revision, projection)
@@ -67,7 +67,7 @@ struct WorkspaceTests {
             let other = original.tabs[1].id
             try await editor.input("gt")
             let (_, switched) = try await nextWorkspace(editor, "keyboard tab") { $0.active.id == other }
-            #expect(try await editor.workspace(at: rev) == nil)
+            #expect(try await WorkspaceProjection.read(editor, at: rev, reusing: original) == nil)
             #expect(switched.state.tabpages[0].windows == original.active.windows)
             try await editor.input(":tabmove 0<CR>")
             _ = try await nextWorkspace(editor, "keyboard order") { $0.tabs.first?.id == other }
@@ -115,6 +115,28 @@ struct WorkspaceTests {
             let term = try #require(terminal.files.first { $0.kind == "terminal" })
             #expect(terminal.title(for: term.id).contains("Terminal"))
             #expect(terminal.closeRestriction(term, in: model.active.currentWindow) != nil)
+        }
+    }
+
+    @Test func projectionReuseRefreshesLabelsAndVisibilityWhenTheirInputsChange() async throws {
+        try await withSmoke { editor in
+            let first = try #require(WorkspaceProjection(try await editor.state()))
+            let left = first.active.windows[0]
+            let right = first.active.windows[1]
+            let file = try #require(first.files.first { $0.id == left.buffer })
+            #expect(first.closeRestriction(file, in: left.id) == nil)
+            try await editor.perform(.show(left.buffer, in: right.id))
+            let shared = try #require(WorkspaceProjection(try await editor.state(), reusing: first))
+            #expect(shared.fileIndex == first.fileIndex)
+            #expect(shared.closeRestriction(file, in: left.id) != nil)
+            try await editor.command("file unique.lua")
+            let renamed = try #require(WorkspaceProjection(try await editor.state(), reusing: shared))
+            #expect(renamed.title(for: left.buffer) == "unique.lua")
+            #expect(renamed.title(for: right.buffer) == "input.lua")
+            try await editor.command("setlocal nobuflisted")
+            let hidden = try #require(WorkspaceProjection(try await editor.state(), reusing: renamed))
+            #expect(hidden.fileIndex[left.buffer] == nil)
+            #expect(hidden.fileIndex[right.buffer] != nil)
         }
     }
 
