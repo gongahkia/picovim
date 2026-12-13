@@ -1,0 +1,151 @@
+/// Every command refers to Neovim handles, never an index from a stale view.
+package enum WorkspaceAction: Sendable {
+    case create
+    case select(TabpageID)
+    case close(TabpageID)
+    case move(TabpageID, left: Bool)
+    case show(BufferID, in: WindowID)
+    case closeFile(BufferID, in: WindowID)
+
+    fileprivate var arguments: [Value] {
+        switch self {
+        case .create: [.string("create")]
+        case .select(let tab): [.string("select"), .int(tab.rawValue)]
+        case .close(let tab): [.string("close"), .int(tab.rawValue)]
+        case .move(let tab, let left): [.string("move"), .int(tab.rawValue), .bool(left)]
+        case .show(let buffer, let window): [.string("show"), .int(buffer.rawValue), .int(window.rawValue)]
+        case .closeFile(let buffer, let window): [.string("delete"), .int(buffer.rawValue), .int(window.rawValue)]
+        }
+    }
+}
+
+extension NeovimSession {
+    /// One invalidation reader per attached UI. A newer revision supersedes
+    /// both a waiting invalidation and a query already in flight.
+    package var workspaceChanges: AsyncStream<UInt64> { rpc.workspaceChanges }
+
+    package func watchWorkspace() async throws {
+        try await rpc.call("nvim_exec_lua", [.string(Self.observeWorkspace), .array([.int(capabilities.channel)])])
+    }
+
+    package func workspace(at revision: UInt64) async throws -> EditorState? {
+        let snapshot = try await state()
+        guard await rpc.workspaceIsCurrent(revision) else { return nil }
+        return snapshot
+    }
+
+    package func perform(_ action: WorkspaceAction) async throws {
+        // A rejected operation may still have run autocommands or changed focus.
+        defer { rpc.invalidateWorkspace() }
+        try await rpc.call("nvim_exec_lua", [.string(Self.workspaceCommand), .array(action.arguments)])
+    }
+
+    private static let observeWorkspace = #"""
+        local channel = ...
+        local api = vim.api
+        local group = api.nvim_create_augroup('PicoVimWorkspace' .. channel, { clear = true })
+        local pending = false
+        local function changed()
+          if pending then return end
+          pending = true
+          vim.schedule(function()
+            pending = false
+            if vim.v.exiting == vim.NIL then vim.rpcnotify(channel, 'picovim_workspace_changed') end
+          end)
+        end
+        local events = {
+          'VimEnter','VimResized','WinResized','WinNew','WinClosed','WinEnter',
+          'TabEnter','TabNew','TabClosed','BufEnter','BufAdd','BufDelete','BufWipeout',
+          'BufFilePost','BufWinEnter','BufUnload','TermOpen','TermClose',
+        }
+        -- 0.13 replaces BufModifiedSet with OptionSet modified.
+        if vim.fn.exists('##BufModifiedSet') == 1 then table.insert(events, 'BufModifiedSet') end
+        if vim.fn.exists('##TabMoved') == 1 then
+          table.insert(events, 'TabMoved')
+        else
+          api.nvim_create_autocmd('CmdlineLeave', { group = group, pattern = ':', callback = function()
+            if vim.fn.getcmdline():match('%f[%a]tabm') then changed() end
+          end })
+        end
+        api.nvim_create_autocmd(events, {group = group, callback = changed})
+        api.nvim_create_autocmd('OptionSet', {group = group, callback = changed,
+          pattern = {'readonly','modified','buflisted','buftype','winbar','tabline','showtabline','laststatus'}})
+        changed()
+        """#
+
+    // Keep validation and the non-forced action in the same editor turn.
+    // Autocommands can still run inside API calls, so validate again afterwards.
+    private static let workspaceCommand = #"""
+        local op, id, target = ...
+        local api = vim.api
+        if op == 'create' then vim.cmd('silent tabnew'); return end
+        if op == 'select' or op == 'move' or op == 'close' then
+          assert(id > 0 and api.nvim_tabpage_is_valid(id), 'Workspace is no longer open')
+          if op == 'close' then
+            assert(#api.nvim_list_tabpages() > 1, 'Use Close Window for the last workspace')
+            for _, win in ipairs(api.nvim_tabpage_list_wins(id)) do
+              local b = api.nvim_win_get_buf(win)
+              if vim.bo[b].modified then
+                local elsewhere = false
+                for _, w in ipairs(api.nvim_list_wins()) do
+                  if api.nvim_win_get_tabpage(w) ~= id and api.nvim_win_get_buf(w) == b then elsewhere = true; break end
+                end
+                assert(elsewhere, 'Save the modified buffer before closing its last visible workspace')
+              end
+            end
+            vim.cmd('silent tabclose ' .. api.nvim_tabpage_get_number(id))
+            return
+          end
+          api.nvim_set_current_tabpage(id)
+          assert(api.nvim_get_current_tabpage() == id, 'Workspace changed during selection')
+          if op == 'move' then
+            local n, count = api.nvim_tabpage_get_number(id), #api.nvim_list_tabpages()
+            if target and n > 1 then vim.cmd('silent -tabmove')
+            elseif not target and n < count then vim.cmd('silent +tabmove') end
+          end
+          return
+        end
+
+        local function check_target()
+          assert(target > 0 and api.nvim_win_is_valid(target)
+            and api.nvim_win_get_tabpage(target) == api.nvim_get_current_tabpage()
+            and api.nvim_win_get_config(target).relative == '', 'Split is no longer available')
+          assert(id > 0 and api.nvim_buf_is_valid(id) and vim.bo[id].buflisted, 'Buffer is no longer listed')
+        end
+        check_target()
+        if op == 'show' then
+          api.nvim_set_current_win(target)
+          check_target()
+          assert(api.nvim_get_current_win() == target, 'Focus changed during selection')
+          api.nvim_win_set_buf(target, id)
+          return
+        end
+
+        local function closable(allow_target)
+          assert(vim.bo[id].buflisted and vim.bo[id].buftype == '', 'Use Neovim to close a special buffer')
+          assert(not vim.bo[id].modified, 'Save the file before closing it')
+          for _, win in ipairs(api.nvim_list_wins()) do
+            assert((allow_target and win == target) or api.nvim_win_get_buf(win) ~= id,
+                   'File is displayed in another split or workspace')
+          end
+        end
+        closable(true)
+        if api.nvim_win_get_buf(target) == id then
+          local replacement
+          for _, b in ipairs(api.nvim_list_bufs()) do
+            if b ~= id and vim.bo[b].buflisted and vim.bo[b].buftype == '' then
+              replacement = b
+              break
+            end
+          end
+          if not replacement then replacement = api.nvim_create_buf(true, false) end
+          check_target()
+          closable(true)
+          assert(api.nvim_win_get_buf(target) == id, 'Split changed before closing the file')
+          api.nvim_win_set_buf(target, replacement)
+        end
+        if not api.nvim_buf_is_valid(id) then return end
+        closable(false)
+        api.nvim_buf_delete(id, {force=false})
+        """#
+}

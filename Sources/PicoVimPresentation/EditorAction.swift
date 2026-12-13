@@ -11,6 +11,7 @@ package enum EditorAction: Sendable {
     case mouse(MouseInput)
     case copy, cut, paste
     case edit(EditCommand)
+    case workspace(WorkspaceAction)
 
     @MainActor
     func perform(on editor: NeovimSession, clipboard: (any Clipboard)?) async throws {
@@ -39,6 +40,7 @@ package enum EditorAction: Sendable {
             guard let text = clipboard?.read(), !text.isEmpty else { return }
             try await editor.edit(.paste(text))
         case .edit(let command): try await editor.edit(command)
+        case .workspace(let action): try await editor.perform(action)
         }
     }
 }

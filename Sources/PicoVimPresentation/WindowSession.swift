@@ -41,6 +41,7 @@ package final class WindowSession {
 
     package private(set) var phase: Phase = .idle
     package var onEvent: (Event) -> Void = { _ in }
+    package var onWorkspace: ((WorkspaceProjection) -> Void)?
     private var editor: NeovimSession?
     private var screen: Screen?
     private var sizes: ResizeQueue
@@ -51,6 +52,7 @@ package final class WindowSession {
     private let (wake, waker) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
     private var pendingFocus: Bool?
     private var reader: Task<Void, Never>?
+    private var workspaceReader: Task<Void, Never>?
     private var resizeTask: Task<Void, Never>?
     private var focusTask: Task<Void, Never>?
     private var inputTask: Task<Void, Never>?
@@ -63,6 +65,7 @@ package final class WindowSession {
 
     deinit {
         reader?.cancel()
+        workspaceReader?.cancel()
         resizeTask?.cancel()
         focusTask?.cancel()
         inputTask?.cancel()
@@ -104,6 +107,7 @@ package final class WindowSession {
 
     private func attached(_ editor: NeovimSession) {
         self.editor = editor
+        if onWorkspace != nil { observeWorkspace(editor) }
         inputTask = Task { [weak self, wake] in
             for await _ in wake {
                 guard !Task.isCancelled, let self else { return }
@@ -117,6 +121,32 @@ package final class WindowSession {
             sendResizeIfNeeded()
             sendFocusIfNeeded()
             drainInput()
+        }
+    }
+
+    private func observeWorkspace(_ editor: NeovimSession) {
+        workspaceReader = Task { [weak self] in
+            do {
+                do {
+                    try await editor.watchWorkspace()
+                } catch NeovimError.timeout {
+                    // An attachment behind a startup prompt is still queued.
+                    // Keep listening for its initial notification.
+                }
+                for await revision in editor.workspaceChanges {
+                    guard !Task.isCancelled else { return }
+                    do {
+                        guard let state = try await editor.workspace(at: revision), !Task.isCancelled,
+                            let projection = WorkspaceProjection(state)
+                        else { continue }
+                        self?.onWorkspace?(projection)
+                    } catch {
+                        await self?.reportUIFailure(error)
+                    }
+                }
+            } catch {
+                await self?.reportUIFailure(error)
+            }
         }
     }
 
@@ -275,6 +305,7 @@ package final class WindowSession {
         phase = .finished
         waker.finish()
         reader?.cancel()
+        workspaceReader?.cancel()
         resizeTask?.cancel()
         focusTask?.cancel()
         inputTask?.cancel()

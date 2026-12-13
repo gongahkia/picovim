@@ -32,6 +32,23 @@ final class RPCConnection: @unchecked Sendable {
     let (frames, frameSink) = AsyncThrowingStream<Frame, Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
     let (bufferEvents, bufferSink) = AsyncThrowingStream<BufferEvent, Error>.makeStream(
         bufferingPolicy: .bufferingNewest(32))
+    private var workspaceRevision: UInt64 = 0
+    let (workspaceChanges, workspaceSink) = AsyncStream<UInt64>.makeStream(bufferingPolicy: .bufferingNewest(1))
+
+    func workspaceIsCurrent(_ revision: UInt64) async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: self.terminal == nil && revision == self.workspaceRevision) }
+        }
+    }
+
+    func invalidateWorkspace() {
+        queue.async { self.workspaceChanged() }
+    }
+
+    private func workspaceChanged() {
+        workspaceRevision &+= 1
+        workspaceSink.yield(workspaceRevision)
+    }
 
     static func start(executable: URL, environment: [String: String], directory: URL?, timeout: TimeInterval)
         async throws -> RPCConnection
@@ -238,6 +255,8 @@ final class RPCConnection: @unchecked Sendable {
             switch method {
             case "redraw":
                 try grid.apply(arguments) { frameSink.yield($0) }
+            case "picovim_workspace_changed":
+                workspaceChanged()
             case "nvim_buf_lines_event", "nvim_buf_changedtick_event", "nvim_buf_detach_event":
                 if let bufferType, let event = try BufferEvent(method: method, arguments: arguments, type: bufferType) {
                     bufferSink.yield(event)
@@ -291,6 +310,7 @@ final class RPCConnection: @unchecked Sendable {
         pending.removeAll()
         frameSink.finish(throwing: error)
         bufferSink.finish(throwing: error)
+        workspaceSink.finish()
         if channel != .terminating && child.process.isRunning { child.process.terminate() }
     }
 }

@@ -45,7 +45,13 @@ The main-actor queue holds at most 256 actions and 4 KiB of pending key notation
 
 `mouse_on` and `mouse_off` gate AppKit events by the displayed mode. Translate flipped points using the last displayed grid and current cell metrics. Ignore margins on press and clamp drags and releases. Route buttons and wheel steps through `nvim_input_mouse` on grid zero. Neovim decides multi-click, selection, separator and float behavior. Only adjacent drags with matching button and modifiers coalesce. Accumulate precise deltas through momentum at one tick per three rows or six columns. The editor's `mousescroll` setting determines the actual movement.
 
-`state()` runs one fixed, read-only Lua query over Neovim's public APIs. It enumerates all buffers, filters `buflisted` for the shared collection, and records each tabpage's windows, positions, sizes, buffer IDs and focus. Neovim retains ownership of these relationships. Use `nvim_win_set_buf` and `nvim_set_current_tabpage` to change selection. Autocommands can change the result. Refresh after an action.
+## Workspaces
+
+`state()` reads buffers, tabpages, windows, focus, geometry, option flags and floating status in a single editor turn. `WorkspaceProjection` derives one shared list of listed files, names and view counts. Handles identify objects even after a rename or reorder. Closed, unlisted or special targets and shared or modified files are protected by live checks. [Close File](product.md#closing-a-visual-file-tab) rechecks after switching and only uses non-forced deletion.
+
+Only windows requesting native tabs install a session-local autocommand group. Buffer, tab, split and relevant option changes coalesce into one scheduled RPC invalidation. The serial transport increments a revision. A single reader consumes the newest revision, reads state and drops results superseded on the wire. Native actions share the input queue and request a refresh even on refusal. Ordinary cursor movements, typing within a dirty buffer and grid redraws do not request state.
+
+Use `TabMoved` when available, with a `CmdlineLeave` fallback for `:tabmove`. On versions without that event, an unannounced plugin reorder can remain stale until the next structural change. Neovim 0.13 replaced `BufModifiedSet` with `OptionSet modified`. The observer checks for both capabilities.
 
 `observe` attaches to a selected buffer without downloading initial text. The single-consumer event stream keeps up to 32 invalidation hints, including changed ticks and detachments. A null tick represents preview text. Fetch the needed range with `lines`. The client does not mirror files or poll on every frame. Unloaded buffers and reloads may require reattachment.
 

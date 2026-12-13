@@ -1,0 +1,221 @@
+import Foundation
+import IsolatedNeovim
+import Testing
+
+@testable import PicoVimCore
+@testable import PicoVimPresentation
+
+func nextWorkspace(
+    _ editor: NeovimSession, _ description: String,
+    _ matches: @Sendable @escaping (WorkspaceProjection) -> Bool = { _ in true }
+)
+    async throws -> (UInt64, WorkspaceProjection)
+{
+    try await withTimeout(.seconds(5), description) {
+        for await revision in editor.workspaceChanges {
+            if let state = try await editor.workspace(at: revision), let projection = WorkspaceProjection(state),
+                matches(projection)
+            {
+                return (revision, projection)
+            }
+        }
+        throw NeovimError.closed
+    }
+}
+
+struct WorkspaceTests {
+    @Test func keyboardChangesInvalidateByHandleAndSupersedeStaleQueries() async throws {
+        try await withSmoke { editor in
+            try await editor.watchWorkspace()
+            let (rev, original) = try await nextWorkspace(editor, "initial state")
+            let other = original.tabs[1].id
+            try await editor.input("gt")
+            let (_, switched) = try await nextWorkspace(editor, "keyboard tab") { $0.active.id == other }
+            #expect(try await editor.workspace(at: rev) == nil)
+            #expect(switched.state.tabpages[0].windows == original.active.windows)
+            try await editor.input(":tabmove 0<CR>")
+            _ = try await nextWorkspace(editor, "keyboard order") { $0.tabs.first?.id == other }
+            try await editor.input("gt<C-w>l")
+            let (_, focused) = try await nextWorkspace(editor, "keyboard focus") {
+                $0.active.id == original.active.id && $0.active.currentWindow != original.active.currentWindow
+            }
+            try await editor.input("<C-n>")
+            _ = try await nextWorkspace(editor, "mapped buffer switch") {
+                $0.active.windows.map(\.buffer) != focused.active.windows.map(\.buffer)
+            }
+            try await editor.input("iwork<Esc>")
+            _ = try await nextWorkspace(editor, "modified indicators") { $0.tabs.contains { $0.modified } }
+            try await editor.input(":setlocal readonly<CR>:file renamed.lua<CR>")
+            _ = try await nextWorkspace(editor, "rename and readonly") {
+                $0.files.contains { $0.name.hasSuffix("renamed.lua") && $0.readOnly && $0.modified }
+            }
+        }
+    }
+
+    @Test func fileLabelsCoverHiddenUnnamedSpecialAndDuplicateBuffers() async throws {
+        try await withSmoke { editor in
+            _ = try await editor.lua(
+                """
+                local api = vim.api
+                api.nvim_create_buf(true,false)
+                api.nvim_create_buf(true,false)
+                local b = api.nvim_create_buf(true,true)
+                api.nvim_buf_set_name(b,'Special')
+                api.nvim_create_buf(false,true)
+                vim.cmd('badd another/left/input.lua')
+                """)
+            let model = try #require(WorkspaceProjection(try await editor.state()))
+            #expect(model.files.count == 7)
+            #expect(model.files.filter { $0.name == "" }.count == 2)
+            #expect(Set(model.files.map { model.title(for: $0.id) }).count == 7)
+            #expect(model.files.contains { !$0.loaded && $0.name.contains("another") })
+            let special = try #require(model.files.first { $0.kind == "nofile" })
+            #expect(model.closeRestriction(special, in: model.active.currentWindow) != nil)
+            await #expect(throws: NeovimError.self) {
+                try await editor.perform(.closeFile(special.id, in: model.active.currentWindow))
+            }
+            try await editor.command("SmokeTerminal")
+            let terminal = try #require(WorkspaceProjection(try await editor.state()))
+            let term = try #require(terminal.files.first { $0.kind == "terminal" })
+            #expect(terminal.title(for: term.id).contains("Terminal"))
+            #expect(terminal.closeRestriction(term, in: model.active.currentWindow) != nil)
+        }
+    }
+
+    @Test func nativeSelectionSharesEditsAndTargetsOnlyTheRequestedSplit() async throws {
+        try await withSmoke { editor in
+            let before = try await editor.state()
+            let windows = before.tabpages[0].windows
+            let target = windows[1]
+            try await editor.perform(.show(windows[0].buffer, in: target.id))
+            let shared = try await editor.state()
+            #expect(shared.tabpages[0].currentWindow == target.id)
+            #expect(shared.tabpages[0].windows.map(\.buffer) == [windows[0].buffer, windows[0].buffer])
+            await #expect(throws: NeovimError.self) {
+                try await editor.perform(.closeFile(windows[0].buffer, in: target.id))
+            }
+            try await editor.input("gg0iShared <Esc>")
+            _ = try await nextMatch(in: editor.frames, "shared redraw") { frame in
+                let row = frame.rows[windows[0].row]
+                return windows.allSatisfy { row.dropFirst($0.column).prefix(7).map(\.text).joined() == "Shared " }
+            }
+            try await editor.perform(.show(target.buffer, in: target.id))
+            #expect(try await editor.state().tabpages[0].windows == windows)
+            await #expect(throws: NeovimError.self) {
+                try await editor.perform(.closeFile(windows[0].buffer, in: windows[0].id))
+            }
+            #expect(try await editor.lines(in: windows[0].buffer, from: 0, to: 1).first?.hasPrefix("Shared") == true)
+        }
+    }
+
+    @Test func workspaceCommandsRetainLayoutsAndRejectStaleOrUnsafeHandles() async throws {
+        try await withSmoke { editor in
+            let initial = try await editor.state()
+            let original = initial.currentTabpage
+            let notes = initial.tabpages[1].id
+            try await editor.perform(.move(notes, left: true))
+            #expect(try await editor.state().tabpages.first?.id == notes)
+            try await editor.perform(.move(notes, left: false))
+            #expect(try await editor.state().tabpages.last?.id == notes)
+            try await editor.perform(.create)
+            let created = try await editor.state().currentTabpage
+            try await editor.perform(.close(created))
+            await #expect(throws: NeovimError.self) { try await editor.perform(.select(created)) }
+            try await editor.perform(.select(original))
+            #expect(try await editor.state().tabpages[0].windows == initial.tabpages[0].windows)
+            try await editor.input("iunsaved<Esc>")
+            await #expect(throws: NeovimError.self) { try await editor.perform(.close(original)) }
+            try await editor.perform(.close(notes))
+            #expect(try await editor.state().tabpages.count == 1)
+            await #expect(throws: NeovimError.self) { try await editor.perform(.close(original)) }
+        }
+    }
+
+    @Test func fileCloseProtectsOtherTabpagesAndFloatsThenPreservesBothSplits() async throws {
+        try await withSmoke { editor in
+            let initial = try await editor.state()
+            let first = initial.tabpages[0].windows[0]
+            let notes = initial.tabpages[1].windows[0]
+            await #expect(throws: NeovimError.self) { try await editor.perform(.closeFile(notes.buffer, in: first.id)) }
+            try await editor.command("tab split")
+            await #expect(throws: NeovimError.self) { try await editor.perform(.show(first.buffer, in: first.id)) }
+            try await editor.command("tabclose")
+            // 'tabclose' may focus the following workspace, which contains notes.
+            try await editor.perform(.select(initial.currentTabpage))
+            #expect(try await editor.state().tabpages[0].currentWindow == first.id)
+            _ = try await editor.lua(
+                """
+                vim.g.w=vim.api.nvim_open_win(0,false,{relative='editor',row=4,col=3,width=10,height=2})
+                """)
+            await #expect(throws: NeovimError.self) { try await editor.perform(.closeFile(first.buffer, in: first.id)) }
+            _ = try await editor.lua("vim.api.nvim_win_close(vim.g.w,false)")
+            try await editor.perform(.closeFile(first.buffer, in: first.id))
+            let after = try await editor.state()
+            #expect(!after.buffers.contains { $0.id == first.buffer })
+            #expect(after.tabpages[0].windows.map(\.id) == initial.tabpages[0].windows.map(\.id))
+            #expect(after.tabpages[0].windows[1] == initial.tabpages[0].windows[1])
+            await #expect(throws: NeovimError.self) { try await editor.perform(.show(first.buffer, in: first.id)) }
+            try await editor.command("close")
+            await #expect(throws: NeovimError.self) { try await editor.perform(.show(notes.buffer, in: first.id)) }
+        }
+    }
+
+    @Test func closeOnlyFileCreatesAnEmptyListedReplacement() async throws {
+        try await withEditor { editor in
+            let before = try await editor.state()
+            let window = before.tabpages[0].windows[0]
+            try await editor.perform(.closeFile(window.buffer, in: window.id))
+            let after = try await editor.state()
+            #expect(after.listedBuffers.count == 1)
+            #expect(after.listedBuffers[0].id != window.buffer)
+            #expect(after.tabpages[0].currentWindow == window.id)
+            #expect(after.listedBuffers[0].name.isEmpty)
+        }
+    }
+
+    @Test func hiddenBufferRemovalAndWindowClosureRefreshTheProjection() async throws {
+        try await withSmoke { editor in
+            try await editor.watchWorkspace()
+            let (_, original) = try await nextWorkspace(editor, "initial layout")
+            try await editor.command("badd hidden.txt")
+            let (_, added) = try await nextWorkspace(editor, "listed hidden buffer") {
+                $0.files.contains { $0.name.hasSuffix("hidden.txt") }
+            }
+            let hidden = try #require(added.files.first { $0.name.hasSuffix("hidden.txt") })
+            try await editor.perform(.closeFile(hidden.id, in: added.active.currentWindow))
+            let (_, removed) = try await nextWorkspace(editor, "hidden buffer removed") { !$0.files.contains(hidden) }
+            #expect(removed.active == original.active)
+            try await editor.command("close")
+            _ = try await nextWorkspace(editor, "split removed") { $0.active.windows.count == 1 }
+        }
+    }
+
+    @Test func closeRechecksModificationsAfterBufferSwitchAutocommands() async throws {
+        try await withSmoke { editor in
+            let target = try await editor.state().tabpages[0].windows[0]
+            _ = try await editor.lua(
+                """
+                local b=vim.api.nvim_get_current_buf()
+                vim.api.nvim_create_autocmd('BufEnter',{once=true,callback=function()
+                  vim.api.nvim_buf_set_lines(b,0,1,false,{'autocommand edit'})
+                end})
+                """)
+            await #expect(throws: NeovimError.self) {
+                try await editor.perform(.closeFile(target.buffer, in: target.id))
+            }
+            #expect(try await editor.lines(in: target.buffer, from: 0, to: 1) == ["autocommand edit"])
+        }
+    }
+
+    @Test func rapidNavigationConvergesAndHonorsWinbarAndTablineChanges() async throws {
+        try await withSmoke { editor in
+            try await editor.watchWorkspace()
+            let (_, before) = try await nextWorkspace(editor, "initial navigation")
+            try await editor.input(String(repeating: "gt", count: 101) + ":SmokeTabline<CR>:SmokeBar<CR>")
+            let (_, after) = try await nextWorkspace(editor, "latest tab and plugin bars") {
+                $0.active.id == before.tabs[1].id && $0.state.customTabline && $0.active.windows[0].customBar
+            }
+            #expect(after.active.id == (try await editor.state()).currentTabpage)
+        }
+    }
+}
