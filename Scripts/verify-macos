@@ -5,26 +5,50 @@ if [[ $(uname -s) != Darwin ]]; then
     echo "Mac verification requires macOS and Xcode." >&2
     exit 1
 fi
-for command in swift xcodebuild nvim pkg-config; do
+for command in swift xcodebuild xcrun pkg-config; do
     command -v "$command" >/dev/null || { echo "Missing $command. See docs/testing.md" >&2; exit 1; }
 done
+editor=${PICOVIM_NVIM-$(command -v nvim || true)}
+if [[ $editor != /* || ! -f $editor || ! -x $editor ]]; then
+    echo "Install Neovim or set PICOVIM_NVIM to its absolute executable path." >&2
+    exit 1
+fi
+export PICOVIM_NVIM="$editor"
 if command -v brew >/dev/null && prefix=$(brew --prefix msgpack); then
+    echo "Homebrew msgpack prefix: $prefix"
     export PKG_CONFIG_PATH="$prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 fi
+sw_vers
+uname -m
+sysctl hw.memsize
+xcode-select -p
 xcodebuild -version
+xcrun --sdk macosx --show-sdk-version
 swift --version
-nvim --version
+echo "Neovim executable: $editor"
+"$editor" --version
 pkg-config --modversion msgpack-c
 pkg-config --cflags --libs msgpack-c
-swift build -j 2
-swift build -c release -j 2
-bin=$(swift build --show-bin-path)
-test -x "$bin/picovim"
-"$bin/picovim-probe"
-"$bin/picovim-probe" --demo
-swift test -j 2
-# Explicit smoke selection catches accidental exclusion of the macOS test target.
-log=$(mktemp)
+
+log=$(mktemp "${TMPDIR:-/tmp}/picovim-verify.XXXXXX")
 trap 'rm -f "$log"' EXIT
-swift test --skip-build --filter liveNeovimBitmapSmoke 2>&1 | tee "$log"
-grep -q 'liveNeovimBitmapSmoke.*passed' "$log"
+for configuration in debug release; do
+    echo "Building and testing $configuration"
+    swift build -c "$configuration" -j 2 -Xswiftc -warnings-as-errors
+    bin=$(swift build -c "$configuration" --show-bin-path)
+    if [[ ! -x $bin/picovim ]]; then
+        echo "Missing native application at $bin/picovim" >&2
+        exit 1
+    fi
+    xcrun otool -L "$bin/picovim"
+    "$bin/picovim-probe"
+    "$bin/picovim-probe" --demo
+    swift test -c "$configuration" -j 2 -Xswiftc -warnings-as-errors 2>&1 | tee "$log"
+    # A missing platform target can otherwise leave a green portable suite.
+    for test in liveNeovimBitmapSmoke barsUseBackingPixelsAndOldCursorRegionsAreCleared drawingHonorsTheClipAndClearsAnOldLargerGrid; do
+        if ! grep -q "$test.*passed" "$log"; then
+            echo "Missing passing $configuration renderer test: $test" >&2
+            exit 1
+        fi
+    done
+done
