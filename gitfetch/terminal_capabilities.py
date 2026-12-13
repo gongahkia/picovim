@@ -37,7 +37,7 @@ class TerminalCapabilities:
 
 @dataclass(frozen=True)
 class AvatarPreferences:
-    renderer: str = "auto"
+    renderer: str = "text"
     style: str = "ascii"
     legacy_style: bool = False
     color: str = "auto"
@@ -137,6 +137,8 @@ def resolve_preferences(config: dict[str, Any], *, saved: set[str], overrides: l
     over a style within the same tier. Configuration dictionaries stay ordinary.
     """
     display = config["display"]
+    if display.get("avatar_source") == "fields":
+        return AvatarPreferences("text", "ascii", color=display.get("avatar_color", "auto"))
     dotted = {entry.split("=", 1)[0] for entry in overrides}
     legacy = False
     if renderer is not None:
@@ -144,15 +146,15 @@ def resolve_preferences(config: dict[str, Any], *, saved: set[str], overrides: l
     elif style is not None:
         choice, legacy = "text", True
     elif "display.avatar_renderer" in dotted:
-        choice = display.get("avatar_renderer", "auto")
+        choice = display.get("avatar_renderer", "text")
     elif {"display.avatar_style", "display.ascii_ramp"} & dotted:
         choice, legacy = "text", True
     elif "avatar_renderer" in saved:
-        choice = display.get("avatar_renderer", "auto")
+        choice = display.get("avatar_renderer", "text")
     elif {"avatar_style", "ascii_ramp"} & saved:
         choice, legacy = "text", True
     else:
-        choice = display.get("avatar_renderer", "auto")
+        choice = display.get("avatar_renderer", "text")
     return AvatarPreferences(choice, display.get("avatar_style", "ascii"), legacy, display.get("avatar_color", "auto"))
 
 

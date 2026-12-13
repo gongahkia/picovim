@@ -28,10 +28,12 @@ from gitfetch.render import (
     SPLIT_GAP,
     apply_margin,
     color_enabled,
+    combine_split,
     effective_avatar_color,
     module_lines,
     palette_for,
     render_avatar,
+    render_profile_avatar,
     visible_len,
 )
 from gitfetch.semantics import (
@@ -115,48 +117,42 @@ def _render_with_lines(
     config: dict[str, Any],
     output_format: str,
     avatar_url: str | None,
-    text_lines: list[str],
+    modules: list[ModuleResult],
 ) -> str:
-    margin = max(0, int(config["display"].get("margin", 0)))
-    result: str | None = None
-    if config["display"].get("avatar") and output_format in {"ansi", "plain"} and avatar_url:
-        configured_width = int(config["display"]["avatar_width"])
-        term_cols = config["display"].get("svg_columns", 100) if config.get("_export_viewport") else shutil.get_terminal_size((configured_width, 24)).columns
-        usable_cols = max(0, term_cols - 2 * margin)
-        layout = config["display"].get("layout", "split")
+    svg = output_format == "svg"
+    render_config, palette = _terminal_svg_design(config) if svg else (config, palette_for(config))
+    mode = "ansi" if svg else output_format
+    enabled = color_enabled(render_config, mode)
+    text_lines = module_lines(modules, enabled, palette)
+    display = config["display"]
+    margin = max(0, int(display.get("margin", 0)))
+    layout = display.get("layout", "split")
+    avatar: list[str] = []
+    scheme = None
+    if display.get("avatar") and mode in {"ansi", "plain"} and avatar_url:
+        width = int(display["avatar_width"])
+        columns = display.get("svg_columns", 100) if svg else shutil.get_terminal_size((width, 24)).columns
+        available = columns - 2 * margin
         if layout == "split":
-            text_width = max((visible_len(line) for line in text_lines), default=0)
-            available = usable_cols - text_width - SPLIT_GAP
-        else:
-            available = usable_cols
+            available -= max((visible_len(line) for line in text_lines), default=0) + SPLIT_GAP
         if available >= 20:
-            avatar = render_avatar(
-                avatar_url,
-                width=min(configured_width, available),
-                style=config["display"].get("avatar_style", "ascii"),
-                color_mode=effective_avatar_color(config, output_format),
-                ramp=config["display"]["ascii_ramp"],
-            )
-            if avatar:
-                if layout == "split":
-                    width = max((visible_len(line) for line in avatar), default=0)
-                    rows: list[str] = []
-                    total = max(len(avatar), len(text_lines))
-                    for i in range(total):
-                        if i < len(avatar):
-                            line = avatar[i]
-                            pad = " " * (width - visible_len(line))
-                        else:
-                            line = " " * width
-                            pad = ""
-                        text = text_lines[i] if i < len(text_lines) else ""
-                        rows.append(f"{line}{pad}   {text}" if text else line + pad)
-                    result = "\n".join(rows)
+            avatar, scheme = render_profile_avatar(display, avatar_url, min(width, available),
+                                                   effective_avatar_color(render_config, mode))
+            if scheme:
+                if svg:
+                    render_config, palette = _terminal_svg_design(config, scheme)
                 else:
-                    result = "\n".join(avatar + [""] + text_lines)
-    if result is None:
-        result = "\n".join(text_lines)
-    return apply_margin(result, margin)
+                    palette = palette_for(config, scheme)
+                text_lines = module_lines(modules, enabled, palette)
+    if avatar and layout == "split":
+        text = combine_split(avatar, text_lines)
+    else:
+        text = "\n".join(avatar + ([""] if avatar else []) + text_lines)
+    result = apply_margin(text, margin)
+    if svg:
+        from gitfetch.formats import render_terminal_svg
+        return render_terminal_svg(result, render_config, scheme=scheme)
+    return result
 
 
 def _write_or_print(text: str, args: argparse.Namespace) -> None:
@@ -185,13 +181,13 @@ def _metric_text(value: Any) -> str:
     return "unavailable" if value is None else str(value)
 
 
-def _terminal_svg_design(config):
+def _terminal_svg_design(config, scheme=None):
     from gitfetch.export_design import export_colors
     from gitfetch.formats import _legacy_export
-    forced = {**config, "_color_force": "on", "_export_viewport": True}
-    palette = palette_for(forced)
+    forced = {**config, "_color_force": "on"}
+    palette = palette_for(forced, scheme)
     if not _legacy_export(config):
-        colors = export_colors(config["display"])
+        colors = export_colors(config["display"], scheme=scheme)
         forced["display"] = {**config["display"],
                              "svg_background": config["display"].get("svg_background", colors["background"]),
                              "svg_foreground": config["display"].get("svg_foreground", colors["text"])}
@@ -235,19 +231,7 @@ def _emit_mode_output(
             _write_or_print(render_summary_card_svg(config, title, subtitle, visible_modules, avatar_url), args)
         return
 
-    if output_format == "svg":
-        from gitfetch.formats import render_terminal_svg
-
-        svg_config, palette = _terminal_svg_design(config)
-        text_lines = module_lines(visible_modules, color_enabled(svg_config, "ansi"), palette)
-        terminal_text = _render_with_lines(svg_config, "ansi", avatar_url, text_lines)
-        _write_or_print(render_terminal_svg(terminal_text, svg_config), args)
-        return
-
-    enabled_color = color_enabled(config, output_format)
-    palette = palette_for(config)
-    text = module_lines(visible_modules, enabled_color, palette)
-    _write_or_print(_render_with_lines(config, output_format, avatar_url, text), args)
+    _write_or_print(_render_with_lines(config, output_format, avatar_url, visible_modules), args)
 
 
 def _token_required_result(name: str, client=None) -> ModuleResult:

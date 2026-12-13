@@ -15,6 +15,8 @@ from urllib.parse import urlsplit
 
 from wcwidth import iter_graphemes
 
+from gitfetch.appearance import GRAPH_STYLES, FactStyle
+from gitfetch.artwork import SIZES
 from gitfetch.design import VISUAL_PRESETS
 from gitfetch.presentation import (
     ContributionActivity,
@@ -31,6 +33,7 @@ from gitfetch.terminal_text import cell_width, clip_text, sanitize_text
 
 Role = Literal["identity", "heading", "text", "muted", "track", "accent", "stat", "notice", "handle", "warning"]
 Composition = Literal["split", "stack", "text"]
+_DEFAULT_FACTS = FactStyle()
 # Standalone/help-quoted flags, not double hyphens inside URL paths or queries.
 _FLAG = re.compile(r"(?<![^\s(\[{'\"`])--[A-Za-z][A-Za-z0-9-]*")
 
@@ -50,6 +53,22 @@ class Preferences:
     avatar_width: int = 100
     avatar_style: str = "ascii"
     visual_preset: str = "balanced"
+    avatar_source: str = "profile"
+    border: str = "none"
+    facts: FactStyle = _DEFAULT_FACTS
+    graph: str = "blocks"
+
+    @classmethod
+    def from_config(cls, config: dict) -> Preferences:
+        display = config["display"]
+        return cls(
+            details=display.get("details", False), layout=display.get("layout", "split"),
+            margin=display.get("margin", 0), avatar=display.get("avatar", True),
+            avatar_width=display.get("avatar_width", 100), avatar_style=display.get("avatar_style", "ascii"),
+            visual_preset=display.get("visual_preset", "balanced"), avatar_source=display.get("avatar_source", "profile"),
+            border=display.get("border", "none"), facts=FactStyle.from_display(display),
+            graph=config.get("modules", {}).get("contributions", {}).get("style", "blocks"),
+        )
 
 
 @dataclass(frozen=True)
@@ -89,12 +108,14 @@ class LayoutPlan:
     rows: tuple[Row, ...]
     condensed: bool
     omitted_modules: tuple[str, ...]
+    border: str = "none"
 
     @property
     def height(self) -> int:
+        frame = 2 if self.border != "none" else 0
         if self.composition == "stack":
-            return self.avatar_rows + bool(self.rows) + len(self.rows)
-        return max(self.avatar_rows, len(self.rows))
+            return frame + self.avatar_rows + bool(self.rows) + len(self.rows)
+        return frame + max(self.avatar_rows, len(self.rows))
 
 
 @dataclass(frozen=True)
@@ -137,7 +158,7 @@ def _wrap(text: str, width: int, role: Role = "text") -> list[Row]:
     return rows
 
 
-def _literal(text: str, width: int) -> list[Row]:
+def _literal(text: str, width: int, role: Role = "text") -> list[Row]:
     """Preserve literal whitespace and graphemes, keeping CLI flags atomic."""
     safe = sanitize_text(text)
 
@@ -158,12 +179,12 @@ def _literal(text: str, width: int) -> list[Row]:
             unit = "…" if _FLAG.fullmatch(unit) else "?"
             cells = 1
         if parts and used + cells > width:
-            rows.append(_line("".join(parts)))
+            rows.append(_line("".join(parts), role))
             parts, used = [], 0
         parts.append(unit)
         used += cells
     if parts or not rows:
-        rows.append(_line("".join(parts)))
+        rows.append(_line("".join(parts), role))
     return rows
 
 
@@ -299,14 +320,20 @@ def _identity(content: ProfileIdentity, width: int, rows: int, details: bool) ->
     return result, condensed
 
 
-def _metrics(section: PresentationSection, content: MetricGroup, width: int, reference: date, *, expressive: bool = False) -> tuple[list[Row], int]:
+def _metrics(section: PresentationSection, content: MetricGroup, width: int, reference: date, *, expressive: bool = False,
+             facts: FactStyle = _DEFAULT_FACTS) -> tuple[list[Row], int]:
     labels = {"public_repos": "public repos", "public_gists": "gists", "followers": "followers", "following": "following"}
     values: list[str] = []
     secondary: list[str] = []
+    styled = {}
     for metric in content.metrics:
         label = labels.get(metric.identifier, metric.label.lower())
         if metric.identifier == "public_repos" and metric.measurement.scope not in {"public owned repositories", "public_repos", ""}:
             label = metric.measurement.scope
+        if (section.name == "stats" and facts.active(labels) and metric.identifier in labels
+                and label == labels[metric.identifier]):
+            styled[metric.identifier] = _value(metric.measurement)
+            continue
         unit = ""
         if metric.measurement.value is not None and metric.measurement.unit not in {"count", "repositories"}:
             unit = f" {metric.measurement.unit}"
@@ -315,6 +342,8 @@ def _metrics(section: PresentationSection, content: MetricGroup, width: int, ref
         target = secondary if section.name == "stats" and metric.identifier not in {"public_repos", "followers"} else values
         target.append(f"{_value(metric.measurement)}{unit} {label}")
     result = [row for value in values for row in _wrap(value, width, "stat")] if expressive else _pack(values, width, "stat")
+    if styled:
+        result = [row for line in facts.lines(styled) for row in _literal(line, width, "stat")] + result
     primary_rows = len(result)
     if section.name == "stats" and type(section.raw_data) in (dict, MappingProxyType):
         user = section.raw_data.get("user")
@@ -331,7 +360,8 @@ def _metrics(section: PresentationSection, content: MetricGroup, width: int, ref
     return result, max(1, primary_rows)
 
 
-def _languages(content: LanguageDistribution, width: int, height: int, details: bool, *, dense: bool = False) -> tuple[list[Row], bool]:
+def _languages(content: LanguageDistribution, width: int, height: int, details: bool, *,
+               dense: bool = False, split: bool = False) -> tuple[list[Row], bool]:
     measurement = content.measurement
     if measurement.availability != "available":
         return _wrap(f"Languages: {_value(measurement)}", width, "warning"), False
@@ -344,6 +374,9 @@ def _languages(content: LanguageDistribution, width: int, height: int, details: 
         "Languages · repository prevalence" if "prevalence" in measurement.scope else
         "Languages · primary-language repos" if measurement.unit == "repositories" else f"Languages · {measurement.unit}")
     compact = dense or width < 52 or (height <= 20 and not details)
+    # A large portrait can leave a narrow facts column even on an 80-column
+    # terminal. Keep compact metadata and retain the rails when they fit.
+    show_rails = not compact or (split and width >= 40 and height > 20 and not dense)
     if compact and measurement.unit == "repositories":
         header = "Language prevalence · repos" if "prevalence" in measurement.scope else "Primary languages · repos"
     result = _wrap(header, width, "heading")
@@ -371,7 +404,7 @@ def _languages(content: LanguageDistribution, width: int, height: int, details: 
         if (dense or height <= 20 and not details) and width >= 40:
             compact_values.append(f"{entry.language} {suffix}")
             continue
-        if not compact and fractions and bar_width >= 8:
+        if show_rails and fractions and bar_width >= 8:
             ratio = min(1.0, max(0.0, entry.value / denominator))  # type: ignore[operator]
             half_steps = max(1 if ratio > 0 else 0, round(ratio * bar_width * 2))
             filled, partial = divmod(half_steps, 2)
@@ -400,7 +433,9 @@ def _languages(content: LanguageDistribution, width: int, height: int, details: 
     return result, clipped_name or len(shown) < len(entries)
 
 
-def _contributions(content: ContributionActivity, width: int, height: int, details: bool) -> tuple[list[Row], bool]:
+def _contributions(content: ContributionActivity, width: int, height: int, details: bool,
+                   style: str = "blocks") -> tuple[list[Row], bool]:
+    glyphs = GRAPH_STYLES[style]
     observations = content.calendar_days if details else content.days
     measurement = content.calendar_measurement if details else content.measurement
     amount = f"{_value(measurement)} " if measurement.availability == "available" and measurement.value is not None else ""
@@ -430,7 +465,7 @@ def _contributions(content: ContributionActivity, width: int, height: int, detai
             return "?"
         if value == 0:
             return "·"
-        return "▁▂▃▄▅▆▇█"[min(7, max(0, (value * 8 - 1) // max(1, peak)))]
+        return glyphs[min(7, max(0, (value * 8 - 1) // max(1, peak)))]
     # Calendar cells are dated positions, not invented zero-count observations.
     # Only bounded visible windows are materialized, even for sparse long ranges.
     calendar = width >= 55 and (height >= 36 or details) and first.toordinal() > 7 and last.toordinal() < date.max.toordinal() - 7
@@ -476,7 +511,7 @@ def _contributions(content: ContributionActivity, width: int, height: int, detai
             if (index := bisect_right(dates, end)) < len(dates) and (dates[index] - cursor).days >= count:
                 result.extend(_wrap(f"Unknown dates: {cursor} – {_shift(dates[index], -1)}", width, "notice"))
                 cursor = dates[index]
-    legend = f"· zero  ? unknown  ▁–█ 1–{peak}" if peak else "· zero  ? unknown"
+    legend = f"· zero  ? unknown  {glyphs[0]}–{glyphs[-1]} 1–{peak}" if peak else "· zero  ? unknown"
     result.extend(_wrap(legend, width, "muted"))
     total = f"{_value(measurement)} in window · " if measurement.value is not None else "Window: "
     result.extend(_wrap(total + _window(measurement), width, "muted"))
@@ -484,7 +519,8 @@ def _contributions(content: ContributionActivity, width: int, height: int, detai
 
 
 def _section(section: PresentationSection, width: int, height: int, details: bool, reference: date,
-             visual_preset: str = "balanced") -> _Section:
+             visual_preset: str = "balanced", facts: FactStyle = _DEFAULT_FACTS, graph: str = "blocks",
+             *, split: bool = False) -> _Section:
     preset = VISUAL_PRESETS[visual_preset]
     # Density affects formatting, never the viewport budget or selected data.
     if preset.compact:
@@ -499,18 +535,18 @@ def _section(section: PresentationSection, width: int, height: int, details: boo
         rows, condensed = _identity(content, width, height, details)
         priority, minimum = 0, 2
     elif isinstance(content, MetricGroup):
-        rows, primary_rows = _metrics(section, content, width, reference, expressive=preset.expressive and height >= 32 and width >= 40)
+        rows, primary_rows = _metrics(section, content, width, reference, facts=facts, expressive=preset.expressive and height >= 32 and width >= 40)
         if section.name == "stats":
             priority, minimum = 1, primary_rows
         else:
             rows = _wrap(section.title, width, "heading") + rows
     elif isinstance(content, LanguageDistribution):
-        rows, condensed = _languages(content, width, height, details, dense=preset.compact)
+        rows, condensed = _languages(content, width, height, details, dense=preset.compact, split=split)
         priority, minimum = 2, min(3, len(rows))
     elif isinstance(content, ContributionActivity):
-        rows, condensed = _contributions(content, width, min(height, 15) if preset.compact else height, details)
+        rows, condensed = _contributions(content, width, min(height, 15) if preset.compact else height, details, graph)
         if not details:
-            compact, _ = _contributions(content, width, min(height, 15), False)
+            compact, _ = _contributions(content, width, min(height, 15), False, graph)
         priority, minimum = 3, len(compact) if compact else 2
     elif isinstance(content, RepositoryList):
         rows = _wrap(section.title, width, "heading")
@@ -564,7 +600,7 @@ def _section(section: PresentationSection, width: int, height: int, details: boo
         for measurement in section.measurements.values():
             if measurement.availability != "available" and content is not None:
                 notices.append(measurement.reason or _value(measurement))
-            streak_window = section.measurements.get("contributions") if section.name == "streaks" else None
+            streak_window = section.measurements.get("contributions") if section.name in {"streaks", "personal"} else None
             already_shown = streak_window is not None and (
                 measurement.start, measurement.end, measurement.coverage) == (
                 streak_window.start, streak_window.end, streak_window.coverage)
@@ -643,11 +679,27 @@ def _fit(sections: list[_Section], width: int, budget: int, details: bool, *, co
     return tuple(rows), condensed and not details, tuple(omitted)
 
 
+def field_width(columns: int, rows: int, limit: int) -> int:
+    """Each drawing uses a whole 8 by 8 lattice with two text cells per row unit."""
+    return max((w for w in SIZES if w <= min(columns, rows * 2, limit)), default=0)
+
+
+def card_columns(width: int, height: int, limit: int) -> int:
+    """Use the same cell grid for pictures and Fields at a given card size."""
+    return field_width(width // 18, (height - 48) // 14, limit) or (SIZES[0] if limit >= SIZES[0] else 0)
+
+
+def _frame_size(viewport: Viewport, preferences: Preferences) -> tuple[int, int, str]:
+    if preferences.border != "none" and viewport.columns >= 24 and viewport.rows >= 8:
+        return viewport.columns - 4, viewport.rows - 2, preferences.border
+    return max(1, viewport.columns), max(1, viewport.rows), "none"
+
+
 def avatar_may_fit(viewport: Viewport, preferences: Preferences) -> bool:
     """Cheap asset gate; actual source geometry/content still decide allocation."""
-    columns = max(1, viewport.columns)
+    columns, height, _ = _frame_size(viewport, preferences)
     margin = min(max(0, preferences.margin), max(0, (columns - min(20, columns)) // 2))
-    return preferences.avatar and preferences.avatar_width >= 8 and columns - 2 * margin >= 45 and viewport.rows >= 14
+    return preferences.avatar and preferences.avatar_width >= 8 and columns - 2 * margin >= 45 and height >= 14
 
 
 def plan_profile(document: ProfileDocument, viewport: Viewport, preferences: Preferences | None = None,
@@ -655,21 +707,38 @@ def plan_profile(document: ProfileDocument, viewport: Viewport, preferences: Pre
     """Plan one frame from immutable semantic inputs and an explicit UTC date."""
     preferences = preferences or Preferences()
     preset = VISUAL_PRESETS[preferences.visual_preset]
-    columns, height = max(1, viewport.columns), max(1, viewport.rows)
+    columns, height, border = _frame_size(viewport, preferences)
     margin = min(max(0, preferences.margin), max(0, (columns - min(20, columns)) // 2))
     usable = max(1, columns - 2 * margin)
     budget = max(1, height - 2)
     composition: Composition = "text"
     avatar_width = avatar_rows = 0
     text_width = usable
-    if avatar_may_fit(viewport, preferences) and avatar and avatar.width > 0 and avatar.height > 0:
-        divisor = 3 if preferences.layout == "stack" else 2
-        allocation = budget * 2 // 3 if preset.expressive and preferences.layout == "split" else budget // divisor
-        max_rows = min(preset.avatar_rows, max(4, allocation))
-        if preferences.details:
-            max_rows = min(16, max_rows)
-        cap = min(max(1, preferences.avatar_width), preset.avatar_columns, max(1, usable // 3))
-        # A bounded scan (at most 40 columns); never render or download a candidate.
+    limit = min(preferences.avatar_width, SIZES[0] if preset.compact else SIZES[-1])
+    split_width = field_width(min(usable - 35, usable // 2), budget, limit) if preferences.layout == "split" else 0
+    if preferences.avatar and preferences.avatar_source == "fields":
+        avatar_width = split_width
+        if avatar_width:
+            composition = "split"
+            text_width = usable - avatar_width - 3
+        else:
+            # Leave a gap and room for the primary facts below a stacked field.
+            avatar_width = field_width(usable, budget - 6, limit)
+            if avatar_width:
+                composition = "stack"
+        avatar_rows = avatar_width // 2
+    elif avatar_may_fit(viewport, preferences) and avatar and avatar.width > 0 and avatar.height > 0:
+        if split_width and not preset.compact:
+            # Match Fields for a square picture. Fit taller originals inside
+            # the same height without stretching them or displacing facts.
+            cap = min(limit, usable - 35, usable * 3 // 5) if preset.expressive else split_width
+            max_rows = min(budget, AvatarGeometry(1, 1).rows_at(cap, preferences.avatar_style))
+        else:
+            divisor = 3 if preferences.layout == "stack" else 2
+            allocation = budget * 2 // 3 if preset.expressive and preferences.layout == "split" else budget // divisor
+            max_rows = min(preset.avatar_rows, max(4, allocation))
+            cap = min(preferences.avatar_width, preset.avatar_columns, max(1, usable // 3))
+        # The scan is bounded at 64 columns and never renders a candidate.
         candidates = [w for w in range(8, cap + 1) if avatar.rows_at(w, preferences.avatar_style) <= max_rows]
         if candidates:
             avatar_width = candidates[-1]
@@ -684,15 +753,23 @@ def plan_profile(document: ProfileDocument, viewport: Viewport, preferences: Pre
     if composition == "text":
         avatar_width = avatar_rows = 0
     text_budget = max(1, budget - avatar_rows - 1) if composition == "stack" else budget
-    sections = [_section(section, text_width, height, preferences.details, reference_date, preferences.visual_preset) for section in document.sections]
+
+    def plan_sections() -> list[_Section]:
+        return [_section(section, text_width, height, preferences.details, reference_date, preferences.visual_preset,
+                         preferences.facts, preferences.graph, split=composition == "split") for section in document.sections]
+
+    sections = plan_sections()
     # A stacked avatar must not crowd out the profile's primary information.
     # Fall back to text rather than reversing an explicit stack preference.
-    primary = sum(min(len(s.rows), s.minimum) for s in sections)
+    primary = sum(min(len(s.rows), s.minimum) for s in sections
+                  if preferences.avatar_source != "fields" or s.priority <= 1)
     if composition == "stack" and not preferences.details and primary + 2 > text_budget:
         composition, avatar_width, avatar_rows, text_budget = "text", 0, 0, budget
     rows, condensed, omitted = _fit(sections, text_width, text_budget, preferences.details, compact=preset.compact)
     if avatar_width and avatar is not None:
         content_cap = max(4, len(rows)) if composition == "split" else max(3, len(rows) // 2)
+        if split_width and not preset.compact:
+            content_cap = max(4, len(rows) * 3 // 2)
         if avatar_rows > content_cap:
             widths = [w for w in range(8, avatar_width + 1) if avatar.rows_at(w, preferences.avatar_style) <= content_cap]
             avatar_width = widths[-1] if widths else 0
@@ -703,6 +780,6 @@ def plan_profile(document: ProfileDocument, viewport: Viewport, preferences: Pre
             text_budget = max(1, budget - avatar_rows - 1) if composition == "stack" else budget
             # At most one content reflow for short profiles; never another asset
             # load or image encoding, and no candidate-by-candidate text layouts.
-            sections = [_section(section, text_width, height, preferences.details, reference_date, preferences.visual_preset) for section in document.sections]
+            sections = plan_sections()
             rows, condensed, omitted = _fit(sections, text_width, text_budget, preferences.details, compact=preset.compact)
-    return LayoutPlan(viewport, composition, text_width, margin, avatar_width, avatar_rows, rows, condensed, omitted)
+    return LayoutPlan(viewport, composition, text_width, margin, avatar_width, avatar_rows, rows, condensed, omitted, border)

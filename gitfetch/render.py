@@ -7,13 +7,16 @@ import re
 import shutil
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any
 
 from PIL import Image
 from wcwidth import iter_graphemes
 
-from gitfetch.design import THEMES, ThemeValue, color_role, resolve_colors
+from gitfetch.artwork.grid import BRAILLE_OFFSETS as _BRAILLE_OFFSETS
+from gitfetch.artwork.palette import photo_theme
+from gitfetch.design import THEMES, EditorPalette, ThemeValue, color_role, resolve_colors, terminal_palette
 from gitfetch.images import avatar_render, fetch_avatar_image, fit_avatar_image
 from gitfetch.modules.builtin import ModuleResult
 from gitfetch.presentation import PresentationSection, ProfileDocument, build_profile_document
@@ -51,13 +54,15 @@ def color_enabled(config: dict[str, Any], output_format: str) -> bool:
         return True
     if not config["display"].get("color", True):
         return False
-    if os.environ.get("NO_COLOR"):
+    if "NO_COLOR" in os.environ:
         return False
     stream = getattr(sys.stdout, "isatty", None)
     return not (callable(stream) and not stream())
 
 
-def palette_for(config: dict[str, Any]) -> dict[str, ThemeValue]:
+def palette_for(config: dict[str, Any], scheme: EditorPalette | None = None) -> dict[str, ThemeValue]:
+    if scheme:
+        return terminal_palette(scheme)
     name = config["display"].get("theme", "default")
     return THEMES.get(name, THEMES["default"])
 
@@ -112,15 +117,19 @@ def render_output(
         instance = config.get("providers", {}).get(provider, {}).get("base_url", "")
         document = build_profile_document(user, modules, provider=provider, instance=instance)
     if output_format == "svg":
-        if config["display"].get("presentation") == "modern" and config["display"].get("export_style") != "legacy":
+        if (config["display"].get("presentation") in {"auto", "modern"}
+                and config["display"].get("export_style") != "legacy"):
             from gitfetch.terminal_svg import render_modern_svg
             return render_modern_svg(config, document)
         from gitfetch.formats import render_terminal_svg
-        forced = {**config, "_color_force": "on", "_skip_terminal_clamp": True}
-        return render_terminal_svg(_render_visual(forced, document.avatar_reference, document.sections, "ansi"), config)
+        forced = {**config, "_color_force": config.get("_color_force", "on" if config["display"].get("color", True) else "off"),
+                  "_skip_terminal_clamp": True}
+        text, scheme = _render_visual(forced, document.avatar_reference, document.sections, "ansi")
+        return render_terminal_svg(text, config, scheme=scheme)
     if output_format in {"ansi", "plain"} and modern_enabled(config, output_format):
         return _render_modern(config, document, output_format)
-    return _render_visual(config, document.avatar_reference, document.sections, output_format)
+    text, _ = _render_visual(config, document.avatar_reference, document.sections, output_format)
+    return text
 
 
 def modern_enabled(config: dict[str, Any], output_format: str) -> bool:
@@ -131,10 +140,11 @@ def modern_enabled(config: dict[str, Any], output_format: str) -> bool:
     return output_format == "ansi" and not config.get("_captured_output", False) and sys.stdout.isatty()
 
 
-def _paint_modern_rows(config: dict[str, Any], rows, output_format: str) -> list[str]:
+def _paint_modern_rows(config: dict[str, Any], rows, output_format: str, *,
+                       scheme: EditorPalette | None = None) -> list[str]:
     display = config["display"]
     enabled = color_enabled(config, output_format)
-    palette = resolve_colors(display.get("theme", "default"), display.get("colors", {}))
+    palette = resolve_colors(display.get("theme", "default"), display.get("colors", {}), scheme=scheme)
     # Descriptive text follows the user's foreground instead of a low-contrast
     # dark theme gray. Only decorative rail dots use the dim palette role.
     text_lines = []
@@ -158,39 +168,59 @@ def _paint_modern_rows(config: dict[str, Any], rows, output_format: str) -> list
     return text_lines
 
 
-def _render_modern(config: dict[str, Any], document: ProfileDocument, output_format: str) -> str:
-    from gitfetch.layout import AvatarGeometry, Preferences, Viewport, avatar_may_fit, plan_profile
+def _modern_frame(config: dict[str, Any], document: ProfileDocument, viewport, output_format: str):
+    """Allocate once before acquiring a picture or reading a checkout."""
+    from gitfetch.artwork.history import HistoryError
+    from gitfetch.artwork.portrait import make_portrait
+    from gitfetch.layout import AvatarGeometry, Preferences, Row, Span, avatar_may_fit, plan_profile
+    from gitfetch.terminal_text import clip_text
 
     display = config["display"]
-    terminal = shutil.get_terminal_size((80, 24))
-    viewport = Viewport(terminal.columns, terminal.lines)
-    preferences = Preferences(
-        details=display.get("details", False), layout=display.get("layout", "split"),
-        margin=display.get("margin", 0), avatar=display.get("avatar", True),
-        avatar_width=display.get("avatar_width", 100), avatar_style=display.get("avatar_style", "ascii"),
-        visual_preset=display.get("visual_preset", "balanced"),
-    )
-    reference = datetime.now(timezone.utc).date()
-    # Tiny/text-only output need not download an avatar. Source geometry and the
-    # semantic document are measured once; only the final allocation is encoded.
-    image = _load_avatar(document.avatar_reference) if avatar_may_fit(viewport, preferences) and document.avatar_reference else None
-    if image is not None:
-        image = fit_avatar_image(image, display.get("avatar_fit", "auto"))
+    preferences = Preferences.from_config(config)
+    reference = config.get("_reference_date") or datetime.now(timezone.utc).date()
+    fields = preferences.avatar_source == "fields"
+    image = None
+    original = None
+    if not fields and avatar_may_fit(viewport, preferences) and document.avatar_reference:
+        original = _load_avatar(document.avatar_reference)
+        if original is not None:
+            fit = display.get("export_avatar_fit", "original") if output_format == "svg" else display.get("avatar_fit", "auto")
+            image = fit_avatar_image(original, fit)
     geometry = AvatarGeometry(*image.size) if image is not None else None
     plan = plan_profile(document, viewport, preferences, geometry, reference_date=reference)
-    text_lines = _paint_modern_rows(config, plan.rows, output_format)
-    avatar_lines = _render_avatar_image(
-        image, plan.avatar_width, preferences.avatar_style,
-        "none" if display.get("theme") == "mono" else _effective_avatar_color(config, output_format),
-        display.get("ascii_ramp", "BS#&@$%*!:."),
-    ) if image is not None and plan.avatar_width else []
+    if not plan.avatar_width:
+        return plan, [], None
+    mode = "none" if display.get("theme") == "mono" else _effective_avatar_color(config, output_format)
+    if fields:
+        try:
+            art = make_portrait(config, document.avatar_reference, plan.avatar_width, mode)
+            return plan, art.lines(mode), art.scheme
+        except HistoryError as error:
+            plan = plan_profile(document, viewport, replace(preferences, avatar=False), reference_date=reference)
+            if preferences.details:
+                notice = Row((Span(clip_text(f"Fields: {error}", plan.text_width), "notice"),))
+                plan = replace(plan, rows=(*plan.rows, notice))
+            return plan, [], None
+    assert image is not None
+    avatar = _render_avatar_image(image, plan.avatar_width, preferences.avatar_style, mode,
+                                  display.get("ascii_ramp", "BS#&@$%*!:."))
+    return plan, avatar, photo_theme(display, original) if mode != "none" else None
+
+
+def _render_modern(config: dict[str, Any], document: ProfileDocument, output_format: str) -> str:
+    from gitfetch.layout import Viewport
+
+    terminal = shutil.get_terminal_size((80, 24))
+    viewport = Viewport(terminal.columns, terminal.lines)
+    plan, avatar_lines, scheme = _modern_frame(config, document, viewport, output_format)
+    text_lines = _paint_modern_rows(config, plan.rows, output_format, scheme=scheme)
     if avatar_lines and plan.composition == "split":
         output = combine_split(avatar_lines, text_lines)
     elif avatar_lines and plan.composition == "stack":
         output = "\n".join(avatar_lines + ([""] if text_lines else []) + text_lines)
     else:
         output = "\n".join(text_lines)
-    return apply_margin(output, plan.margin)
+    return apply_margin(apply_border(output, plan.border), plan.margin)
 
 
 def _render_visual(
@@ -198,11 +228,14 @@ def _render_visual(
     avatar_reference: str | None,
     visible_modules: Sequence[ModuleResult | PresentationSection],
     output_format: str,
-) -> str:
+) -> tuple[str, EditorPalette | None]:
     enabled_color = color_enabled(config, output_format)
+    scheme = None
     palette = palette_for(config)
     lines = module_lines(visible_modules, enabled_color, palette)
     margin = max(0, int(config["display"].get("margin", 0)))
+    border = config["display"].get("border", "none")
+    inset = 2 if border != "none" else 0
     result: str | None = None
     if config["display"].get("avatar") and output_format in {"ansi", "plain"}:
         layout = config["display"].get("layout", "split")
@@ -211,28 +244,60 @@ def _render_visual(
             available = configured_width
         else:
             term_cols = shutil.get_terminal_size((configured_width, 24)).columns
-            usable_cols = max(0, term_cols - 2 * margin)
+            usable_cols = max(0, term_cols - 2 * (margin + inset))
             if layout == "split":
                 text_width = max((visible_len(line) for line in lines), default=0)
                 available = usable_cols - text_width - SPLIT_GAP
             else:
                 available = usable_cols
-        if available >= MIN_AVATAR_WIDTH:
-            avatar = render_avatar(
-                avatar_reference,
-                width=min(configured_width, available),
-                style=config["display"].get("avatar_style", "ascii"),
-                color_mode=_effective_avatar_color(config, output_format),
-                ramp=config["display"]["ascii_ramp"],
-            )
-            if avatar:
+        avatar = []
+        if config["display"].get("avatar_source") == "fields":
+            from gitfetch.artwork.history import HistoryError
+            from gitfetch.artwork.portrait import make_portrait
+            from gitfetch.layout import field_width
+
+            display = config["display"]
+            if config.get("_skip_terminal_clamp"):
+                available = display.get("svg_columns", 100) - 2 * (margin + inset)
                 if layout == "split":
-                    result = combine_split(avatar, lines)
-                else:
-                    result = "\n".join(avatar + [""] + lines)
+                    available -= max((visible_len(line) for line in lines), default=0) + SPLIT_GAP
+                height = display.get("svg_rows", 40)
+            else:
+                height = shutil.get_terminal_size((80, 24)).lines - 2
+            width = field_width(available, height - inset - (len(lines) + 1 if layout == "stack" else 0), configured_width)
+            if width:
+                mode = _effective_avatar_color(config, output_format)
+                try:
+                    art = make_portrait(config, avatar_reference, width, mode)
+                    avatar, scheme = art.lines(mode), art.scheme
+                except HistoryError as error:
+                    if display.get("details"):
+                        lines.append(f"Fields: {error}")
+        elif available >= MIN_AVATAR_WIDTH:
+            avatar, scheme = render_profile_avatar(config["display"], avatar_reference, min(configured_width, available),
+                                                   _effective_avatar_color(config, output_format))
+        if avatar:
+            if scheme:
+                lines = module_lines(visible_modules, enabled_color, palette_for(config, scheme))
+            if layout == "split":
+                result = combine_split(avatar, lines)
+            else:
+                result = "\n".join(avatar + [""] + lines)
     if result is None:
         result = "\n".join(lines)
-    return apply_margin(result, margin)
+    return apply_margin(apply_border(result, border), margin), scheme
+
+
+def apply_border(text: str, border: str) -> str:
+    if border == "none" or not text:
+        return text
+    lines = text.split("\n")
+    widths = [cell_width(line) for line in lines]
+    width = max(widths)
+    tl, tr, bl, br = "╭╮╰╯" if border == "rounded" else "┌┐└┘"
+    rule = "─" * (width + 2)
+    body = [f"│ {line}{' ' * (width - cells)} │" for line, cells in zip(lines, widths)]
+    return "\n".join([tl + rule + tr, *body, bl + rule + br])
 
 
 def apply_margin(text: str, margin: int) -> str:
@@ -272,12 +337,15 @@ def _paint_value_line(line: str, color_enabled: bool, palette: dict[str, ThemeVa
 
 def effective_avatar_color(config: dict[str, Any], output_format: str) -> str:
     requested = config["display"].get("avatar_color", "auto")
-    if requested == "none":
+    if requested == "none" or config["display"].get("theme") == "mono":
         return "none"
-    if not color_enabled(config, output_format):
+    if output_format in {"svg", "card", "png"}:
+        if config.get("_color_force") == "off" or not config["display"].get("color", True):
+            return "none"
+    elif not color_enabled(config, output_format):
         return "none"
     if requested == "auto":
-        return "truecolor"
+        return config.get("_terminal_color", "truecolor")
     return requested
 
 
@@ -286,6 +354,18 @@ _effective_avatar_color = effective_avatar_color
 
 def _load_avatar(url: str) -> Image.Image | None:
     return fetch_avatar_image(url)
+
+
+def render_profile_avatar(display: dict[str, Any], reference: str | None, width: int,
+                          mode: str) -> tuple[list[str], EditorPalette | None]:
+    """Share the original pixels between the classic portrait and its theme."""
+    style, ramp = display.get("avatar_style", "ascii"), display["ascii_ramp"]
+    if display.get("theme") != "photo" or mode == "none" or not reference:
+        return render_avatar(reference, width=width, style=style, color_mode=mode, ramp=ramp), None
+    image = _load_avatar(reference)
+    if image is None:
+        return [], None
+    return _render_avatar_image(image, width, style, mode, ramp), photo_theme(display, image)
 
 
 def render_avatar(avatar_url: str | None, width: int, style: str, color_mode: str, ramp: str) -> list[str]:
@@ -309,11 +389,19 @@ def _render_avatar_image(img: Image.Image, width: int, style: str, color_mode: s
     width = min(width, MAX_TEXT_AVATAR_DIMENSION, math.floor(MAX_TEXT_AVATAR_DIMENSION / (aspect * factor)))
     if width < 1:
         return []
+    return render_avatar_cells(img, width, max(1, int(aspect * width * factor)), style, color_mode, ramp)
+
+
+def render_avatar_cells(img: Image.Image, width: int, rows: int, style: str, color_mode: str, ramp: str,
+                        *, dither: bool = False) -> list[str]:
+    """Encode a bounded rectangle of cells shared by terminal and card renderers."""
+    if not (1 <= width <= MAX_TEXT_AVATAR_DIMENSION and 1 <= rows <= MAX_TEXT_AVATAR_DIMENSION):
+        raise ValueError("avatar cell dimensions out of range")
     if style == "halfblock":
-        return _render_halfblock(img, width, aspect, color_mode)
+        return _render_halfblock(img, width, rows, color_mode)
     if style == "braille":
-        return _render_braille(img, width, aspect, color_mode)
-    return _render_ascii(img, width, aspect, color_mode, ramp)
+        return _render_braille(img, width, rows, color_mode, dither=dither)
+    return _render_ascii(img, width, rows, color_mode, ramp)
 
 
 def avatar_to_ascii(avatar_url: str | None, width: int, chars: str) -> list[str]:
@@ -335,10 +423,9 @@ def _avatar_samples(img: Image.Image, size: tuple[int, int]) -> Image.Image:
     return rgba.resize(size, Image.Resampling.LANCZOS)
 
 
-def _render_ascii(img: Image.Image, width: int, aspect: float, color_mode: str, ramp: str) -> list[str]:
+def _render_ascii(img: Image.Image, width: int, target_h: int, color_mode: str, ramp: str) -> list[str]:
     chars = [char for char in iter_graphemes(sanitize_text(ramp)) if cell_width(char) == 1]
     chars = chars or list("BS#&@$%*!:.")
-    target_h = max(1, int(aspect * width * 0.55))
     sampled = _avatar_samples(img, (width, target_h))
     pixels = sampled.get_flattened_data()
     gray = sampled.convert("L").get_flattened_data()
@@ -360,8 +447,7 @@ def _render_ascii(img: Image.Image, width: int, aspect: float, color_mode: str, 
     return lines
 
 
-def _render_halfblock(img: Image.Image, width: int, aspect: float, color_mode: str) -> list[str]:
-    target_h = max(1, int(aspect * width * 0.5))
+def _render_halfblock(img: Image.Image, width: int, target_h: int, color_mode: str) -> list[str]:
     pixels = _avatar_samples(img, (width, target_h * 2)).get_flattened_data()
     lines = []
     for row in range(target_h):
@@ -389,18 +475,15 @@ def _render_halfblock(img: Image.Image, width: int, aspect: float, color_mode: s
     return lines
 
 
-_BRAILLE_OFFSETS = [
-    (0, 0, 0x01), (0, 1, 0x02), (0, 2, 0x04), (0, 3, 0x40),
-    (1, 0, 0x08), (1, 1, 0x10), (1, 2, 0x20), (1, 3, 0x80),
-]
-
-
-def _render_braille(img: Image.Image, width: int, aspect: float, color_mode: str) -> list[str]:
-    target_h = max(1, int(aspect * width * 0.5))
+def _render_braille(img: Image.Image, width: int, target_h: int, color_mode: str, *, dither: bool = False) -> list[str]:
     pixel_w = width * 2
     sampled = _avatar_samples(img, (pixel_w, target_h * 4))
     pixels = sampled.get_flattened_data()
-    gray = sampled.convert("L").get_flattened_data()
+    luminance = sampled.convert("L")
+    if dither:
+        # Diffuse the error across neighboring dots to preserve shadows in photo prints.
+        luminance = luminance.convert("1", dither=Image.Dither.FLOYDSTEINBERG)
+    gray = luminance.get_flattened_data()
     lines = []
     for row in range(target_h):
         parts = []

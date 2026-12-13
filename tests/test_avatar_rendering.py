@@ -212,7 +212,7 @@ class AvatarExportTests(unittest.TestCase):
             with Image.open(path) as image:
                 # Transparent padding reveals the intentionally refined modern
                 # card surface; it must never acquire an opaque black fill.
-                self.assertEqual(image.getpixel((48, 48)), (20, 26, 35))
+                self.assertEqual(image.getpixel((48, 48)), (18, 23, 25))
 
     def test_invalid_asset_does_not_crash_terminal_or_exports(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch("gitfetch.images.urlopen", return_value=response(b"invalid")) as http:
@@ -313,7 +313,13 @@ class AvatarPipelineTests(contracts._ContractFixtures):
                         output = self.run_cli(["--offline", "--presentation", presentation, "--avatar-style", style, *extra], client, fmt)
                         self.assertTrue(output)
                         if fmt == "card":
-                            self.assertIn("data:image/png;base64,", output)
+                            if presentation == "classic":
+                                self.assertIn("data:image/png;base64,", output)
+                            else:
+                                self.assertNotIn("data:image/png;base64,", output)
+                                drawing = ElementTree.fromstring(output).find(".//{*}g[@transform]")
+                                self.assertIsNotNone(drawing)
+                                self.assertGreater(len(drawing), 1)
 
     def test_modes_reuse_cached_asset_and_compare_deduplicates_shared_url(self):
         client = self.avatar_client()

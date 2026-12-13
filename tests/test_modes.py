@@ -1,11 +1,20 @@
 import contextlib
 import io
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+from xml.etree import ElementTree
 
+from modern_fixtures import avatar_image
+
+from gitfetch.artwork.palette import photo_theme
 from gitfetch.cli import main
+from gitfetch.config import preset_config
+from gitfetch.formats import render_summary_card_svg
+from gitfetch.modes import _render_with_lines
+from gitfetch.modules.builtin import ModuleResult
 
 
 def _write_minimal_config(path: Path) -> None:
@@ -23,6 +32,33 @@ def _configured_client(mock_client_factory: mock.Mock) -> mock.Mock:
     instance.unsupported_reason.return_value = "unsupported"
     mock_client_factory.return_value = instance
     return instance
+
+
+class SummaryThemeTests(unittest.TestCase):
+    def test_single_owner_photo_colors_summary_and_terminal(self):
+        config = preset_config("minimal")
+        config["display"].update(theme="photo", avatar=True, svg_columns=100)
+        config["_color_force"] = "on"
+        image = avatar_image()
+        url = "https://example.invalid/org.png"
+        modules = [ModuleResult("identity", "Organization", ["@example"], {})]
+        scheme = photo_theme(config["display"], image)
+        title = ";".join(map(str, bytes.fromhex(scheme.identity[1:])))
+        with mock.patch("gitfetch.render._load_avatar", return_value=image) as load, \
+                mock.patch("shutil.get_terminal_size", return_value=os.terminal_size((100, 30))):
+            ansi = _render_with_lines(config, "ansi", url, modules)
+            self.assertIn(f"\x1b[38;2;{title}mOrganization", ansi)
+            load.assert_called_once_with(url)
+            terminal = _render_with_lines(config, "svg", url, modules)
+            self.assertEqual(load.call_count, 2)
+            with mock.patch("shutil.get_terminal_size", return_value=os.terminal_size((20, 30))):
+                self.assertIn("@example", _render_with_lines(config, "ansi", url, modules))
+                self.assertEqual(load.call_count, 2)
+        with mock.patch("gitfetch.formats.fetch_avatar_image", return_value=image) as load:
+            card = render_summary_card_svg(config, "Example", "@example", modules, url)
+            load.assert_called_once_with(url)
+        for xml in (terminal, card):
+            self.assertEqual(ElementTree.fromstring(xml).find("{*}rect").get("fill"), scheme.background)
 
 
 @mock.patch("gitfetch.modes.create_provider_client")

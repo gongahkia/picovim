@@ -87,10 +87,7 @@ class PreparedAvatar:
 
 
 def fit_avatar_image(image: Image.Image, fit: str = "original") -> Image.Image:
-    """Modern auto/visible fit removes only fully transparent exterior pixels.
-
-    Classic and export callers retain the default original policy.
-    """
+    """Auto and visible fit remove only fully transparent exterior pixels."""
     if fit not in {"auto", "visible"} or image.mode != "RGBA":
         return image
     bounds = image.getchannel("A").getbbox()

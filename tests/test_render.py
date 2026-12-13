@@ -54,7 +54,8 @@ class RenderTests(unittest.TestCase):
         self.assertTrue(rendered.startswith("<svg"))
         self.assertIn("@octocat", rendered)
         self.assertIn("<tspan", rendered)
-        self.assertIn('font-family="monospace"', rendered)
+        self.assertIn('font-family="Gitfetch, JetBrains Mono, monospace"', rendered)
+        self.assertIn("data:font/ttf;base64,", rendered)
 
     def test_render_card_emits_card_with_login_and_languages(self) -> None:
         config = self._visual_config()

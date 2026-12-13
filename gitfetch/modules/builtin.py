@@ -11,6 +11,7 @@ from typing import Any
 
 import requests
 
+from gitfetch.appearance import GRAPH_STYLES, PERSONAL_FIELDS, FactStyle
 from gitfetch.github_api import GitHubAPIError, GitHubClient, GitHubContext, format_relative_days
 from gitfetch.semantics import (
     Availability,
@@ -26,7 +27,7 @@ from gitfetch.semantics import (
 HEATMAP_BLOCKS = [" ", "░", "▒", "▓", "█"]
 SPARKLINE_BLOCKS = [" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"]
 GRAPHQL_MODULES = frozenset({
-    "contributions", "sparkline", "streaks", "pull_requests", "issues",
+    "contributions", "personal", "sparkline", "streaks", "pull_requests", "issues",
     "pinned", "showcase", "sponsors", "contribution_breakdown", "commit_cadence",
 })
 
@@ -89,16 +90,22 @@ def module_stats(config: dict[str, Any], context: GitHubContext, client: GitHubC
     provider = getattr(client, "provider_name", "github")
     measurements = profile_measurements(user, provider)
     public_count = measurements["public_repos"]
-    lines.append(f"{metric_text(public_count.value)} public repos")
+    style = FactStyle.from_display(config.get("display", {}))
+    if style.active(measurements):
+        lines.extend(style.lines({key: metric_text(m.value) if m.value is not None else m.availability
+                                  for key, m in measurements.items()}))
+    else:
+        lines.append(f"{metric_text(public_count.value)} public repos")
     coverage = getattr(context, "repository_coverage", None)
     if public_count.value is None and isinstance(coverage, RepositoryCoverage):
         lines.append(f"{coverage.public} public repos fetched; {coverage.retained} repos selected")
-    for field, label in (("public_gists", "public gists"), ("followers", "followers"), ("following", "following")):
-        value = measurements[field].value
-        if value is not None:
-            lines.append(f"{value} {label}")
-        else:
-            lines.append(f"{label}: {measurements[field].availability}")
+    if not style.active(measurements):
+        for field, label in (("public_gists", "public gists"), ("followers", "followers"), ("following", "following")):
+            value = measurements[field].value
+            if value is not None:
+                lines.append(f"{value} {label}")
+            else:
+                lines.append(f"{label}: {measurements[field].availability}")
     if latest_public_event:
         relative = format_relative_days(latest_public_event)
         if relative:
@@ -264,8 +271,8 @@ def _recent_days(context: GitHubContext, window: int) -> list[dict[str, Any]]:
     days = _flatten_contribution_days(context.graphql)
     if not days:
         return []
-    start = datetime.fromisoformat(days[-1]["date"]) - timedelta(days=window - 1)
-    return [day for day in days if datetime.fromisoformat(day["date"]) >= start]
+    end = date.fromisoformat(days[-1]["date"])
+    return [day for day in days if (end - date.fromisoformat(day["date"])).days < window]
 
 
 def module_contributions(config: dict[str, Any], context: GitHubContext, client: GitHubClient) -> ModuleResult:
@@ -278,6 +285,8 @@ def module_contributions(config: dict[str, Any], context: GitHubContext, client:
         return ModuleResult("contributions", "Contributions", [line], [],
                             requires_token=measurement.provider == "github", measurements=metadata)
     num_weeks = config["display"]["heatmap_weeks"]
+    style = config.get("modules", {}).get("contributions", {}).get("style", "blocks")
+    blocks = HEATMAP_BLOCKS if style == "blocks" else [" ", *GRAPH_STYLES[style][1::2]]
     # Preserve real calendar spacing even when the provider omits entire weeks.
     by_week: dict[date, list[dict[str, Any]]] = {}
     for day in observed:
@@ -303,7 +312,7 @@ def module_contributions(config: dict[str, Any], context: GitHubContext, client:
             selected_day = days.get(day_idx)
             count = selected_day["contributionCount"] if selected_day else 0
             level = min(4, max(1, count * 4 // max_count)) if count else 0
-            row += HEATMAP_BLOCKS[level]
+            row += blocks[level] if selected_day or style == "blocks" else "?"
         lines.append(row)
     lines.append(_coverage_label(measurement))
     return ModuleResult("contributions", "Contributions", lines, recent,
@@ -762,6 +771,48 @@ def _flatten_contribution_days(graphql: dict[str, Any]) -> list[dict[str, Any]]:
     return [days[key] for key in sorted(days)]
 
 
+def module_personal(config: dict[str, Any], context: GitHubContext, client: GitHubClient) -> ModuleResult:
+    settings = config["modules"]["personal"]
+    window = settings.get("days", 49)
+    fields = settings.get("fields", PERSONAL_FIELDS)
+    measurement = _contribution_measurement(context, client)
+    observed = _recent_days(context, window)
+    if not observed or measurement.availability != "available":
+        return ModuleResult("personal", "Personal", [], {}, hidden=True)
+    days = [(date.fromisoformat(d["date"]), d["contributionCount"]) for d in observed]
+    active = sum(count > 0 for _, count in days)
+    facts: dict[str, Any] = {"active_days": active}
+    # Missing observations make both rankings and uninterrupted runs uncertain.
+    if len(days) == window and measurement.coverage == "complete":
+        totals = [0] * 7
+        longest = run = 0
+        for day, count in days:
+            totals[day.weekday()] += count
+            run = run + 1 if count else 0
+            longest = max(longest, run)
+        if totals.count(max(totals)) == 1:
+            weekdays = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+            facts["busiest_weekday"] = weekdays[totals.index(max(totals))]
+        facts["longest_streak"] = longest
+    data = {key: facts[key] for key in fields if key in facts}
+    if not data:
+        return ModuleResult("personal", "Personal", [], {}, hidden=True)
+    values = {key: str(value) for key, value in data.items()}
+    if "active_days" in values:
+        values["active_days"] = f"{active} of {len(days)} observed"
+    if "longest_streak" in values:
+        values["longest_streak"] += " day" if data["longest_streak"] == 1 else " days"
+    lines = FactStyle.from_display(config["display"]).lines(values)
+    period = _window_measurement(observed, measurement)
+    if period.sample_size != window:
+        period = replace(period, coverage="partial")
+    data.update(observed_days=len(days), start=period.start, end=period.end)
+    coverage = "" if period.coverage == "complete" else f" · {period.coverage} coverage"
+    lines.append(f"{period.start} – {period.end}{coverage}")
+    return ModuleResult("personal", "Personal", lines, data, requires_token=period.provider == "github",
+                        measurements={"contributions": period})
+
+
 def module_streaks(config: dict[str, Any], context: GitHubContext, client: GitHubClient) -> ModuleResult:
     days = _flatten_contribution_days(context.graphql)
     measurement = _contribution_measurement(context, client)
@@ -900,6 +951,7 @@ MODULE_HANDLERS: dict[str, Callable[[dict[str, Any], GitHubContext, GitHubClient
     "stats": module_stats,
     "languages": module_languages,
     "contributions": module_contributions,
+    "personal": module_personal,
     "sparkline": module_sparkline,
     "streaks": module_streaks,
     "pull_requests": module_pull_requests,

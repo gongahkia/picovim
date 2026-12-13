@@ -688,6 +688,7 @@ class GiteaClient(BaseProviderClient):
         "stats",
         "languages",
         "contributions",
+        "personal",
         "sparkline",
         "streaks",
         "social_accounts",

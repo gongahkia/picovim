@@ -50,7 +50,7 @@ class LayoutTests(unittest.TestCase):
         short, tall = self.plan(200, 15), self.plan(200, 60)
         self.assertLessEqual(short.avatar_rows, 6)
         self.assertLess(short.avatar_rows, tall.avatar_rows)
-        self.assertLessEqual(tall.avatar_width, 34)
+        self.assertEqual(tall.avatar_width, 64)
 
     def test_narrow_short_omits_avatar(self):
         self.assertEqual(self.plan(40, 12).composition, "text")
@@ -62,8 +62,20 @@ class LayoutTests(unittest.TestCase):
 
     def test_oversized_configured_avatar_is_capped(self):
         plan = self.plan(200, 60, avatar_width=1000000)
-        self.assertLessEqual(plan.avatar_width, 34)
-        self.assertLessEqual(plan.avatar_rows, 16)
+        self.assertEqual((plan.avatar_width, plan.avatar_rows), (64, 35))
+
+    def test_split_profiles_follow_fields_width_across_resizes(self):
+        for columns, rows, width in ((80, 24, 32), (100, 30, 48), (140, 40, 64)):
+            field = self.plan(columns, rows, avatar_source="fields", avatar=None)
+            for style in ("ascii", "halfblock", "braille"):
+                with self.subTest(size=(columns, rows), style=style):
+                    photo = self.plan(columns, rows, avatar_style=style)
+                    self.assertEqual(photo.composition, "split")
+                    self.assertEqual(photo.avatar_width, width)
+                    self.assertEqual(photo.text_width, field.text_width)
+                    self.assertEqual(photo.rows, field.rows)
+                    self.assertLessEqual(photo.height, rows - 2)
+                    self.assertIn("━", text(photo))
 
     def test_configured_small_avatar_width_is_authoritative(self):
         self.assertLessEqual(self.plan(140, 40, avatar_width=12).avatar_width, 12)
@@ -88,7 +100,7 @@ class LayoutTests(unittest.TestCase):
                     plan = self.plan(140, 40, avatar=geometry, avatar_style=style)
                     if plan.avatar_width:
                         self.assertEqual(plan.avatar_rows, geometry.rows_at(plan.avatar_width, style))
-                        self.assertLessEqual(plan.avatar_rows, 16)
+                        self.assertLessEqual(plan.avatar_rows, SQUARE_AVATAR.rows_at(64, style))
 
     def test_extreme_margins_are_clamped_to_leave_readable_content(self):
         for columns, rows in DIMENSIONS:

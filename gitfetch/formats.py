@@ -1,13 +1,14 @@
 from __future__ import annotations
 
-import base64
 import re
 from collections.abc import Iterator
-from io import BytesIO
 from typing import Any
 
 from PIL import Image, ImageChops, ImageDraw, ImageOps
 
+from gitfetch.artwork.palette import photo_theme
+from gitfetch.design import EditorPalette
+from gitfetch.export_paint import image_uri
 from gitfetch.images import avatar_render, fetch_avatar_image
 from gitfetch.language_icons import language_icon_data_uri, language_icon_image
 from gitfetch.modules.builtin import ModuleResult
@@ -36,6 +37,20 @@ CARD_PALETTE = {
     "good": "#3fb950",
     "warning": "#d29922",
 }
+
+
+def _legacy_palette(display: dict[str, Any], scheme: EditorPalette | None = None) -> dict[str, str]:
+    from gitfetch.export_design import export_colors
+
+    palette = dict(CARD_PALETTE)
+    if (scheme or display.get("avatar_source") == "fields"
+            or display.get("theme", "default") not in {"auto", "default", "photo"}):
+        colors = export_colors(display, card=True, scheme=scheme)
+        palette.update({name: colors[name] for name in palette if name in colors})
+        palette.update(border=colors["surface"], good=colors["contribution"])
+    if display.get("theme") != "mono":
+        palette.update(display.get("card_palette", {}) or {})
+    return palette
 
 
 def _xterm256_to_hex(index: int) -> str:
@@ -70,6 +85,8 @@ def _ansi_segments(line: str) -> Iterator[tuple[str, str | None, str | None]]:
                     bg = None
             elif code in NAMED_FG:
                 fg = NAMED_FG[code]
+            elif code - 10 in NAMED_FG:
+                bg = NAMED_FG[code - 10]
             elif code in {38, 48} and i + 1 < len(codes):
                 kind = codes[i + 1]
                 if kind == 5 and i + 2 < len(codes):
@@ -93,16 +110,19 @@ def _ansi_segments(line: str) -> Iterator[tuple[str, str | None, str | None]]:
         yield line[pos:], fg, bg
 
 
-def render_terminal_svg(text: str, config: dict[str, Any]) -> str:
+def render_terminal_svg(text: str, config: dict[str, Any], *, scheme: EditorPalette | None = None) -> str:
     from gitfetch.design import HEX_COLOR
+    from gitfetch.export_paint import svg_fonts
     for key in ("svg_background", "svg_foreground"):
         if key in config["display"] and not HEX_COLOR.fullmatch(str(config["display"][key])):
             raise ValueError("invalid SVG color")
     char_width = 8.0
     line_height = 16.0
-    font_size = 14
-    background = config["display"].get("svg_background", "#0d1117")
-    foreground = config["display"].get("svg_foreground", "#c9d1d9")
+    font_size = 13.33  # JetBrains Mono advances by 0.6 em per cell
+    palette = _legacy_palette(config["display"], scheme)
+    background = config["display"].get("svg_background", palette["background"])
+    foreground = config["display"].get("svg_foreground", palette["text"])
+    family = config["display"].get("svg_font_family", "Gitfetch, JetBrains Mono, monospace")
     raw_lines = [clip_text(sanitize_styled_text(line[:8192]), 240, trusted_ansi=True)
                  for line in text[:262144].split("\n")[:160]]
     visible_lengths = [cell_width(line) for line in raw_lines]
@@ -110,13 +130,15 @@ def render_terminal_svg(text: str, config: dict[str, Any]) -> str:
     width = int(max_len * char_width + 32)
     height = int(len(raw_lines) * line_height + 32)
     parts: list[str] = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" font-family="{_xml_escape(config["display"].get("svg_font_family", "monospace"))}" font-size="{font_size}">',
+        (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" font-family="{_xml_escape(family)}" '
+         f'font-size="{font_size}" font-variant-ligatures="none" text-rendering="geometricPrecision">'),
+        svg_fonts("Gitfetch") if "Gitfetch" in family else "",
         f'<rect width="{width}" height="{height}" fill="{background}"/>',
         f'<g fill="{foreground}">',
     ]
     for i, line in enumerate(raw_lines):
         y = int(16 + (i + 1) * line_height - 4)
-        parts.append(f'<text x="16" y="{y}" xml:space="preserve">')
+        spans = []
         x_offset = 0
         for chunk, fg, bg in _ansi_segments(line):
             if not chunk:
@@ -129,28 +151,28 @@ def render_terminal_svg(text: str, config: dict[str, Any]) -> str:
                 bg_x = 16 + x_offset * char_width
                 bg_w = cell_width(visible) * char_width
                 bg_y = int(16 + i * line_height)
-                parts.insert(-1 - i, f'<rect x="{bg_x}" y="{bg_y}" width="{bg_w}" height="{int(line_height)}" fill="{bg}"/>')
+                parts.append(f'<rect x="{bg_x}" y="{bg_y}" width="{bg_w}" height="{int(line_height)}" fill="{bg}"/>')
             attr_str = " ".join(attrs)
             escaped = visible.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-            parts.append(f'<tspan {attr_str}>{escaped}</tspan>')
+            spans.append(f'<tspan {attr_str}>{escaped}</tspan>')
             x_offset += cell_width(visible)
-        parts.append("</text>")
+        parts.append(f'<text x="16" y="{y}" xml:space="preserve">{"".join(spans)}</text>')
     parts.append("</g></svg>")
     return "\n".join(parts)
 
 
-def _embed_avatar_data(url: str | None, size: int) -> str | None:
-    image = _avatar_image(url, size)
-    if image is None:
-        return None
-    output = BytesIO()
-    image.save(output, "PNG")
-    encoded = base64.b64encode(output.getvalue()).decode("ascii")
-    return f"data:image/png;base64,{encoded}"
+def _legacy_portrait(config, url, size, *, fields=False):
+    display = config["display"]
+    if fields:
+        art = _card_art(config, url)
+        return (art.card_image() if art else None), _legacy_palette(display, art.scheme if art else None)
+    image = fetch_avatar_image(url) if url and display.get("avatar", True) else None
+    scheme = photo_theme(display, image) if display.get("theme") == "photo" else None
+    return _avatar_image(image, size), _legacy_palette(display, scheme)
 
 
-def _avatar_image(url: str | None, size: int) -> Image.Image | None:
-    image = fetch_avatar_image(url)
+def _avatar_image(source: Image.Image | str | None, size: int) -> Image.Image | None:
+    image = fetch_avatar_image(source) if isinstance(source, str) else source
     if image is None:
         return None
     # Keep the existing square/circular slot, fitting non-square sources inside
@@ -185,20 +207,32 @@ def _module_lines_text(modules: list[ModuleResult], name: str) -> list[str]:
     return []
 
 
+def _legacy_card_header(display, width, height, palette):
+    from gitfetch.export_paint import svg_fonts
+
+    family = display.get("svg_font_family", "Gitfetch, JetBrains Mono, monospace")
+    return [
+        (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+         f'font-family="{_xml_escape(family)}" font-variant-ligatures="none" text-rendering="geometricPrecision">'),
+        svg_fonts("Gitfetch") if "Gitfetch" in family else "",
+        (f'<rect width="{width}" height="{height}" rx="14" fill="{palette["background"]}" '
+         f'stroke="{palette["border"]}" stroke-width="1.5"/>'),
+    ]
+
+
 @avatar_render
 def _legacy_render_card_svg(config: dict[str, Any], user: dict[str, Any], modules: list[ModuleResult]) -> str:
-    palette = dict(CARD_PALETTE)
-    palette.update(config["display"].get("card_palette", {}) or {})
     width = int(config["display"].get("card_width", 720))
     height = int(config["display"].get("card_height", 360))
     avatar_size = 96
-    avatar_data = _embed_avatar_data(user.get("avatar_url"), avatar_size) if config["display"].get("avatar", True) else None
+    fields = config["display"].get("avatar_source") == "fields"
+    avatar, palette = _legacy_portrait(config, user.get("avatar_url"), avatar_size, fields=fields)
+    avatar_data = image_uri(avatar) if avatar else None
 
-    parts: list[str] = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" font-family="{_xml_escape(config["display"].get("svg_font_family", "monospace"))}">',
-        f'<rect width="{width}" height="{height}" rx="14" fill="{palette["background"]}" stroke="{palette["border"]}" stroke-width="1.5"/>',
-    ]
-    if avatar_data:
+    parts = _legacy_card_header(config["display"], width, height, palette)
+    if avatar_data and fields:
+        parts.append(f'<image href="{avatar_data}" x="32" y="32" width="{avatar_size}" height="{avatar_size}"/>')
+    elif avatar_data:
         parts.append(
             f'<defs><clipPath id="avatarClip"><circle cx="{32 + avatar_size // 2}" cy="{32 + avatar_size // 2}" r="{avatar_size // 2}"/></clipPath></defs>'
         )
@@ -282,17 +316,15 @@ def _legacy_render_card_svg(config: dict[str, Any], user: dict[str, Any], module
                 f'<text x="32" y="{300 + i * 16}" fill="{palette["text"]}" font-size="12">{_xml_escape(line[:80])}</text>'
             )
 
-    parts.append(
-        f'<text x="{width - 16}" y="{height - 14}" text-anchor="end" fill="{palette["muted"]}" font-size="10">gitfetch</text>'
-    )
     parts.append("</svg>")
     return "\n".join(parts)
 
 
 @avatar_render
 def _legacy_render_card_png(config: dict[str, Any], user: dict[str, Any], modules: list[ModuleResult], path) -> None:
-    palette = dict(CARD_PALETTE)
-    palette.update(config["display"].get("card_palette", {}) or {})
+    avatar_size = 96
+    fields = config["display"].get("avatar_source") == "fields"
+    avatar, palette = _legacy_portrait(config, user.get("avatar_url"), avatar_size, fields=fields)
     width = int(config["display"].get("card_width", 720))
     height = int(config["display"].get("card_height", 360))
     img = Image.new("RGB", (width, height), palette["background"])
@@ -302,10 +334,11 @@ def _legacy_render_card_png(config: dict[str, Any], user: dict[str, Any], module
     title_font = _font(24)
     body_font = _font(14)
     small_font = _font(12)
-    avatar_size = 96
-    avatar = _avatar_image(user.get("avatar_url"), avatar_size) if config["display"].get("avatar", True) else None
     text_x = 32
-    if avatar:
+    if avatar and fields:
+        img.paste(avatar.resize((avatar_size, avatar_size), Image.Resampling.LANCZOS), (32, 32))
+        text_x += avatar_size + 24
+    elif avatar:
         mask = Image.new("L", (avatar_size, avatar_size), 0)
         ImageDraw.Draw(mask).ellipse((0, 0, avatar_size, avatar_size), fill=255)
         img.paste(avatar, (32, 32), ImageChops.multiply(mask, avatar.getchannel("A")))
@@ -361,7 +394,6 @@ def _legacy_render_card_png(config: dict[str, Any], user: dict[str, Any], module
         for i, line in enumerate(pinned_lines[:3]):
             _draw_text(draw, (32, 298 + i * 16), line[:80], fill=palette["text"], font=small_font)
 
-    _draw_text(draw, (width - 70, height - 24), "gitfetch", fill=palette["muted"], font=small_font)
     img.save(path, "PNG")
 
 
@@ -373,16 +405,12 @@ def _legacy_render_summary_card_svg(
     modules: list[ModuleResult],
     avatar_url: str | None = None,
 ) -> str:
-    palette = dict(CARD_PALETTE)
-    palette.update(config["display"].get("card_palette", {}) or {})
     width = int(config["display"].get("card_width", 720))
     height = int(config["display"].get("card_height", 360))
     avatar_size = 72
-    avatar_data = _embed_avatar_data(avatar_url, avatar_size) if avatar_url and config["display"].get("avatar", True) else None
-    parts = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" font-family="{_xml_escape(config["display"].get("svg_font_family", "monospace"))}">',
-        f'<rect width="{width}" height="{height}" rx="14" fill="{palette["background"]}" stroke="{palette["border"]}" stroke-width="1.5"/>',
-    ]
+    avatar, palette = _legacy_portrait(config, avatar_url, avatar_size)
+    avatar_data = image_uri(avatar) if avatar else None
+    parts = _legacy_card_header(config["display"], width, height, palette)
     text_x = 32
     if avatar_data:
         parts.append(f'<defs><clipPath id="avatarClip"><circle cx="{32 + avatar_size // 2}" cy="{32 + avatar_size // 2}" r="{avatar_size // 2}"/></clipPath></defs>')
@@ -420,8 +448,8 @@ def _legacy_render_summary_card_png(
     avatar_url: str | None,
     path,
 ) -> None:
-    palette = dict(CARD_PALETTE)
-    palette.update(config["display"].get("card_palette", {}) or {})
+    avatar_size = 72
+    avatar, palette = _legacy_portrait(config, avatar_url, avatar_size)
     width = int(config["display"].get("card_width", 720))
     height = int(config["display"].get("card_height", 360))
     img = Image.new("RGB", (width, height), palette["background"])
@@ -432,8 +460,6 @@ def _legacy_render_summary_card_png(
     small_font = _font(11)
 
     text_x = 32
-    avatar_size = 72
-    avatar = _avatar_image(avatar_url, avatar_size) if avatar_url and config["display"].get("avatar", True) else None
     if avatar:
         mask = Image.new("L", (avatar_size, avatar_size), 0)
         ImageDraw.Draw(mask).ellipse((0, 0, avatar_size, avatar_size), fill=255)
@@ -486,20 +512,45 @@ def _validate_export(config):
     export_colors(config["display"])
 
 
+def _card_art(config, reference):
+    from gitfetch.artwork.history import HistoryError
+    from gitfetch.artwork.portrait import make_portrait
+    from gitfetch.export_design import dimensions
+    from gitfetch.layout import card_columns
+    from gitfetch.render import effective_avatar_color
+
+    display = config["display"]
+    width, height = dimensions(display)
+    if not display.get("avatar", True) or width < 300 or height < 160:
+        return None
+    columns = card_columns(width, height, display.get("avatar_width", 100))
+    if not columns:
+        return None
+    try:
+        return make_portrait(config, reference, columns, effective_avatar_color(config, "card"))
+    except HistoryError:
+        return None
+
+
 def _profile_plan(config, user, modules, document=None):
     from datetime import datetime, timezone
 
     from gitfetch.export_design import plan_profile_card
-    from gitfetch.images import fit_avatar_image
     from gitfetch.presentation import build_profile_document
     if document is None:
         provider = config.get("profile", {}).get("provider", "github")
         instance = config.get("providers", {}).get(provider, {}).get("base_url", "")
         document = build_profile_document(user, modules, provider=provider, instance=instance)
-    image = fetch_avatar_image(document.avatar_reference) if config["display"].get("avatar", True) else None
-    if image is not None:
-        image = fit_avatar_image(image, config["display"].get("export_avatar_fit", "original"))
-    return plan_profile_card(document, config["display"], image,
+    display = config["display"]
+    art = image = None
+    if display.get("avatar_source") == "fields":
+        art = _card_art(config, document.avatar_reference)
+    else:
+        image = fetch_avatar_image(document.avatar_reference) if display.get("avatar", True) else None
+        if image is not None and display.get("export_avatar_style", "original") != "original":
+            from gitfetch.render import effective_avatar_color
+            display = {**display, "avatar_color": effective_avatar_color(config, "card")}
+    return plan_profile_card(document, display, image, artwork=art,
                              reference_date=config.get("_reference_date") or datetime.now(timezone.utc).date())
 
 
@@ -525,10 +576,7 @@ def render_card_png(config: dict[str, Any], user: dict[str, Any], modules: list[
 
 def _summary_plan(config, title, subtitle, modules, avatar_url):
     from gitfetch.export_design import plan_summary_card
-    from gitfetch.images import fit_avatar_image
     image = fetch_avatar_image(avatar_url) if avatar_url and config["display"].get("avatar", True) else None
-    if image is not None:
-        image = fit_avatar_image(image, config["display"].get("export_avatar_fit", "original"))
     return plan_summary_card(title, subtitle, modules, config["display"], image)
 
 

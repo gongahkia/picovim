@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from typing import Any, TextIO
 
+from gitfetch.artwork.palette import photo_theme
 from gitfetch.images import AvatarLoader
 from gitfetch.kitty_graphics import ST, KittyTransmission, encode_avatar
 from gitfetch.layout import AvatarGeometry, LayoutPlan, Preferences, Viewport, avatar_may_fit, plan_profile
@@ -14,6 +15,7 @@ from gitfetch.presentation import ProfileDocument
 from gitfetch.render import (
     _paint_modern_rows,
     _render_avatar_image,
+    apply_border,
     apply_margin,
     color_enabled,
     combine_split,
@@ -60,20 +62,20 @@ def build_terminal_frame(config: dict[str, Any], document: ProfileDocument, deci
         decision = replace(decision, backend="text", text_style="halfblock", fallback=True,
                            reason="render-time color preference requires text")
     style = "halfblock" if decision.backend == "kitty" else decision.text_style
-    preferences = Preferences(details=display.get("details", False), layout=display.get("layout", "split"),
-                              margin=display.get("margin", 0), avatar=display.get("avatar", True),
-                              avatar_width=display.get("avatar_width", 100), avatar_style=style,
-                              visual_preset=display.get("visual_preset", "balanced"))
+    preferences = replace(Preferences.from_config(config), avatar_style=style)
     loader = config.get("_avatar_loader") or AvatarLoader()
     asset = None
+    scheme = None
     if decision.backend != "none" and avatar_may_fit(viewport, preferences) and document.avatar_reference:
         asset = loader.load(document.avatar_reference).asset
         if asset is not None:
+            if not monochrome:
+                scheme = photo_theme(display, asset.image)
             asset = asset.for_presentation(display.get("avatar_fit", "auto"))
     plan = plan_profile(document, viewport, preferences, AvatarGeometry(*asset.effective_size) if asset else None,
                         reference_date=reference_date)
     paint_config = {**config, "_terminal_color": decision.color} if decision.color == "256" else config
-    text_lines = _paint_modern_rows(paint_config, plan.rows, "ansi")
+    text_lines = _paint_modern_rows(paint_config, plan.rows, "ansi", scheme=scheme)
     graphics = None
     avatar = []
     if asset and plan.avatar_width and plan.composition != "text":
@@ -101,7 +103,7 @@ def build_terminal_frame(config: dict[str, Any], document: ProfileDocument, deci
         text = "\n".join(avatar + ([""] if text_lines else []) + text_lines)
     else:
         text = "\n".join(text_lines)
-    return TerminalFrame(apply_margin(text, plan.margin), plan, decision, graphics)
+    return TerminalFrame(apply_margin(apply_border(text, plan.border), plan.margin), plan, decision, graphics)
 
 
 def _write(stream: TextIO, text: str) -> None:
@@ -129,7 +131,9 @@ def write_terminal_frame(frame: TerminalFrame, stream: TextIO) -> None:
         raise FrameUnavailable("unsafe or overflowing terminal text")
     graphics = frame.graphics
     height = frame.plan.avatar_rows if graphics else 0
-    if graphics and (height < 1 or height >= frame.plan.viewport.rows or height > len(lines)
+    top = int(bool(graphics) and frame.plan.border != "none")
+    left = frame.plan.margin + 2 * top
+    if graphics and (height < 1 or height + top >= frame.plan.viewport.rows or height + top > len(lines)
                      or graphics.columns != frame.plan.avatar_width or graphics.rows != height
                      or frame.plan.composition == "text"):
         raise FrameUnavailable("unsafe graphics rectangle")
@@ -139,11 +143,11 @@ def write_terminal_frame(frame: TerminalFrame, stream: TextIO) -> None:
         if graphics:
             # Printing real text first reserves enough visible rows even when
             # invoked at the bottom of the viewport. CRLF cancels pending wrap.
-            _write(stream, "\r" + "\r\n".join(lines[:height]) + "\r\n")
+            _write(stream, "\r" + "\r\n".join(lines[:height + top]) + "\r\n")
             if terminal_viewport(stream) != frame.plan.viewport:
                 raise OSError("terminal resized after row reservation")
             rewound = True
-            _write(stream, f"\x1b[{height}A\r" + (f"\x1b[{frame.plan.margin}C" if frame.plan.margin else ""))
+            _write(stream, f"\x1b[{height}A\r" + (f"\x1b[{left}C" if left else ""))
             started = True
             for index, chunk in enumerate(graphics.chunks):
                 if index == len(graphics.chunks) - 1 and terminal_viewport(stream) != frame.plan.viewport:
@@ -151,7 +155,7 @@ def write_terminal_frame(frame: TerminalFrame, stream: TextIO) -> None:
                 _write(stream, chunk)
             _write(stream, f"\r\x1b[{height}B")
             rewound = False
-        remaining = lines[height:]
+        remaining = lines[height + top:]
         if remaining:
             _write(stream, "\r\n".join(remaining) + "\r\n")
         stream.flush()

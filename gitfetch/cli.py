@@ -10,6 +10,8 @@ from pathlib import Path
 import requests
 
 from gitfetch import __version__
+from gitfetch.appearance import apply_style, export_style
+from gitfetch.artwork import DESIGNS
 from gitfetch.cache import CacheStore
 from gitfetch.config import (
     PROVIDER_TOKEN_ENVS,
@@ -23,6 +25,7 @@ from gitfetch.config import (
     normalize_config,
     preset_config,
     set_override,
+    to_toml,
     write_config,
 )
 from gitfetch.github_api import GitHubAPIError
@@ -43,6 +46,13 @@ from gitfetch.terminal_output import TerminalWriteError, emit_native_profile
 from gitfetch.terminal_text import sanitize_text
 
 
+def _theme(name: str) -> str:
+    from gitfetch.design import THEMES
+    if name not in THEMES:
+        raise argparse.ArgumentTypeError(f"unknown theme {name!r}, see 'gitfetch themes'")
+    return name
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Configurable git provider profile fetch for the terminal")
     parser.add_argument("--version", action="version", version=f"gitfetch {__version__}")
@@ -53,20 +63,25 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--token", help="Provider token override")
     parser.add_argument("--mode", choices=["public", "viewer"], help="Profile data mode override")
     parser.add_argument("--config", dest="config_path", help="Path to config.toml")
+    parser.add_argument("--style", metavar="FILE", help="Apply a portable appearance file for this run")
     parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="Override a config value")
     parser.add_argument("--format", choices=["ansi", "plain", "json", "svg", "card", "png"], help="Output format override")
     parser.add_argument("--save", help="Write output to a file instead of stdout (required for --format png)")
+    parser.add_argument("--fields", nargs="?", choices=DESIGNS, const=False, default=None,
+                        help="Draw local Git changes as ASCII using the saved design or a one-run choice")
     parser.add_argument("--no-avatar", action="store_true", help="Disable avatar rendering for this run")
     parser.add_argument("--margin", type=int, help="Character-wide margin around the rendered output")
     color_group = parser.add_mutually_exclusive_group()
     color_group.add_argument("--color", dest="color", action="store_true", default=None, help="Force ANSI colors on (overrides NO_COLOR and TTY detection)")
     color_group.add_argument("--no-color", dest="color", action="store_false", help="Force ANSI colors off")
-    from gitfetch.render import THEMES
     parser.add_argument("--visual-preset", choices=["balanced", "compact", "showcase"],
                         help="Modern visual layout; independent of config/module presets")
-    parser.add_argument("--theme", choices=sorted(THEMES.keys()), help="Color theme")
-    parser.add_argument("--avatar-style", choices=["ascii", "halfblock", "braille"], help="Avatar rendering style")
-    parser.add_argument("--avatar-renderer", choices=["auto", "kitty", "text"], help="Interactive modern avatar backend; explicit styles force text unless overridden")
+    parser.add_argument("--theme", type=_theme, metavar="NAME",
+                        help="Choose a theme for the whole profile. Use 'photo' to match your picture or browse with 'gitfetch themes'")
+    parser.add_argument("--avatar-style", choices=["ascii", "halfblock", "braille"],
+                        help="Draw the profile picture as text in the terminal and on modern SVG or PNG cards")
+    parser.add_argument("--avatar-renderer", choices=["auto", "kitty", "text"],
+                        help="Try a native image on supported terminals (auto or kitty) or use text. Overrides --avatar-style")
     parser.add_argument("--graphics-info", action="store_true", help="Explain graphics selection without fetching a profile or reading terminal input")
     parser.add_argument("--avatar-color", choices=["auto", "none", "256", "truecolor"], help="Avatar color mode (auto follows --color/--no-color)")
     parser.add_argument("--presentation", choices=["modern", "classic"], help="Terminal profile presentation (auto: modern on an ANSI TTY, classic otherwise)")
@@ -87,6 +102,11 @@ def build_parser() -> argparse.ArgumentParser:
     config_wizard = config_subparsers.add_parser("wizard", help="Interactively write a config.toml")
     config_wizard.add_argument("--force", action="store_true", help="Overwrite an existing config.toml")
 
+    style_export = config_subparsers.add_parser("export-style", help="Print or save only portable appearance settings")
+    style_export.add_argument("--save", default=argparse.SUPPRESS, help="Write the style to a TOML file")
+    style_import = config_subparsers.add_parser("import-style", help="Apply a portable style to the saved config")
+    style_import.add_argument("file", type=Path)
+
     config_subparsers.add_parser("path", help="Print the config path")
     config_subparsers.add_parser("validate", help="Validate config.toml")
 
@@ -106,6 +126,9 @@ def build_parser() -> argparse.ArgumentParser:
     modules_parser = subparsers.add_parser("modules", help="Inspect available modules")
     modules_subparsers = modules_parser.add_subparsers(dest="modules_command", required=True)
     modules_subparsers.add_parser("list", help="List supported modules")
+
+    themes = subparsers.add_parser("themes", help="Browse or search built-in color schemes offline")
+    themes.add_argument("query", nargs="?", default="", help="Part of a theme name, e.g. github")
 
     repo_parser = subparsers.add_parser("repo", help="Render a repository profile")
     repo_parser.add_argument("target", help="Repository in OWNER/NAME form")
@@ -148,12 +171,18 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
+        if args.style and args.command:
+            raise ConfigError("--style applies to profile output")
+        if args.fields is not None and args.command:
+            raise ConfigError("--fields applies to profile output")
         if args.graphics_info and args.command:
             raise ConfigError("--graphics-info applies to profile output; omit the subcommand")
         if args.command == "config":
             return handle_config_command(args)
         if args.command == "modules":
             return handle_modules_command(args)
+        if args.command == "themes":
+            return handle_themes_command(args)
         if args.command == "repo":
             from gitfetch.modes import handle_repo_command
             return handle_repo_command(args)
@@ -198,6 +227,19 @@ def main(argv: list[str] | None = None) -> int:
 
 def handle_config_command(args: argparse.Namespace) -> int:
     path = Path(args.config_path) if getattr(args, "config_path", None) else config_path()
+    if args.config_command == "export-style":
+        style = export_style(load_config(path))
+        if args.save and (Path(args.save).resolve() == path.resolve() or
+                          path.exists() and Path(args.save).exists() and path.samefile(args.save)):
+            raise ConfigError("choose a style destination separate from config.toml")
+        _write_or_print(to_toml(style).rstrip() + "\n", args)
+        return 0
+    if args.config_command == "import-style":
+        config = load_config(path)
+        apply_style(config, args.file)
+        write_config(path, config)
+        print(f"applied appearance to {path}")
+        return 0
     if args.config_command == "path":
         print(path)
         return 0
@@ -303,6 +345,28 @@ def handle_profiles_command(args: argparse.Namespace, path: Path) -> int:
         print(f"removed profile '{args.name}'")
         return 0
     raise ConfigError("unknown profiles command")
+
+
+def handle_themes_command(args: argparse.Namespace) -> int:
+    from gitfetch.design import THEMES
+    from gitfetch.export_design import export_colors
+    from gitfetch.render import colorize
+
+    show = args.color if args.color is not None else sys.stdout.isatty() and "NO_COLOR" not in os.environ
+    dynamic = {"auto": "photo for Fields, default otherwise", "photo": "from the profile picture"}
+    for name in sorted(THEMES):
+        if args.query.casefold() not in name:
+            continue
+        swatches = ""
+        if show:
+            if name in dynamic:
+                print(f"            {name}  ({dynamic[name]})")
+                continue
+            palette = export_colors({"theme": name}, card=True)
+            swatches = "".join(colorize("██", palette[key], True)
+                               for key in ("background", "muted", "identity", "heading", "accent")) + "  "
+        print(swatches + name)
+    return 0
 
 
 def handle_modules_command(args: argparse.Namespace) -> int:
@@ -425,6 +489,29 @@ def _unsupported_provider_result(name: str, client) -> ModuleResult:
     )
 
 
+def _collect_modules(config, client, context, selected_modules, token) -> list[ModuleResult]:
+    module_results = []
+    metadata = available_module_metadata()
+    for name in selected_modules:
+        if not client.supports_module(name):
+            if name == "personal":
+                continue
+            module_results.append(_unsupported_provider_result(name, client))
+            continue
+        token_required = client.module_token_required(name, metadata.get(name, {}).get("token_required", False))
+        if token_required and not token:
+            if name == "personal":
+                continue
+            module_results.append(_token_required_result(name, client))
+            continue
+        result = MODULE_HANDLERS[name](config, context, client)
+        hide_if_empty = config["modules"].get(name, {}).get("hide_if_empty", True)
+        if hide_if_empty and not result.lines:
+            result.hidden = True
+        module_results.append(result)
+    return module_results
+
+
 def handle_render_command(args: argparse.Namespace) -> int:
     if args.watch and args.save:
         raise ConfigError("--watch cannot be combined with --save")
@@ -432,6 +519,8 @@ def handle_render_command(args: argparse.Namespace) -> int:
     saved_display: set[str] = set()
     config = load_config(path, explicit_display=saved_display)
     apply_named_profile(config, args.profile)
+    if args.style:
+        apply_style(config, Path(args.style).expanduser())
     for item in args.set:
         if "=" not in item:
             raise ConfigError(f"invalid override '{item}', expected KEY=VALUE")
@@ -448,6 +537,10 @@ def handle_render_command(args: argparse.Namespace) -> int:
         config["profile"]["mode"] = args.mode
     if args.format:
         config["display"]["format"] = args.format
+    if args.fields is not None:
+        config["display"]["avatar_source"] = "fields"
+        if args.fields:
+            config["artwork"]["fields"] = args.fields
     if args.no_avatar:
         config["display"]["avatar"] = False
     if args.margin is not None:
@@ -464,8 +557,13 @@ def handle_render_command(args: argparse.Namespace) -> int:
         config["_color_force"] = "off"
     if args.avatar_style:
         config["display"]["avatar_style"] = args.avatar_style
+        config["display"]["export_avatar_style"] = args.avatar_style
     if args.avatar_renderer:
         config["display"]["avatar_renderer"] = args.avatar_renderer
+        if args.avatar_renderer != "text":
+            config["display"]["export_avatar_style"] = "original"
+        elif not args.avatar_style:
+            config["display"]["export_avatar_style"] = config["display"]["avatar_style"]
     if args.avatar_color:
         config["display"]["avatar_color"] = args.avatar_color
     if args.presentation:
@@ -525,21 +623,7 @@ def handle_render_command(args: argparse.Namespace) -> int:
             repo_filters=config["repo_filters"],
             include_graphql=bool(set(selected_modules) & GRAPHQL_MODULES),
         )
-        module_results = []
-        metadata = available_module_metadata()
-        for name in selected_modules:
-            if not client.supports_module(name):
-                module_results.append(_unsupported_provider_result(name, client))
-                continue
-            token_required = client.module_token_required(name, metadata.get(name, {}).get("token_required", False))
-            if token_required and not token:
-                module_results.append(_token_required_result(name, client))
-                continue
-            result = MODULE_HANDLERS[name](config, context, client)
-            hide_if_empty = config["modules"].get(name, {}).get("hide_if_empty", True)
-            if hide_if_empty and not result.lines:
-                result.hidden = True
-            module_results.append(result)
+        module_results = _collect_modules(config, client, context, selected_modules, token)
         document = build_profile_document(
             context.user, module_results, provider=client.provider_name,
             instance=provider_base_url(config, client.provider_name), context=context,

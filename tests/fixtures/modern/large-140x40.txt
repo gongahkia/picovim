@@ -1,38 +1,38 @@
-##############################   Alex Rivera
-###&&####################&&###   @alex-dev · GitHub
-&&&##SSSSSSSS##S#SSSSSSSS##&&&   Building thoughtful developer tools and small, useful things for the open web.
-&&#SSSSSSS###S##SS##SSSSSSS#&&   Singapore   Open Source Collective   alex.example
-&&#SSSSSSSSS#$**%&SS#SSSSSS#&&   42 public repos   1,280 followers
-&&#SSSSSS#%%*:!!:!%%#SSSSSS#&&   87 following   0 gists   7 years on platform
-&@#SSSSSS#!:!!!!!!:!#SSSSSS#@&
-&@#SSSSSSS&*!:::::*&SSSSSSS#@&   Languages · bytes
-@@&SSSSSSSSS&$%%$&SSSSSSSSS&@@   20/42 repos scanned · selected repos · partial
-@@&SSSSSS&@$$$$$$$$@&SSSSSS&@@   Python      ━━━━━━━━━━━╸· ·   73.0%
-@@&SSSS#%***!!!!!!***%#SSSS&@@   TypeScript  ━━╸· · · · · · ·  16.0%
-@$&S#S#%!************!%#S#S&$@   Go          ━· · · · · · · ·   6.0%
-@$@SSS#****************#SSS@$@   Rust        ╸· · · · · · · ·   3.0%
-$$$@#SS@**************@SS#@$$$   Shell       ╸· · · · · · · ·   1.0%
-$$$$$@&#@%**********%@#&@$$$$$
-$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$   Activity · contributions · complete coverage
-                                 Shown: 2025-11-06 – 2026-01-28
-                                 Su    ▆ ▄ ▂ · ▆ ▄ ▂ · ▇ · ▃ ▁
-                                 Mo    ▂ █ · ▄ ▂ · ▇ ▅ · ▁ █ ▆
-                                 Tu    ▆ · ▂ · ▇ ▅ ▃ · █ ▆ ▄ ▂
-                                 We    · · ▇ ▅ ▃ ▁ · ▆ ▄ ▂ █ ▆
-                                 Th  · ▇ ▅ ▃ ▁ █ · ▄ ▂ █ ▆ ▄
-                                 Fr  ▅ ▃ ▁ █ ▆ · ▂ █ ▆ ▄ ▂ ·
-                                 Sa  ▁ █ ▆ ▄ · █ ▆ ▄ ▂ · · ▅
-                                 · zero  ? unknown  ▁–█ 1–12
-                                 417 in window · 2025-11-06 – 2026-01-28
-                                 Streaks
-                                 3 days current observed streak   18 days longest observed streak   417 contributions window total
-                                 Observed window: 2025-11-06 – 2026-01-28
-                                 Pinned
-                                 alex-dev/gitfetch  284 stars · Python
-                                 A beautiful Git profile in your terminal.
-                                 alex-dev/tiny-tools  0 stars · Go
-                                 Small tools, carefully made.
-                                 Recent activity · public activity
-                                 2026-01-28T09:00:00Z · PushEvent · alex-dev/gitfetch
-                                 2026-01-27T12:00:00Z · ReleaseEvent · alex-dev/tiny-tools
-                                 More enabled content: --details
+################################################################   Alex Rivera
+################################################################   @alex-dev · GitHub
+############&&####################################&&############   Building thoughtful developer tools and small, useful things for the open
+&&&&&&&&#&&####SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS####&&#&&&&&&&&   web.
+&&&&&&&&&##SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS##&&&&&&&&&   Singapore   Open Source Collective   alex.example
+&&&&&&&&#SSSSSSSSSSSSSSSSSSSS#######SSSSSSSSSSSSSSSSSSS#&&&&&&&&
+&&&&&&#SSSSSSSSSSSSSSSSSS###############SSSSSSSSSSSSSSSSS#&&&&&&   42 public repos   1,280 followers
+&&&&&&SSSSSSSSSSSSSSSSS###################SSSSSSSSSSSSSSSS&&&&&&   87 following   0 gists   7 years on platform
+&&&&&#SSSSSSSSSSSSSSSS######SS#####S#######SSSSSSSSSSSSSSS#&&&&&
+&&&&&#SSSSSSSSSSSSSSS######S&$*****$#S######SSSSSSSSSSSSSS#&&&&&   Languages · bytes
+&&&&&#SSSSSSSSSSSSSS#SSSSSS$::!!!!!:!@SSSSS##SSSSSSSSSSSSS#&&&&&   20/42 repos scanned · selected repos · partial
+&&&&&#SSSSSSSSSSSSSSS&@@@&$:!!!!!!!!!!@@@@&S#SSSSSSSSSSSSS#&&&&&   Python      ━━━━━━━━━━━╸· ·   73.0%
+&&&&&#SSSSSSSSSSSSS#S%:!::!!!!!!!!!!!!::!:%S#SSSSSSSSSSSSS#&&&&&   TypeScript  ━━╸· · · · · · ·  16.0%
+&&&&&#SSSSSSSSSSSSS#S%!!!!!!!!!!!!!!!!!!!!%S#SSSSSSSSSSSSS#&&&&&   Go          ━· · · · · · · ·   6.0%
+&&&&@#SSSSSSSSSSSSSSS@:!!!!!!!!!!!!!!!!!!:@SSSSSSSSSSSSSSS#@&&&&   Rust        ╸· · · · · · · ·   3.0%
+&&&&@#SSSSSSSSSSSSSSSS%!!!!!!!!!!!!!!!!!!%SSSSSSSSSSSSSSSS#@&&&&   Shell       ╸· · · · · · · ·   1.0%
+@@@@@#SSSSSSSSSSSSSSSSS$:!!!!!!!!!!!!!!:$SSSSSSSSSSSSSSSSS#@@@@@
+@@@@@#SSSSSSSSSSSSSSSSSS&%!::!!!!!!::!%&SSSSSSSSSSSSSSSSSS#@@@@@   Activity · contributions · complete coverage
+@@@@@#SSSSSSSSSSSSSSSSS#SS#$$*!!!!*$$#SS#SSSSSSSSSSSSSSSSS#@@@@@   Shown: 2025-11-06 – 2026-01-28
+@@@@@#SSSSSSSSSSSSSSSSSSSSSSBSSSSSSBSSSSSSSSSSSSSSSSSSSSSS#@@@@@   Su    ▆ ▄ ▂ · ▆ ▄ ▂ · ▇ · ▃ ▁
+@@@@@#SSSSSSSSSSSSSSSS#@$$$$$$$$$$$$$$$$@#SSSSSSSSSSSSSSSS#@@@@@   Mo    ▂ █ · ▄ ▂ · ▇ ▅ · ▁ █ ▆
+@@@@@#SSSSSSSSSSSSS@$%**!!!!!!!!!!!!!!!!**%$@SSSSSSSSSSSSS#@@@@@   Tu    ▆ · ▂ · ▇ ▅ ▃ · █ ▆ ▄ ▂
+@@@@@#SSSSSSSSSSS&%!************************!%&SSSSSSSSSSS#@@@@@   We    · · ▇ ▅ ▃ ▁ · ▆ ▄ ▂ █ ▆
+@@@@@#SSSSSSSSSS@!****************************!@SSSSSSSSSS#@@@@@   Th  · ▇ ▅ ▃ ▁ █ · ▄ ▂ █ ▆ ▄
+@@@@@#SSSSSSSSS@!******************************!@SSSSSSSSS#@@@@@   Fr  ▅ ▃ ▁ █ ▆ · ▂ █ ▆ ▄ ▂ ·
+@@@@$#SSSSSSSS&**********************************&SSSSSSSS#$@@@@   Sa  ▁ █ ▆ ▄ · █ ▆ ▄ ▂ · · ▅
+@@@@$&SSSSSS#S&!********************************!&S#SSSSSS&$@@@@   · zero  ? unknown  ▁–█ 1–12
+@@@@$@SSSSSS#S&!********************************!&S#SSSSSS@$@@@@   417 in window · 2025-11-06 – 2026-01-28
+$$$$$$@SSSSSSS#%********************************%#SSSSSSS@$$$$$$   Streaks
+$$$$$$$@&SSSS#S#********************************#S#SSSS&@$$$$$$$   3 days current observed streak   18 days longest observed streak
+$$$$$$$$$@#SSSSS#%!**************************!%#SSSSS#@$$$$$$$$$   417 contributions window total
+$$$$$$$$$$$@&##SSS@**************************@SSS##&@$$$$$$$$$$$   Observed window: 2025-11-06 – 2026-01-28
+$$$$$$$$$$$$$$$@$@@$$%********************%$$@@$@$$$$$$$$$$$$$$$   Pinned
+$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$   alex-dev/gitfetch  284 stars · Python
+$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$   A beautiful Git profile in your terminal.
+                                                                   alex-dev/tiny-tools  0 stars · Go
+                                                                   Small tools, carefully made.
+                                                                   More enabled content: --details

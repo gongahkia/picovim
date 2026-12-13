@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+from gitfetch.artwork import DESIGNS
 from gitfetch.config import SUPPORTED_PROVIDERS
 
-COMMANDS = ["config", "modules", "repo", "org", "compare", "completions", "token"]
+COMMANDS = ["config", "modules", "themes", "repo", "org", "compare", "completions", "token"]
 TOP_FLAGS = [
     "--user", "--provider", "--base-url", "--profile", "--token", "--mode", "--config", "--set", "--format",
     "--save", "--no-avatar", "--margin", "--color", "--no-color", "--theme",
     "--avatar-style", "--avatar-color", "--avatar-renderer", "--graphics-info", "--watch", "--refresh",
     "--offline", "--version", "--help", "--presentation", "--details", "--visual-preset",
+    "--fields", "--style",
 ]
 FORMAT_VALUES = ["ansi", "plain", "json", "svg", "card", "png"]
 
@@ -40,6 +42,8 @@ _gitfetch_completions() {{
         --provider)      COMPREPLY=( $(compgen -W "{providers}" -- "$cur") ); return ;;
         --visual-preset) COMPREPLY=( $(compgen -W "balanced compact showcase" -- "$cur") ); return ;;
         --theme)         COMPREPLY=( $(compgen -W "{themes}" -- "$cur") ); return ;;
+        --fields)        COMPREPLY=( $(compgen -W "{fields}" -- "$cur") ); return ;;
+        --style|import-style|--save) COMPREPLY=( $(compgen -f -- "$cur") ); return ;;
         --avatar-renderer) COMPREPLY=( $(compgen -W "auto kitty text" -- "$cur") ); return ;;
         --avatar-style)  COMPREPLY=( $(compgen -W "{styles}" -- "$cur") ); return ;;
         --avatar-color)  COMPREPLY=( $(compgen -W "{colors}" -- "$cur") ); return ;;
@@ -66,13 +70,14 @@ _gitfetch_completions() {{
             case "${{COMP_WORDS[2]}}" in
                 init) COMPREPLY=( $(compgen -W "--preset --force" -- "$cur") ) ;;
                 wizard) COMPREPLY=( $(compgen -W "--force" -- "$cur") ) ;;
+                export-style) COMPREPLY=( $(compgen -W "--save" -- "$cur") ) ;;
                 profiles)
                     case "${{COMP_WORDS[3]}}" in
                         set) COMPREPLY=( $(compgen -W "--user --provider --mode --token-env --token-command" -- "$cur") ) ;;
                         remove) COMPREPLY=( $(compgen -W "$(_gitfetch_profile_names)" -- "$cur") ) ;;
                         *) COMPREPLY=( $(compgen -W "list set remove" -- "$cur") ) ;;
                     esac ;;
-                *) COMPREPLY=( $(compgen -W "init wizard path validate profiles" -- "$cur") ) ;;
+                *) COMPREPLY=( $(compgen -W "init wizard path validate profiles export-style import-style" -- "$cur") ) ;;
             esac ;;
         modules) COMPREPLY=( $(compgen -W "list" -- "$cur") ) ;;
         completions) COMPREPLY=( $(compgen -W "bash zsh fish" -- "$cur") ) ;;
@@ -114,6 +119,8 @@ _gitfetch() {{
         --provider) compadd -- {providers}; return ;;
         --visual-preset) compadd -- balanced compact showcase; return ;;
         --theme) compadd -- {themes}; return ;;
+        --fields) compadd -- {fields}; return ;;
+        --style|import-style|--save) _files; return ;;
         --avatar-renderer) compadd -- auto kitty text; return ;;
         --avatar-style) compadd -- {styles}; return ;;
         --avatar-color) compadd -- {colors}; return ;;
@@ -139,13 +146,14 @@ _gitfetch() {{
             case "$subcommand" in
                 init) compadd -- --preset --force ;;
                 wizard) compadd -- --force ;;
+                export-style) compadd -- --save ;;
                 profiles)
                     case "${{words[4]}}" in
                         set) compadd -- --user --provider --mode --token-env --token-command ;;
                         remove) _gitfetch_profiles ;;
                         *) compadd -- list set remove ;;
                     esac ;;
-                *) compadd -- init wizard path validate profiles ;;
+                *) compadd -- init wizard path validate profiles export-style import-style ;;
             esac ;;
         modules) compadd -- list ;;
         completions) compadd -- bash zsh fish ;;
@@ -200,7 +208,7 @@ _gitfetch() {{
                             remove) _gitfetch_profiles ;;
                             *) _values 'profile command' list set remove ;;
                         esac ;;
-                    *) _values 'config command' init wizard path validate profiles ;;
+                    *) _values 'config command' init wizard path validate profiles export-style import-style ;;
                 esac ;;
             modules) _values 'modules command' list ;;
             repo) _arguments '--contributors-limit[contributors]:count:' '--commits-limit[commits]:count:' ;;
@@ -233,6 +241,8 @@ complete -c gitfetch -l profile -x -a "(__gitfetch_profiles)" -d "Saved profile 
 complete -c gitfetch -l token -x -d "Provider token"
 complete -c gitfetch -l mode -x -a "{modes}" -d "Profile mode"
 complete -c gitfetch -l config -F -d "Path to config.toml"
+complete -c gitfetch -l style -F -d "Portable appearance file"
+complete -c gitfetch -l fields -a "{fields}" -d "ASCII artwork from local Git history"
 complete -c gitfetch -l set -x -d "Override KEY=VALUE"
 complete -c gitfetch -l format -x -a "{formats}" -d "Output format"
 complete -c gitfetch -l save -F -d "Write output to file"
@@ -253,7 +263,7 @@ complete -c gitfetch -l refresh -d "Bypass cache reads"
 complete -c gitfetch -l offline -d "Cache-only mode"
 complete -c gitfetch -l version -d "Print version"
 complete -c gitfetch -n "__fish_seen_subcommand_from completions" -a "bash zsh fish"
-complete -c gitfetch -n "__fish_seen_subcommand_from config" -a "init wizard path validate profiles"
+complete -c gitfetch -n "__fish_seen_subcommand_from config" -a "init wizard path validate profiles export-style import-style"
 complete -c gitfetch -n "__fish_seen_subcommand_from config; and __fish_seen_subcommand_from init" -l preset -x -a "minimal compact full showcase"
 complete -c gitfetch -n "__fish_seen_subcommand_from config; and __fish_seen_subcommand_from init" -l force
 complete -c gitfetch -n "__fish_seen_subcommand_from config; and __fish_seen_subcommand_from wizard" -l force
@@ -286,6 +296,7 @@ def script_for(shell: str) -> str:
         "flags": " ".join(TOP_FLAGS),
         "formats": " ".join(FORMAT_VALUES),
         "themes": " ".join(THEME_VALUES),
+        "fields": " ".join(DESIGNS),
         "styles": " ".join(STYLE_VALUES),
         "colors": " ".join(COLOR_VALUES),
         "modes": " ".join(MODE_VALUES),

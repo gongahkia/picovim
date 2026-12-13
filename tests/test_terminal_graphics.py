@@ -37,7 +37,7 @@ def capabilities(env=None, **kwargs):
 
 def decision(caps=None, preferences=None, **kwargs):
     args = {"output_format": "ansi", "modern": True, **kwargs}
-    return select_avatar_backend(caps or capabilities(), preferences or AvatarPreferences(), **args)
+    return select_avatar_backend(caps or capabilities(), preferences or AvatarPreferences("auto"), **args)
 
 
 class CapabilityTests(unittest.TestCase):
@@ -201,13 +201,15 @@ class PreferenceTests(unittest.TestCase):
     def resolve(self, *, saved=(), overrides=(), renderer=None, style=None):
         return resolve_preferences(self.config, saved=set(saved), overrides=list(overrides), renderer=renderer, style=style)
 
-    def test_fresh_defaults_are_automatic(self):
-        self.assertEqual(self.resolve().renderer, "auto")
+    def test_fresh_defaults_are_ascii_even_in_kitty(self):
+        self.assertEqual(self.resolve(), AvatarPreferences("text", "ascii"))
+        self.assertEqual(decision(preferences=self.resolve()).backend, "text")
 
     def test_saved_legacy_style_is_text(self):
         self.assertEqual(self.resolve(saved=["avatar_style"]).renderer, "text")
 
     def test_saved_renderer_auto_authorizes_auto_over_saved_default_style(self):
+        self.config["display"]["avatar_renderer"] = "auto"
         self.assertEqual(self.resolve(saved=["avatar_style", "avatar_renderer"]).renderer, "auto")
 
     def test_cli_style_overrides_saved_renderer(self):

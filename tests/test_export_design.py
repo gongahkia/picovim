@@ -197,7 +197,7 @@ class ExportDesignTests(unittest.TestCase):
         loader = mock.Mock(spec=AvatarLoader)
         loader.load.return_value = AvatarResult(original)
         self.config['_avatar_loader'] = loader
-        self.config['display']['avatar'] = True
+        self.config['display'].update(avatar=True, export_avatar_fit='original')
         from gitfetch.formats import _profile_plan
         def prepared_plan():
             with avatar_context(loader):
@@ -303,7 +303,8 @@ class ExportDesignTests(unittest.TestCase):
             plan = fixture_plan(case)
             root = ET.fromstring(scene_svg(plan))
             self.assertEqual(root.get('height'), str(plan.height))
-            self.assertTrue(any(isinstance(n, Text) and n.text == 'gitfetch' for n in plan.nodes))
+            self.assertEqual(any(isinstance(n, Text) and n.text == 'gitfetch' for n in plan.nodes),
+                             case in {'repository', 'organization', 'comparison'})
         hidden = ModuleResult('hidden', 'SECRET_TITLE', ['SECRET_VALUE'], {}, hidden=True)
         plan = plan_summary_card('Comparison', 'non-comparable', [hidden], self.config['display'])
         self.assertNotIn('SECRET', ''.join(n.text for n in plan.nodes if isinstance(n, Text)))

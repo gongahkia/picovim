@@ -7,8 +7,21 @@ from typing import Any
 
 from PIL import Image
 
-from gitfetch.design import HEX_COLOR, resolve_colors, validate_colors
+from gitfetch.artwork.palette import photo_theme
+from gitfetch.artwork.portrait import Portrait, photo_cells
+from gitfetch.design import (
+    DEFAULT_CARD,
+    HEX_COLOR,
+    MONO_BACKGROUND,
+    MONO_TEXT,
+    PALETTES,
+    EditorPalette,
+    resolve_colors,
+    validate_colors,
+)
 from gitfetch.export_fonts import clip, length, wrap
+from gitfetch.images import fit_avatar_image
+from gitfetch.layout import card_columns
 from gitfetch.presentation import (
     ContributionActivity,
     LanguageDistribution,
@@ -23,10 +36,6 @@ from gitfetch.terminal_text import sanitize_text
 # Concrete fallbacks for terminal palette entries; role resolution stays in T06A.
 SYSTEM_COLORS = ('#000000', '#cc0000', '#4e9a06', '#c4a000', '#3465a4', '#75507b', '#06989a', '#d3d7cf',
                  '#555753', '#ef2929', '#8ae234', '#fce94f', '#729fcf', '#ad7fa8', '#34e2e2', '#eeeeec')
-BACKGROUND = {'nord': '#2e3440', 'dracula': '#282a36', 'gruvbox': '#282828',
-              'catppuccin-mocha': '#1e1e2e', 'catppuccin-macchiato': '#24273a',
-              'catppuccin-frappe': '#303446', 'catppuccin-latte': '#eff1f5', 'solarized': '#002b36',
-              'tokyonight': '#1a1b26', 'rose-pine': '#191724', 'everforest': '#2d353b', 'mono': '#111111'}
 
 
 @dataclass(frozen=True)
@@ -60,11 +69,20 @@ class Picture:
 
 
 @dataclass(frozen=True)
+class Drawing:
+    x: float
+    y: float
+    width: float
+    height: float
+    portrait: Portrait
+
+
+@dataclass(frozen=True)
 class ExportPlan:
     width: int
     height: int
     colors: dict[str, str]
-    nodes: tuple[Text | Rectangle | Picture, ...]
+    nodes: tuple[Text | Rectangle | Picture | Drawing, ...]
     condensed: bool
 
 
@@ -76,30 +94,35 @@ def dimensions(display: dict[str, Any]) -> tuple[int, int]:
     return width, height
 
 
-def export_colors(display: dict[str, Any], *, card: bool = False) -> dict[str, str]:
+def export_colors(display: dict[str, Any], *, card: bool = False, scheme: EditorPalette | None = None) -> dict[str, str]:
     overrides = display.get('colors', {})
     validate_colors(overrides)
-    theme = display.get('theme', 'default')
-    light = theme == 'catppuccin-latte'
-    foreground = '#303446' if light else '#e6edf3'
-    # Cards have a known surface. Keep terminal SVG's established palette while
-    # resolving a restrained default through the same semantic role system.
-    defaults = ({'identity': '#e6edf3', 'stat': '#e6edf3', 'heading': '#b3c7df',
-                 'handle': '#a5b4c6', 'muted': '#a5b4c6', 'accent': '#86b7ad',
-                 'notice': '#a5b4c6', 'warning': '#e0ba81'} if card and theme == 'default' else {})
+    theme = display.get('theme', 'auto')
+    foreground = DEFAULT_CARD.text
+    if theme in ('auto', 'photo'):
+        theme = 'default'
+    else:
+        scheme = PALETTES.get(theme)
+    if card and theme == 'default' and scheme is None:
+        scheme = DEFAULT_CARD
+    defaults: dict[str, str] = {}
+    if scheme:
+        foreground = scheme.text
+        defaults.update(text=scheme.text, muted=scheme.muted, handle=scheme.muted, stat=scheme.text,
+                        identity=scheme.identity, heading=scheme.heading, track=scheme.surface, accent=scheme.accent)
+        if scheme is DEFAULT_CARD:
+            defaults.update(stat=scheme.identity, handle='#9edac2', notice=scheme.muted, warning='#e0ba81')
     if 'accent' in overrides:
         defaults = {key: value for key, value in defaults.items() if key not in {'notice', 'warning'}}
     colors = {}
     for role, color in resolve_colors(theme, {**defaults, **overrides}).items():
         colors[role] = ('#{:02x}{:02x}{:02x}'.format(*color.rgb) if color.rgb is not None else
                         SYSTEM_COLORS[color.terminal_index] if color.terminal_index is not None else foreground)
-    colors['background'] = BACKGROUND.get(theme, '#0d1117')
-    if card and theme == 'default':
-        colors['background'] = '#141a23'
-    colors['surface'] = '#dce0e8' if light else '#252d38'
+    colors['background'] = scheme.background if scheme else '#0d1117'
+    colors['surface'] = scheme.surface if scheme else DEFAULT_CARD.surface
     # Existing custom card surfaces/foreground remain usable. Semantic overrides
     # have priority over the corresponding old palette keys.
-    legacy = display.get('card_palette', {}) or {}
+    legacy = display.get('card_palette', {})
     if not isinstance(legacy, dict) or any(k not in {'background', 'surface', 'border', 'text', 'muted', 'accent', 'good', 'warning'}
                                           or not isinstance(v, str) or not HEX_COLOR.fullmatch(v) for k, v in legacy.items()):
         raise ValueError('card_palette requires known keys and six-digit hexadecimal colors')
@@ -114,7 +137,7 @@ def export_colors(display: dict[str, Any], *, card: bool = False) -> dict[str, s
             if role not in protected:
                 colors[role] = value
     if theme == 'mono':
-        colors = {key: ('#111111' if key == 'background' else '#333333' if key == 'surface' else '#eeeeee')
+        colors = {key: (MONO_BACKGROUND if key == 'background' else '#333333' if key == 'surface' else MONO_TEXT)
                   for key in colors}
     return colors
 
@@ -140,8 +163,18 @@ def coverage_text(measurement) -> str:
     return ' · '.join(parts)
 
 
+def _portrait_node(source: Image.Image | Portrait, x: float, y: float, edge: int) -> Picture | Drawing:
+    if isinstance(source, Portrait):
+        return Drawing(x, y, edge, edge, source)
+    # Contain the entire source, including intentional transparent padding.
+    scale = edge / max(source.size)
+    w, h = source.width * scale, source.height * scale
+    return Picture(x + (edge - w) / 2, y + (edge - h) / 2, w, h, source)
+
+
 class _Builder:
-    def __init__(self, display: dict[str, Any], image: Image.Image | None, *, colors: dict[str, str] | None = None) -> None:
+    def __init__(self, display: dict[str, Any], image: Image.Image | Portrait | None, *,
+                 colors: dict[str, str] | None = None) -> None:
         self.width, self.height = dimensions(display)
         self.colors = export_colors(display, card=True) if colors is None else colors
         self.preset = display.get('visual_preset', 'balanced')
@@ -153,7 +186,7 @@ class _Builder:
         self.gap = 7 if self.preset == 'compact' else 10 if self.height <= 360 else 12
         self.bottom = self.height - self.pad - 24
         self.y = float(self.pad)
-        self.nodes: list[Text | Rectangle | Picture] = []
+        self.nodes: list[Text | Rectangle | Picture | Drawing] = []
         self.condensed = False
         self.image = image
 
@@ -162,7 +195,7 @@ class _Builder:
         x = self.pad if x is None else x
         width = self.width - self.pad - x if width is None else width
         safe = sanitize_text(text[:4096])
-        fitted = clip(safe, width, size)
+        fitted = clip(safe, width, size, strong)
         self.condensed |= fitted != safe
         self.nodes.append(Text(x, self.y, fitted, size, self.colors[role], width, strong))
 
@@ -171,7 +204,7 @@ class _Builder:
         if self.y + size + 6 > self.bottom:
             self.condensed = True
             return False
-        self.text(text, role=role, size=size)
+        self.text(text, role=role, size=size, strong=role == "heading")
         self.y += size + 6
         return True
 
@@ -196,15 +229,14 @@ class _Builder:
         avatar = min(avatar, max(0, int(self.bottom - self.y - 30)))
         x = self.pad
         if self.image is not None and avatar >= 32 and self.width >= 300:
-            # Contain, never crop or stretch, preserving transparent source canvas.
-            scale = min(avatar/self.image.width, avatar/self.image.height)
-            w, h = self.image.width*scale, self.image.height*scale
-            self.nodes.append(Picture(x+(avatar-w)/2, self.y+(avatar-h)/2, w, h, self.image))
+            self.nodes.append(_portrait_node(self.image, x, self.y, avatar))
             x += avatar + self.gap
         else:
             avatar = 0
         width = self.width - self.pad - x
-        title_size = 16 if self.small else 21 if self.preset == 'compact' else 30 if self.preset == 'showcase' else 25
+        title_size = 16 if self.small else 21 if self.preset == 'compact' else 34 if self.preset == 'showcase' else 29
+        if avatar and not biography and not metadata:
+            self.y += max(0, (avatar - title_size - self.body - 11) // 2)
         self.text(name, role='identity', size=title_size, x=x, width=width, strong=True)
         self.y += title_size + 5
         if self.y+self.body+6 <= self.bottom:
@@ -222,37 +254,282 @@ class _Builder:
         self.y = max(self.y, start+avatar) + self.gap
 
     def finish(self):
-        self.y = self.height - self.pad - 15
-        if self.condensed:
-            self.text('More selected content omitted', role='notice', size=9,
-                      width=self.width - 2*self.pad - 64)
-        brand = 'gitfetch'
-        self.text(brand, role='muted', size=10, x=self.width-self.pad-length(brand, 10), width=52)
         return ExportPlan(self.width, self.height, self.colors, tuple(self.nodes), self.condensed)
 
 
 def plan_profile_card(document: ProfileDocument, display: dict[str, Any], image: Image.Image | None = None,
-                      *, reference_date: date) -> ExportPlan:
+                      *, reference_date: date, artwork: Portrait | None = None) -> ExportPlan:
     """One semantic/layout decision stream for SVG and PNG; font metrics are local."""
-    builder = _Builder(display, image)
+    width, height = dimensions(display)
+    scheme = artwork.scheme if artwork else photo_theme(display, image)
+    colors = export_colors(display, card=True, scheme=scheme)
+    split = width >= 560 and height >= 280 and display.get("layout", "split") == "split"
+    limit = display.get("avatar_width", 100)
+    columns = artwork.grid.width if artwork else card_columns(width, height, limit) or 32
+    portrait: Image.Image | Portrait | None = artwork
+    if artwork is None and image is not None and display.get("avatar", True):
+        fit = display.get("export_avatar_fit", "auto")
+        portrait = fit_avatar_image(image, "original" if fit == "auto" and not split else fit)
+        style = display.get("export_avatar_style", "original")
+        if style != "original":
+            # Extra samples give small features definition without shifting the profile column.
+            samples = max(columns, 64 if style == "halfblock" else 48) if split else columns
+            portrait = photo_cells(portrait, max(2, min(samples, limit) // 2 * 2), display, colors)
+    if split and portrait is not None:
+        return _split_card(document, display, portrait, colors, columns)
+    builder = _Builder(display, portrait, colors=colors)
+    builder.bottom = height - builder.pad
     identity = document.identity
-    name = (identity.display_name or identity.username) if identity else document.username
-    handle = '@' + (document.username or 'unknown') + ' · ' + document.provider
-    if identity and identity.instance:
+    name, handle = _identity_lines(document)
+    metadata = ' · '.join(v for v in (identity.location, identity.company, identity.website) if v) if identity else ''
+    builder.header(name or 'Profile', handle, identity.biography or '' if identity else '', metadata)
+    sections = [s for s in document.sections if not isinstance(s.content, ProfileIdentity)]
+    if (identity and width >= 560 and height >= 300 and sections and sections[0].name == "stats"
+            and isinstance(sections[0].content, MetricGroup)
+            and all(m.measurement.availability == "available" for m in sections[0].content.metrics)
+            and _profile_totals(builder, sections[0].content, display)):
+        sections = sections[1:]
+    if (len(sections) == 1 and isinstance(sections[0].content, LanguageDistribution)
+            and sections[0].content.selected and sections[0].content.measurement.availability == "available"
+            and not display.get("details") and width >= 500 and builder.bottom - builder.y >= 60):
+        _language_list(builder, sections[0].content, roomy=True)
+    else:
+        _flow_sections(builder, display, sections, _draw_section,
+                       first_wide=bool(sections and isinstance(sections[0].content, MetricGroup)))
+    builder.condensed |= len(sections) > 128
+    return builder.finish()
+
+
+def _split_card(document: ProfileDocument, display: dict[str, Any], portrait: Portrait | Image.Image,
+                colors: dict[str, str], columns: int) -> ExportPlan:
+    """Keep a square print and the profile on the same baseline at normal card sizes."""
+    builder = _Builder(display, None, colors=colors)
+    width, height = builder.width, builder.height
+    pad = builder.pad
+    dim = display.get("colors", {}).get("track", colors["muted"])
+    swatches = [colors["surface"], dim, colors["heading"], colors["identity"], colors["accent"]]
+    if display.get("theme") == "mono" or isinstance(portrait, Portrait) and not portrait.colors:
+        swatches = []
+    footer = 28 if swatches else 0
+    edge = min(height - 2 * pad - footer, int(width * .41), width - 3 * pad - 256)
+    edge -= edge % (columns // 2)
+    top = (height - edge - footer) // 2
+    offset = edge + pad + 6
+    builder.width -= offset
+    builder.bottom = height - pad
+    sections = [s for s in document.sections if not isinstance(s.content, ProfileIdentity)]
+    roomy = len(sections) <= 2 and height >= 340 and width >= 680
+    builder.body = 15 if roomy or height > 400 else 12 if height < 340 else 13
+    builder.y = float(pad)
+    identity = document.identity
+    name, handle = _identity_lines(document)
+    title_size = builder.body + 6
+    builder.text(name or "Profile", size=title_size, role="identity", strong=True)
+    builder.y += title_size + 5
+    builder.line(handle, "handle", builder.body)
+    if identity and identity.biography and (height >= 350 or len(sections) < 3 or display.get("details")):
+        builder.y += 2
+        builder.paragraph(identity.biography, limit=2, role="text")
+    elif identity and identity.biography:
+        builder.condensed = True
+    if identity and any((identity.location, identity.company, identity.website)):
+        if roomy or height >= 520 or display.get("details"):
+            builder.paragraph(" · ".join(v for v in (identity.location, identity.company, identity.website) if v),
+                              limit=1, role="muted", size=builder.body-2)
+        else:
+            builder.condensed = True
+    builder.gap = 21 if roomy or height > 400 else 11 if height < 340 else 14
+    builder.y += builder.gap
+    for section in sections[:128]:
+        if builder.y + 40 > builder.bottom:
+            builder.condensed = True
+            break
+        content = section.content
+        if (section.name == "stats" and isinstance(content, MetricGroup)
+                and _profile_totals(builder, content, display, inline=True)):
+            continue
+        if (isinstance(content, ContributionActivity) and content.measurement.availability == "available"
+                and content.days and not display.get("details")):
+            _activity_strip(builder, content)
+        elif isinstance(content, LanguageDistribution) and content.selected and not display.get("details"):
+            _language_list(builder, content, roomy=roomy)
+        else:
+            _draw_section(builder, section, display)
+    builder.condensed |= len(sections) > 128
+    nodes: list[Text | Rectangle | Picture | Drawing] = [_portrait_node(portrait, pad, top, edge)]
+    for i, color in enumerate(swatches):
+        nodes.append(Rectangle(pad + (edge - 72) / 2 + 15 * i, top + edge + 14, 12, 10, color, 2))
+    # Center short columns against the artwork. Dense profiles retain their top padding.
+    bottom = max(n.y + (n.size + 5 if isinstance(n, Text) else n.height) for n in builder.nodes)
+    shift = max(0, (height - pad - bottom) // 2)
+    nodes.extend(replace(node, x=node.x + offset, y=node.y + shift) for node in builder.nodes)
+    return ExportPlan(width, height, builder.colors, tuple(nodes), builder.condensed)
+
+
+def _profile_totals(builder, content, display, *, inline=False):
+    labels = {"public_repos": "Public repos", "followers": "Followers", "following": "Following",
+              "public_gists": "Gists"}
+    values = []
+    for item in content.metrics:
+        m = item.measurement
+        if item.identifier not in labels or (item.identifier == "public_repos" and m.scope not in
+                                            {"public owned repositories", "public_repos", ""}):
+            return False
+        if m.availability == "available" and m.value is not None:
+            label = labels[item.identifier]
+            if inline:
+                label = label.lower()
+            values.append((measurement_text(m), display.get("labels", {}).get(item.identifier, label)))
+    if not values:
+        return False
+    width = builder.width - 2 * builder.pad
+    if inline:
+        # Two short rows retain the density of a terminal profile.
+        column = width / 2
+        size = builder.body
+        if any(length(value + " " + label, size, True) > column - 6 for value, label in values):
+            return False
+        for i, (value, label) in enumerate(values):
+            x = builder.pad + i % 2 * column
+            amount = length(value, size, True) + 1
+            builder.text(value, x=x, width=amount, role="stat", strong=True)
+            builder.text(label, x=x + amount + size * .6, width=column - amount - size * .6, role="muted")
+            if i % 2 or i == len(values) - 1:
+                builder.y += size + 5
+        builder.y += builder.gap
+        return True
+    size = builder.body + 4
+    label_size = builder.body - 2
+    space = [max(length(v, size, True), length(label, label_size)) + 1 for v, label in values]
+    gap = (width - sum(space)) / max(1, len(values) - 1)
+    if gap < 6 or builder.y + size + label_size + 9 > builder.bottom:
+        return False
+    x = builder.pad
+    for (value, label), w in zip(values, space):
+        builder.text(value, x=x, width=w, role="stat", size=size, strong=True)
+        builder.y += size + 3
+        builder.text(label, x=x, width=w, role="muted", size=label_size)
+        builder.y -= size + 3
+        x += w + gap
+    builder.y += size + label_size + 9 + builder.gap
+    return True
+
+
+def _paired_heading(builder, label, note):
+    width = builder.width - 2 * builder.pad
+    size = builder.body
+    title_width = length(label, size, True) + 2
+    note_size = size - 2
+    note_width = length(note, note_size) + 1
+    builder.text(label, size=size, role="heading", strong=True)
+    if title_width + note_width + 10 <= width:
+        builder.y += 2
+        builder.text(note, size=note_size, role="muted", x=builder.pad + width - note_width, width=note_width)
+        builder.y -= 2
+    else:
+        builder.y += size + 3
+        builder.text(note, size=note_size, role="muted")
+    builder.y += size + 8
+
+
+def _language_list(builder, content, *, roomy=False):
+    m = content.measurement
+    title = "Languages · bytes" if m.unit == "bytes" else (
+        "Language prevalence" if "prevalence" in m.scope else "Primary languages")
+    if roomy:
+        # Give a single chart space to breathe on public profiles with no bio.
+        spare = builder.bottom - builder.y - builder.body - 8 - min(5, len(content.selected)) * (builder.body + 8)
+        builder.y += min(24, max(0, spare / 3))
+    scope = m.coverage
+    if m.sample_size is not None:
+        selected = f"{m.sample_size}/{m.eligible_repositories}" if m.eligible_repositories is not None else str(m.sample_size)
+        scope = f"{selected} repos · {scope}"
+    _paired_heading(builder, title, scope)
+    width = builder.width - 2 * builder.pad
+    entries = content.selected[:5]
+    size = builder.body
+    spacing = min(12, max(4, (builder.bottom - builder.y) // len(entries) - size)) if roomy else 4
+    name_width = min(width * .42, max(length(e.language, size) for e in entries) + 1)
+    suffixes = [_language_value(e.value, m) for e in entries]
+    number_width = max(length(s, size) for s in suffixes) + 1
+    rail = width - name_width - number_width - 28
+    for entry, suffix in zip(entries, suffixes):
+        if builder.y + size + 5 > builder.bottom:
+            builder.condensed = True
+            break
+        builder.text(entry.language, size=size, width=name_width)
+        suffix_width = length(suffix, size) + 1
+        builder.text(suffix, size=size, x=builder.pad + width - suffix_width, width=suffix_width)
+        if m.denominator and rail > 0:
+            _rail(builder, builder.pad + name_width + 14, builder.y + size / 2, rail, entry.value / m.denominator)
+        builder.y += size + spacing
+    builder.condensed |= len(entries) < len(content.selected)
+    builder.y += builder.gap
+
+
+def _activity_strip(builder, content):
+    m = content.measurement
+    width = builder.width - 2 * builder.pad
+    days = content.days
+    first, last = days[0].date, days[-1].date
+    count = (last - first).days + 1
+    note = f"{first:%d %b} – {last:%d %b %Y}" if first.year == last.year else f"{first} – {last}"
+    if m.coverage != "complete":
+        note += " · " + m.coverage
+    _paired_heading(builder, measurement_text(m) + " " + m.unit, note)
+    h = min(46, builder.bottom - builder.y)
+    if h < 12 or count > width // 3 or count <= 0:
+        builder.condensed = True
+        return
+    by_day = {(d.date - first).days: d.count for d in days}
+    peak = max((v or 0 for v in by_day.values()), default=0) or 1
+    step = width / count
+    for i in range(count):
+        value = by_day.get(i)
+        x = builder.pad + i * step
+        if value is None and step >= 7:
+            builder.nodes.append(Text(x, builder.y, "?", 9, builder.colors["warning"], step))
+        elif value is not None:
+            bar = 2 if value == 0 else 4 + (h - 5) * value / peak
+            color = builder.colors["contribution" if value else "surface"]
+            builder.nodes.append(Rectangle(x, builder.y + h - bar, max(1, step - 2), bar, color))
+    builder.y += h + builder.gap
+
+
+def _rail(builder, x, y, width, ratio):
+    builder.nodes.append(Rectangle(x, y, width, 5, builder.colors['surface'], 2))
+    if ratio > 0:
+        fill = min(1, ratio) * width
+        builder.nodes.append(Rectangle(x, y, fill, 5, builder.colors['language'], 2 if fill >= 6 else 0))
+
+
+def _language_value(value, measurement):
+    denominator = measurement.denominator
+    if denominator and denominator > 0:
+        if measurement.unit == "bytes":
+            return f"{value / denominator * 100:.1f}%"
+        if measurement.unit == "repositories":
+            return f"{value:g}/{denominator:g} repos"
+    return f"{value:g} {measurement.unit}"
+
+
+def _identity_lines(document):
+    identity = document.identity
+    provider = {"github": "GitHub", "gitlab": "GitLab", "bitbucket": "Bitbucket",
+                "gitea": "Gitea", "forgejo": "Forgejo", "codeberg": "Codeberg"}.get(document.provider, document.provider)
+    login = document.username or "unknown"
+    name = identity.display_name if identity else None
+    show_name = name and name.casefold() != login.casefold()
+    handle = f"@{login}  ·  {provider}" if show_name else provider
+    if identity and identity.instance and document.provider in {"gitlab", "gitea", "forgejo"}:
         from urllib.parse import urlsplit
         try:
             host = urlsplit(identity.instance).hostname
         except ValueError:
             host = None
         if host:
-            handle += ' · ' + host
-    metadata = ' · '.join(v for v in (identity.location, identity.company, identity.website) if v) if identity else ''
-    builder.header(name or 'Profile', handle, identity.biography or '' if identity else '', metadata)
-    sections = [s for s in document.sections if not isinstance(s.content, ProfileIdentity)]
-    _flow_sections(builder, display, sections, _draw_section,
-                   first_wide=bool(sections and isinstance(sections[0].content, MetricGroup)))
-    builder.condensed |= len(sections) > 128
-    return builder.finish()
+            handle += "  ·  " + host
+    return (name if show_name else f"@{login}"), handle
 
 
 def _flow_sections(builder, display, sections, draw, *, first_wide=False):
@@ -289,7 +566,7 @@ def _draw_section(builder, section, display):
         values = []
         for metric in content.metrics:
             m = metric.measurement
-            label = metric.label.lower()
+            label = display.get("labels", {}).get(metric.identifier, metric.label.lower())
             if section.name == 'stats':
                 if metric.identifier == 'public_repos' and m.scope not in {'', 'public owned repositories', 'public_repos'}:
                     label = m.scope
@@ -298,8 +575,8 @@ def _draw_section(builder, section, display):
             unit = ' ' + m.unit if m.unit not in {'count', 'repositories'} else ''
             values.append(measurement_text(m) + unit + ' ' + label)
         builder.line(section.title, 'heading')
-        if builder.preset == 'compact':
-            builder.paragraph(' · '.join(values), role='stat', limit=2)
+        if builder.preset == "compact" or section.name == "streaks":
+            builder.paragraph(" · ".join(values), role="stat", limit=3)
         else:
             # Use measured widths for a short group; equal cells otherwise
             # waste a whole row when just one label is longer than the others.
@@ -334,28 +611,18 @@ def _draw_section(builder, section, display):
             builder.line(measurement_text(m), 'warning')
         else:
             limit = min(256, len(content.selected)) if display.get('details') else 5
-            for entry in content.selected[:limit]:
+            width = builder.width - 2 * builder.pad
+            labels = [e.language + '  ' + _language_value(e.value, m) for e in content.selected[:limit]]
+            max_label = max((length(label, builder.body) for label in labels), default=0)
+            label_width = min(width * .63, max_label + 1)
+            for entry, label in zip(content.selected, labels):
                 if builder.y + builder.body+6 > builder.bottom:
                     builder.condensed = True
                     break
-                denominator = m.denominator
-                ratio = entry.value/denominator if denominator and denominator > 0 else None
-                suffix = (f'{ratio*100:.1f}%' if m.unit == 'bytes' and ratio is not None else
-                          f'{entry.value:g}/{denominator:g} repos' if m.unit == 'repositories' and ratio is not None else
-                          f'{entry.value:g} {m.unit}')
-                builder.text(entry.language + '  ' + suffix, role='text', width=(builder.width-2*builder.pad)*0.60)
-                if ratio is not None and builder.width-2*builder.pad >= 220:
-                    x = builder.pad + (builder.width-2*builder.pad)*0.63
-                    w = (builder.width-2*builder.pad)*0.37
-                    builder.nodes.append(Rectangle(x, builder.y+5, w, 5, builder.colors['surface'], 2))
-                    if ratio > 0:
-                        fill_width = min(1, max(0, ratio))*w
-                        # Pillow 10 cannot round a five-pixel-high strip whose
-                        # width falls between its corner/interior pixel bounds.
-                        # Keep the exact proportion, using square tiny fills in
-                        # the shared scene so SVG and PNG make the same choice.
-                        builder.nodes.append(Rectangle(x, builder.y+5, fill_width, 5,
-                                                       builder.colors['language'], 2 if fill_width >= 6 else 0))
+                builder.text(label, role='text', width=label_width if width >= 220 and m.denominator else width)
+                if m.denominator and width >= 220:
+                    _rail(builder, builder.pad + label_width + 14, builder.y + 5,
+                          width - label_width - 14, entry.value / m.denominator)
                 builder.y += builder.body+4
             builder.condensed |= len(content.selected) > limit
     elif isinstance(content, ContributionActivity):
@@ -390,7 +657,8 @@ def _draw_section(builder, section, display):
                     if activity_count is None:
                         builder.nodes.append(Text(builder.pad+index*step, builder.y, '?', 9, builder.colors['warning'], step))
                 builder.y += 25
-                builder.line('? unknown · baseline zero · relative peak', 'muted', 9)
+                if any(day_values.get(first+timedelta(days=i)) is None for i in range(count)):
+                    builder.line("? unknown · baseline zero · relative peak", "muted", 10)
             else:
                 builder.condensed = True
         elif days:
@@ -402,8 +670,10 @@ def _draw_section(builder, section, display):
             for repo in content.repositories[:16]:
                 values = [measurement_text(m.measurement)+' '+m.label.lower() for m in repo.metrics]
                 lines.append(repo.name + (' · ' + ' · '.join(values) if values else ''))
-                if repo.description and builder.preset == 'showcase':
+                if repo.description and (builder.preset == 'showcase' or display.get("details")):
                     lines.append(repo.description)
+                elif repo.description:
+                    builder.condensed = True
         elif isinstance(content, RecentActivity):
             lines = [' · '.join(v for v in (e.occurred_at, e.event_type, e.repository) if v) for e in content.events[:16]]
         else:
@@ -426,11 +696,20 @@ def _draw_section(builder, section, display):
 
 def plan_summary_card(title: str, subtitle: str, modules, display: dict[str, Any], image=None) -> ExportPlan:
     """Mode-specific lines are opaque; never infer measurements from their text."""
-    builder = _Builder(display, image)
+    scheme = photo_theme(display, image) if display.get("theme") == "photo" else None
+    if image is not None and display.get("export_avatar_fit") == "visible":
+        image = fit_avatar_image(image, "visible")
+    builder = _Builder(display, image, colors=export_colors(display, card=True, scheme=scheme))
     builder.header(title, subtitle)
     selected = [module for module in modules if not module.hidden]
     _flow_sections(builder, display, selected, _draw_summary_section)
     builder.condensed |= len(selected) > 128
+    builder.y = builder.height - builder.pad - 15
+    if builder.condensed:
+        builder.text('…', role='notice', size=12, width=builder.width - 2*builder.pad - 64)
+    brand = 'gitfetch'
+    brand_width = length(brand, 11, True) + 1
+    builder.text(brand, role="muted", strong=True, size=11, x=builder.width-builder.pad-brand_width, width=brand_width)
     return builder.finish()
 
 

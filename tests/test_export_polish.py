@@ -9,8 +9,17 @@ from unittest import mock
 from avatar_fixtures import image_bytes
 from modern_fixtures import REFERENCE, fixture
 
+from gitfetch.config import ConfigError, normalize_config, preset_config
 from gitfetch.design import THEMES
-from gitfetch.export_design import Picture, Rectangle, Text, export_colors, plan_profile_card, plan_summary_card
+from gitfetch.export_design import (
+    Drawing,
+    Picture,
+    Rectangle,
+    Text,
+    export_colors,
+    plan_profile_card,
+    plan_summary_card,
+)
 from gitfetch.export_fonts import font
 from gitfetch.export_paint import ascent, scene_png, scene_svg, validate_scene
 from gitfetch.images import fit_avatar_image, prepare_avatar
@@ -42,12 +51,12 @@ class ExportPolishTests(unittest.TestCase):
 
     def test_available_space_restores_languages_and_charts_for_every_preset(self):
         for preset in PRESETS:
-            plan = self.plan(preset)
+            plan = self.plan(preset, layout="stack")
             for language in ['Python', 'TypeScript', 'Go', 'Rust', 'Shell']:
                 self.assertTrue(any(line.startswith(language+' ') for line in texts(plan)))
             self.assertTrue(any(line.startswith('Shown:') for line in texts(plan)))
             self.assertFalse(plan.condensed, (preset, texts(plan)))
-        compact = self.plan('compact', (600, 320))
+        compact = self.plan('compact', (600, 320), layout="stack")
         self.assertTrue(any(line.startswith('Shell ') for line in texts(compact)))
         self.assertTrue(any(line.startswith('Shown:') for line in texts(compact)))
         narrow = self.plan(size=(320, 640))
@@ -61,16 +70,51 @@ class ExportPolishTests(unittest.TestCase):
             for fitting in ['original', 'visible']:
                 image = fit_avatar_image(asset, fitting)
                 for preset in PRESETS:
-                    plan = plan_profile_card(self.document, {'visual_preset': preset,
+                    plan = plan_profile_card(self.document, {'visual_preset': preset, 'export_avatar_fit': 'original',
                               'card_width': 960, 'card_height': 540}, image, reference_date=REFERENCE)
                     picture = next(n for n in plan.nodes if isinstance(n, Picture))
                     self.assertIs(picture.image, image)
                     self.assertAlmostEqual(picture.width/picture.height, image.width/image.height)
                     self.assertGreaterEqual(max(picture.width, picture.height), 112)
                 self.assertEqual(asset.tobytes(), original)
-        widths = [next(n.width for n in self.plan(p).nodes if isinstance(n, Picture)) for p in PRESETS]
+        widths = [next(n.width for n in self.plan(p, layout="stack").nodes if isinstance(n, Picture)) for p in PRESETS]
         self.assertLess(widths[1], widths[0])
         self.assertLess(widths[0], widths[2])
+
+    def test_auto_fit_only_removes_exterior_transparency_on_large_split_cards(self):
+        visible = fit_avatar_image(self.image, "visible")
+        self.assertNotEqual(visible.size, self.image.size)
+        picture = self.plan(size=(720, 360)).nodes[0]
+        self.assertEqual(picture.image, visible)
+        self.assertAlmostEqual(picture.width / picture.height, visible.width / visible.height)
+        self.assertAlmostEqual(picture.x + picture.width / 2, 160)
+        self.assertAlmostEqual(picture.y + picture.height / 2, 166)
+        original = self.plan(size=(720, 360), export_avatar_fit="original").nodes[0]
+        self.assertIs(original.image, self.image)
+        for settings in ({"layout": "stack"}, {"size": (320, 180)}):
+            small = self.plan(**settings).nodes[0]
+            self.assertIs(small.image, self.image)
+            self.assertLess(small.width, original.width)
+            self.assertEqual(self.plan(export_avatar_fit="visible", **settings).nodes[0].image, visible)
+            self.assertIsInstance(self.plan(export_avatar_style="braille", **settings).nodes[0], Drawing)
+
+    def test_text_picture_respects_monochrome_ramp_and_width(self):
+        for settings in ({"theme": "mono"}, {"theme": "nord", "avatar_color": "none"}):
+            plan = self.plan(export_avatar_style="ascii", avatar_width=20, ascii_ramp="&", **settings)
+            art = plan.nodes[0].portrait
+            self.assertEqual(art.grid.width, 20)
+            self.assertEqual(set("".join(art.grid.plain())), {" ", "&"})
+            self.assertEqual(["#" + bytes(c).hex() for c in art.colors],
+                             [plan.colors["background"], plan.colors["text"]])
+            self.assertIn("&amp;", scene_svg(plan))
+
+    def test_export_picture_defaults_and_invalid_options(self):
+        config = preset_config("minimal")
+        self.assertEqual(config["display"]["avatar_style"], "ascii")
+        self.assertEqual(config["display"]["export_avatar_style"], "original")
+        for name in ("export_avatar_style", "export_avatar_fit"):
+            with self.subTest(key=name), self.assertRaisesRegex(ConfigError, name):
+                normalize_config({**config, "display": {**config["display"], name: "unknown"}})
 
     def test_canvas_matrix_has_no_text_collisions_or_orphan_language_heading(self):
         _, _, document = fixture(unicode=True, partial=True, plugin=True)
@@ -97,7 +141,8 @@ class ExportPolishTests(unittest.TestCase):
                                                  min(box[3], other[3])-max(box[1], other[1]) > 1)
                             boxes.append(box)
                     if 'Languages · bytes' in texts(plan):
-                        self.assertTrue(any(line.startswith('Python ') for line in texts(plan)))
+                        # Split cards place the percentage in a separate text node.
+                        self.assertTrue(any(line == 'Python' or line.startswith('Python ') for line in texts(plan)))
 
     def test_contribution_dates_distinguish_zero_and_unknown_through_period_end(self):
         section = next(s for s in self.document.sections if isinstance(s.content, ContributionActivity))

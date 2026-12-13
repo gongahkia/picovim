@@ -1,28 +1,28 @@
-###########################   Alex Rivera
-&&&&###################&&&&   @alex-dev · GitHub
-&&&#SSSSSS##SSSS#SSSSSS#&&&   Building thoughtful developer tools and small, useful things for the
-&&#SSSSSSSS#&@@#SSSSSSSS#&&   open web.
-&&#SSSSS#@@%:!:*@@#SSSSS#&&   Singapore   Open Source Collective   alex.example
-&&#SSSSS#!:!!!!!:!#SSSSS#&&   42 public repos   1,280 followers
-@@#SSSS#S&*!:::!*&S#SSSS#@@   87 following   0 gists   7 years on platform
-@@#SSSSSSS#@$$$@#SSSSSSS#@@
-@@#SSSS#@$%%%%%%%$@#SSSS#@@   Languages · bytes
-@@#SSS&*!*********!*&SSS#@@   20/42 repos scanned · selected repos · partial
-@$#S#S%!***********!%S#S#$@   Python      ━━━━━━━━━━━╸· ·   73.0%
-$$@#SS@!***********!@SS#@$$   TypeScript  ━━╸· · · · · · ·  16.0%
-$$$$@&#@***********@#&@$$$$   Go          ━· · · · · · · ·   6.0%
-$$$$$$$$$$%%%%%%%$$$$$$$$$$   Rust        ╸· · · · · · · ·   3.0%
-                              Shell       ╸· · · · · · · ·   1.0%
-
-                              Activity · contributions · unknown coverage
-                              Shown: 2025-12-28 – 2026-01-28
-                              ·▅?▆▂▆▂▇·█▄?▄··▁▆▂▆▂?▃█▄█▄·▅▁?▂▆
-                              · zero  ? unknown  ▁–█ 1–12
-                              376 in window · 2025-11-06 – 2026-01-28
-                              Streaks
-                              3 days current observed streak   18 days longest observed streak
-                              376 contributions window total
-                              Observed window: 2025-11-06 – 2026-01-28 · unknown coverage
-                              Pinned
-                              alex-dev/gitfetch  284 stars · Python
-                              More enabled content: --details
+################################################   Alex Rivera
+################################################   @alex-dev · GitHub
+&&&&&#&&################################&&#&&&&&   Building thoughtful developer tools and small,
+&&&&&&##SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS##&&&&&&   useful things for the open web.
+&&&&&#SSSSSSSSSSSSSS#########SSSSSSSSSSSSS#&&&&&   Singapore   Open Source Collective   alex.example
+&&&&#SSSSSSSSSSSS#####SSSS#####SSSSSSSSSSSS#&&&&   42 public repos   1,280 followers
+&&&&#SSSSSSSSSSS####SS&&&&#S#####SSSSSSSSSS#&&&&   87 following   0 gists   7 years on platform
+&&&&#SSSSSSSSSS#SSSS&*!!!!!$SSSS#SSSSSSSSSS#&&&&
+&&&&#SSSSSSSSSS#@@@@!:!!!!!:%&@@#SSSSSSSSSS#&&&&   Languages · bytes
+&&&&#SSSSSSSSSS#!:!:!!!!!!!!!!:!#SSSSSSSSSS#&&&&   20/42 selected repos · partial
+&&&&#SSSSSSSSSS#*!!!!!!!!!!!!!!*#SSSSSSSSSS#&&&&   Python      ━━━━━━━━━· ·  73.0%
+&&@&#SSSSSSSSSSS&!!!!!!!!!!!!!!&SSSSSSSSSSS#&@&&   TypeScript  ━━· · · · ·   16.0%
+@@@&#SSSSSSSSSSSS&*!!!!!!!!!!*&SSSSSSSSSSSS#&@@@   Go          ╸· · · · · ·   6.0%
+@@@@#SSSSSSSSSSS#SS&%*!!!!*%&SS#SSSSSSSSSSS#@@@@   Rust        ╸· · · · · ·   3.0%
+@@@@#SSSSSSSSSSSSSSSSS####SSSSSSSSSSSSSSSSS#@@@@   Shell       ╸· · · · · ·   1.0%
+@@@@#SSSSSSSSSS#@$%%%%%%%%%%%%$@#SSSSSSSSSS#@@@@
+@@@@#SSSSSSSS&%*!**************!*%&SSSSSSSS#@@@@   Activity · contributions
+@@@@#SSSSSSS$!********************!$SSSSSSS#@@@@   unknown coverage
+@@@@#SSSSSS$!**********************!$SSSSSS#@@@@   Shown: 2025-12-28 – 2026-01-28
+@@@@#SSSSS#**************************#SSSSS#@@@@   ·▅?▆▂▆▂▇·█▄?▄··▁▆▂▆▂?▃█▄█▄·▅▁?▂▆
+@@@$&SSSSS#**************************#SSSSS&$@@@   · zero  ? unknown  ▁–█ 1–12
+$$$$$&SSS#S@!**********************!@S#SSS&$$$$$   376 in window · 2025-11-06 – 2026-01-28
+$$$$$$@&SSSS@**********************@SSSS&@$$$$$$   Streaks
+$$$$$$$$@&&##&%******************%&##&&@$$$$$$$$   3 days current observed streak
+$$$$$$$$$$$$$$$$$%%%%%%%%%%%%%%$$$$$$$$$$$$$$$$$   18 days longest observed streak
+$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$   376 contributions window total
+                                                   Observed window: 2025-11-06 – 2026-01-28 ·
+                                                   More enabled content: --details

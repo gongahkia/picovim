@@ -17,6 +17,7 @@ from PIL import Image
 from test_avatar_assets import URL, response
 from test_terminal_graphics import KITTY, capabilities, decision
 
+from gitfetch.artwork.palette import photo_theme
 from gitfetch.config import write_config
 from gitfetch.images import AvatarLoader, AvatarPolicy, prepare_avatar
 from gitfetch.layout import Viewport
@@ -73,6 +74,15 @@ class FrameTests(unittest.TestCase):
         self.assertTrue(all(not row.strip() for row in frame.text.splitlines()[:frame.plan.avatar_rows]))
         self.assertIn("Alex Rivera", frame.text.splitlines()[frame.plan.avatar_rows + 1])
 
+    def test_frame_insets_native_graphics_inside_the_border(self):
+        self.config["display"].update(border="rounded", margin=1)
+        frame = self.frame()
+        emitted = self.write(frame)
+        self.assertIn(f"\x1b[{frame.plan.avatar_rows}A\r\x1b[3C", emitted)
+        self.assertTrue(emitted.startswith("\r ╭"))
+        self.assertTrue(emitted.endswith("╯\r\n"))
+        self.assertEqual(frame.plan.height, len(frame.text.splitlines()))
+
     def test_narrow_and_text_only_plans_never_transmit_or_fetch(self):
         for viewport in (Viewport(30, 40), Viewport(40, 12), Viewport(200, 8)):
             with self.subTest(viewport=viewport):
@@ -89,6 +99,24 @@ class FrameTests(unittest.TestCase):
             if frame.graphics:
                 self.assertLess(frame.plan.avatar_rows, rows)
                 self.assertLessEqual(frame.plan.margin + frame.plan.avatar_width, cols)
+
+    def test_native_picture_shrinks_stacks_disappears_and_returns(self):
+        self.loader.load.return_value.asset = prepare_avatar(image_bytes("opaque"))
+        for size, composition, width in [
+            ((100, 30), "split", 48), ((80, 24), "split", 32), ((50, 40), "stack", 16),
+            ((40, 12), "text", 0), ((100, 30), "split", 48),
+        ]:
+            with self.subTest(size=size):
+                self.loader.reset_mock()
+                frame = self.frame(viewport=Viewport(*size))
+                self.assertEqual((frame.plan.composition, frame.plan.avatar_width), (composition, width))
+                self.assertEqual(self.loader.load.call_count, int(bool(width)))
+                self.assertIn("Alex Rivera", frame.text)
+                self.assertEqual("\x1b_G" in self.write(frame), bool(width))
+                if width:
+                    self.assertEqual((frame.graphics.columns, frame.graphics.rows), (width, width // 2))
+                else:
+                    self.assertIsNone(frame.graphics)
 
     def test_wide_short_avatar_remains_bounded(self):
         frame = self.frame(viewport=Viewport(200, 15))
@@ -140,6 +168,20 @@ class FrameTests(unittest.TestCase):
             frame = self.frame()
         self.assertIsNotNone(frame.graphics)
         self.assertEqual((self.loader.load.call_count, encode.call_count, plan.call_count), (1, 1, 1))
+
+    def test_photo_theme_reuses_original_without_retinting_native_image(self):
+        original = self.frame()
+        self.loader.load.reset_mock()
+        display = self.config["display"]
+        display["theme"] = "photo"
+        themed = self.frame()
+        self.loader.load.assert_called_once_with(self.user["avatar_url"])
+        self.assertIsNotNone(themed.graphics)
+        self.assertEqual(themed.graphics, original.graphics)
+        scheme = photo_theme(display, self.loader.load.return_value.asset.image)
+        title = ";".join(map(str, bytes.fromhex(scheme.identity[1:])))
+        self.assertIn(f"\x1b[38;2;{title}mAlex Rivera", themed.text)
+        self.assertNotEqual(themed.text, original.text)
 
     def test_png_failure_uses_text_without_protocol(self):
         with mock.patch("gitfetch.terminal_output.encode_avatar", side_effect=OSError("invalid encoder")):
@@ -267,7 +309,7 @@ class FrameTests(unittest.TestCase):
 class GraphicsPipelineTests(contracts._ContractFixtures):
     def setUp(self):
         super().setUp()
-        self.config["display"].update(avatar=True, presentation="modern")
+        self.config["display"].update(avatar=True, presentation="modern", avatar_renderer="auto")
         self.config["cache"]["enabled"] = True
         write_config(self.path, self.config)
         self.enterContext(mock.patch("gitfetch.cli.discover_terminal", return_value=capabilities()))
@@ -282,6 +324,17 @@ class GraphicsPipelineTests(contracts._ContractFixtures):
             return ctx
         client.get_context.side_effect = context
         return client
+
+    def test_unspecified_renderer_uses_ascii_on_capable_terminal(self):
+        self.config["display"].pop("avatar_renderer")
+        self.config["display"].pop("avatar_style")
+        self.config["display"].pop("ascii_ramp")
+        write_config(self.path, self.config)
+        with mock.patch("gitfetch.images.urlopen", return_value=response()):
+            output = self.run_cli(["--color"], self.avatar_client(), "ansi")
+        self.assertNotIn("\x1b_G", output)
+        self.assertIn("\x1b[38;2;", output)
+        self.assertNotIn("▀", output)
 
     def test_configured_and_explicit_user_get_one_native_asset(self):
         for args in ([], ["--user", "bob"]):

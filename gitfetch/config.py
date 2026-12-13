@@ -8,6 +8,8 @@ from datetime import date, time
 from pathlib import Path
 from typing import Any
 
+from gitfetch.appearance import GRAPH_STYLES, PERSONAL_FIELDS, validate_appearance
+
 DEFAULT_MODULE_ORDER = [
     "identity",
     "stats",
@@ -27,6 +29,7 @@ PROVIDER_TOKEN_ENVS = {
 }
 
 OPTIONAL_MODULES = [
+    "personal",
     "sparkline",
     "streaks",
     "pull_requests",
@@ -102,12 +105,19 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "enabled": True,
         "ttl_seconds": 1800,
     },
+    "artwork": {"fields": "type-map", "repository": ""},
     "display": {
         "avatar": True,
+        "avatar_source": "profile",
+        "labels": {},
+        "separator": "",
+        "label_align": "left",
+        "icons": "none",
+        "border": "none",
         "avatar_width": 100,
         "ascii_ramp": "BS#&@$%*!:.",
         "heatmap_weeks": 12,
-        "theme": "default",
+        "theme": "auto",
         "color": True,
         "layout": "split",
         "presentation": "auto",
@@ -118,15 +128,16 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "margin": 0,
         "format": "ansi",
         "avatar_style": "ascii",
-        "avatar_renderer": "auto",
+        "avatar_renderer": "text",
         "avatar_fit": "auto",
         "avatar_color": "auto",
-        "svg_font_family": "BigBlue Terminal 437, BigBlue Terminal Plus, monospace",
+        "svg_font_family": "Gitfetch, JetBrains Mono, monospace",
         "card_language_icons": True,
         "card_width": 720,
         "card_height": 360,
         "export_style": "auto",
-        "export_avatar_fit": "original",
+        "export_avatar_fit": "auto",
+        "export_avatar_style": "original",
         "svg_columns": 100,
         "svg_rows": 40,
     },
@@ -152,7 +163,14 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "workers": 4,
             "max_repos": 40,
         },
+        "personal": {
+            "enabled": False,
+            "hide_if_empty": True,
+            "days": 49,
+            "fields": list(PERSONAL_FIELDS),
+        },
         "contributions": {
+            "style": "blocks",
             "enabled": True,
             "hide_if_empty": True,
         },
@@ -351,6 +369,7 @@ MODULE_METADATA: dict[str, dict[str, Any]] = {
     "identity": {"token_required": False, "description": "Name, bio, company, blog, and location."},
     "stats": {"token_required": False, "description": "Age, repo counts, followers, and recent activity."},
     "languages": {"token_required": False, "description": "Top languages rolled up across repositories."},
+    "personal": {"token_required": True, "description": "Active days, busiest weekday and longest observed streak."},
     "contributions": {"token_required": True, "description": "GraphQL contribution heatmap."},
     "sparkline": {"token_required": True, "description": "Single-line cadence sparkline of recent days."},
     "streaks": {"token_required": True, "description": "Current and longest contribution streaks."},
@@ -443,11 +462,6 @@ def load_config(path: Path | None = None, *, explicit_display: set[str] | None =
         except (OSError, UnicodeError, tomllib.TOMLDecodeError) as exc:
             raise ConfigError(f"invalid config at {target}: {exc}") from exc
         _merge(data, parsed)
-        display = parsed.get("display", {})
-        if isinstance(display, dict) and "avatar_renderer" not in display and {"avatar_style", "ascii_ramp"} & display.keys():
-            # Preserve legacy choices through later config-management writes,
-            # which otherwise serialize the new automatic default explicitly.
-            data["display"]["avatar_renderer"] = "text"
         if explicit_display is not None and isinstance(parsed.get("display"), dict):
             explicit_display.update(parsed["display"])
     else:
@@ -545,23 +559,33 @@ def normalize_config(config: dict[str, Any]) -> None:
         value = config["display"].get(key)
         if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
             raise ConfigError(message)
-    from gitfetch.render import THEMES
-    theme = config["display"].get("theme", "default")
+    from gitfetch.design import HEX_COLOR, THEMES, VISUAL_PRESETS, validate_colors
+    display = config["display"]
+    theme = display.get("theme", "auto")
     if theme not in THEMES:
-        raise ConfigError(f"display.theme '{theme}' is not a known theme (try one of: {', '.join(sorted(THEMES))})")
-    from gitfetch.design import HEX_COLOR, VISUAL_PRESETS, validate_colors
+        raise ConfigError(f"display.theme '{theme}' is not a known theme; see 'gitfetch themes'")
+    # Older styles selected a separate Fields palette. Keep an explicit named
+    # theme authoritative and preserve the old default or photo opt-out.
+    if "palette" in display:
+        legacy = display.pop("palette")
+        if legacy not in ("profile", "theme"):
+            raise ConfigError("display.palette has been replaced by display.theme")
+        if theme in ("auto", "default"):
+            display["theme"] = "auto" if legacy == "profile" else "default"
     if config["display"].get("visual_preset", "balanced") not in VISUAL_PRESETS:
         raise ConfigError("display.visual_preset must be balanced, compact, or showcase")
     try:
         validate_colors(config["display"].get("colors", {}))
+        validate_appearance(config["display"])
     except (ValueError, TypeError) as exc:
         raise ConfigError(str(exc)) from exc
     from gitfetch.export_design import dimensions, export_colors
-    display = config["display"]
     if display.get("export_style", "auto") not in {"auto", "modern", "legacy"}:
         raise ConfigError("display.export_style must be auto, modern, or legacy")
-    if display.get("export_avatar_fit", "original") not in {"original", "visible"}:
-        raise ConfigError("display.export_avatar_fit must be original or visible")
+    if display.get("export_avatar_fit", "auto") not in {"auto", "original", "visible"}:
+        raise ConfigError("display.export_avatar_fit must be auto, original, or visible")
+    if display.get("export_avatar_style", "original") not in {"original", "ascii", "halfblock", "braille"}:
+        raise ConfigError("display.export_avatar_style must be original, ascii, halfblock, or braille")
     if not 20 <= display.get("svg_columns", 100) <= 240 or not 2 <= display.get("svg_rows", 40) <= 160:
         raise ConfigError("SVG viewport requires 20–240 columns and 2–160 rows")
     try:
@@ -572,16 +596,32 @@ def normalize_config(config: dict[str, Any]) -> None:
                 raise ValueError(key + " must be a six-digit hexadecimal color")
     except (ValueError, TypeError) as exc:
         raise ConfigError(str(exc)) from exc
+    from gitfetch.artwork import DESIGNS
+    if display.get("avatar_source", "profile") not in {"profile", "fields"}:
+        raise ConfigError("display.avatar_source must be profile or fields")
+    artwork = config.get("artwork", {})
+    if artwork.get("fields", "type-map") not in DESIGNS:
+        raise ConfigError(f"artwork.fields must be one of: {', '.join(DESIGNS)}")
+    if "\0" in artwork.get("repository", ""):
+        raise ConfigError("artwork.repository contains a null character")
     style = config["display"].get("avatar_style", "ascii")
     if style not in {"ascii", "halfblock", "braille"}:
         raise ConfigError(f"display.avatar_style '{style}' is not a known style")
-    if config["display"].get("avatar_renderer", "auto") not in {"auto", "kitty", "text"}:
+    if config["display"].get("avatar_renderer", "text") not in {"auto", "kitty", "text"}:
         raise ConfigError("display.avatar_renderer must be auto, kitty, or text")
     color_mode = config["display"].get("avatar_color", "auto")
     if config["display"].get("avatar_fit", "auto") not in {"auto", "original", "visible"}:
         raise ConfigError("display.avatar_fit must be auto, original, or visible")
     if color_mode not in {"auto", "none", "256", "truecolor"}:
         raise ConfigError(f"display.avatar_color '{color_mode}' must be auto, none, 256, or truecolor")
+    personal = modules.get("personal", {})
+    if not 1 <= personal.get("days", 49) <= 366:
+        raise ConfigError("modules.personal.days must be between 1 and 366")
+    fields = personal.get("fields", PERSONAL_FIELDS)
+    if not fields or len(set(fields)) != len(fields) or set(fields) - set(PERSONAL_FIELDS):
+        raise ConfigError(f"modules.personal.fields must select unique entries from: {', '.join(PERSONAL_FIELDS)}")
+    if modules["contributions"].get("style", "blocks") not in GRAPH_STYLES:
+        raise ConfigError("modules.contributions.style must be blocks, dots or braille")
     languages_config = modules["languages"]
     for key, minimum in (("limit", 1), ("workers", 1), ("max_repos", 0)):
         value = languages_config.get(key)
@@ -674,7 +714,8 @@ def set_override(config: dict[str, Any], dotted_key: str, raw_value: str) -> Non
         if part not in current or not isinstance(current[part], dict):
             current[part] = {}
         current = current[part]
-    current[parts[-1]] = _coerce_value(raw_value)
+    # Some editor themes, including 3024, have entirely numeric names.
+    current[parts[-1]] = raw_value if dotted_key == "display.theme" else _coerce_value(raw_value)
 
 
 def _coerce_value(value: str) -> Any:

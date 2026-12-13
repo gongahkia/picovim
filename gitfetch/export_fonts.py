@@ -6,16 +6,26 @@ from PIL import ImageFont
 
 from gitfetch.terminal_text import sanitize_text
 
-FONT_PATH = Path(__file__).parent / 'assets' / 'fonts' / 'DejaVuSans.ttf'
+FONT_PATH = Path(__file__).parent / 'assets' / 'fonts' / 'JetBrainsMono.ttf'
+FALLBACK_PATH = FONT_PATH.with_name('DejaVuSans.ttf')
 
 
 @lru_cache(maxsize=32)
-def font(size: int):
-    # A packaged face is independent of Arial/Helvetica/system installations.
+def font(size: int, strong: bool = False, *, fallback: bool = False):
+    size = max(8, min(40, size))
+    path = FALLBACK_PATH if fallback else FONT_PATH
     try:
-        return ImageFont.truetype(str(FONT_PATH), max(8, min(40, size)))
-    except (OSError, ImportError):
-        return ImageFont.load_default()
+        face = ImageFont.truetype(str(path), size)
+        if path == FONT_PATH and strong:
+            face.set_variation_by_axes([700])
+        return face
+    except (OSError, ImportError, ValueError):
+        return ImageFont.load_default(size=size) if fallback else font(size, fallback=True)
+
+
+def needs_fallback(text: str) -> bool:
+    # Retain the previous face for scripts outside JetBrains Mono.
+    return any("\u0590" <= c <= "\u1cff" for c in text)
 
 
 def drawable(text: str, face) -> str:
@@ -29,16 +39,23 @@ def drawable(text: str, face) -> str:
         return text.encode('latin-1', 'replace').decode('latin-1')
 
 
-def length(text: str, size: int) -> float:
-    face = font(size)
-    value = drawable(text, face)
-    left, _, right, _ = face.getbbox(value)
-    return max(float(face.getlength(value)), float(right - min(0, left)))
+def length(text: str, size: int, strong: bool = False) -> float:
+    # Bound both the painted face and the regular face used by SVG readers
+    # without variable weight or script fallback support.
+    primary = font(size)
+    fallback = needs_fallback(text)
+    faces = (primary, font(size, strong, fallback=fallback)) if strong or fallback else (primary,)
+    measured = 0.0
+    for face in faces:
+        value = drawable(text, face)
+        left, _, right, _ = face.getbbox(value)
+        measured = max(measured, float(face.getlength(value)), float(right - min(0, left)))
+    return measured
 
 
-def clip(text: str, width: float, size: int) -> str:
+def clip(text: str, width: float, size: int, strong: bool = False) -> str:
     text = sanitize_text(text[:4096])
-    if length(text, size) <= width:
+    if length(text, size, strong) <= width:
         return text
     # Grapheme clusters preserve combining marks and emoji sequences.
     from wcwidth import iter_graphemes
@@ -46,11 +63,11 @@ def clip(text: str, width: float, size: int) -> str:
     low, high = 0, len(units)
     while low < high:
         middle = (low + high + 1) // 2
-        if length(''.join(units[:middle]) + '…', size) <= width:
+        if length(''.join(units[:middle]) + '…', size, strong) <= width:
             low = middle
         else:
             high = middle - 1
-    return ''.join(units[:low]) + '…' if length('…', size) <= width else ''
+    return ''.join(units[:low]) + '…' if length('…', size, strong) <= width else ''
 
 
 def wrap(text: str, width: float, size: int, limit: int) -> tuple[list[str], bool]:

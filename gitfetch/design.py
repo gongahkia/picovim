@@ -3,9 +3,13 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any
+from pathlib import Path
+from typing import Any, NamedTuple
 
 ThemeValue = int | str
+
+MONO_BACKGROUND = "#111111"
+MONO_TEXT = "#eeeeee"
 
 THEMES: dict[str, dict[str, ThemeValue]] = {
     "default":   {"title": 92, "dim": 97, "key": 96, "value": 0, "accent": 93},
@@ -14,18 +18,45 @@ THEMES: dict[str, dict[str, ThemeValue]] = {
     "dracula":   {"title": 95, "dim": 90, "key": 96, "value": 0, "accent": 91},
     "gruvbox":   {"title": 33, "dim": 90, "key": 32, "value": 0, "accent": 91},
     "nord":      {"title": 96, "dim": 90, "key": 94, "value": 0, "accent": 36},
-    "tokyonight":         {"title": "#7dcfff", "dim": "#565f89", "key": "#bb9af7", "value": 0, "accent": "#9ece6a"},
-    "catppuccin-mocha":    {"title": "#cba6f7", "dim": "#585b70", "key": "#89b4fa", "value": 0, "accent": "#f5c2e7"},
-    "catppuccin-macchiato":{"title": "#c6a0f6", "dim": "#5b6078", "key": "#8aadf4", "value": 0, "accent": "#f5bde6"},
-    "catppuccin-frappe":   {"title": "#ca9ee6", "dim": "#626880", "key": "#8caaee", "value": 0, "accent": "#f4b8e4"},
-    "catppuccin-latte":    {"title": "#8839ef", "dim": "#6c6f85", "key": "#1e66f5", "value": 0, "accent": "#ea76cb"},
-    "monokai":     {"title": "#a6e22e", "dim": "#75715e", "key": "#66d9ef", "value": 0, "accent": "#f92672"},
-    "one-dark":    {"title": "#61afef", "dim": "#5c6370", "key": "#c678dd", "value": 0, "accent": "#98c379"},
-    "rose-pine":   {"title": "#ebbcba", "dim": "#6e6a86", "key": "#c4a7e7", "value": 0, "accent": "#f6c177"},
-    "ayu":         {"title": "#ffcc66", "dim": "#5c6773", "key": "#5ccfe6", "value": 0, "accent": "#ffa759"},
-    "material":    {"title": "#82aaff", "dim": "#546e7a", "key": "#c792ea", "value": 0, "accent": "#ffcb6b"},
-    "everforest":  {"title": "#a7c080", "dim": "#859289", "key": "#7fbbb3", "value": 0, "accent": "#dbbc7f"},
 }
+
+# Dynamic choices inherit the regular terminal colors when no photo is available.
+THEMES["auto"] = THEMES["photo"] = THEMES["default"]
+
+
+def uses_photo_theme(display: dict[str, Any]) -> bool:
+    theme = display.get("theme", "auto")
+    return theme == "photo" or (theme == "auto" and display.get("avatar_source") == "fields")
+
+
+class EditorPalette(NamedTuple):
+    background: str
+    text: str
+    muted: str
+    surface: str
+    identity: str
+    heading: str
+    accent: str
+
+
+DEFAULT_CARD = EditorPalette(
+    background="#121719", text="#e6edf3", muted="#a3afac", surface="#30383b",
+    identity="#f6f5ef", heading="#e0e4e1", accent="#8bd9b7",
+)
+
+
+def terminal_palette(scheme: EditorPalette) -> dict[str, ThemeValue]:
+    return {"title": scheme.identity, "dim": scheme.surface, "key": scheme.heading,
+            "value": 0, "accent": scheme.accent}
+
+
+# Generated once by scripts/build_themes.py. Keep native ANSI choices for
+# existing terminal themes and use the concrete palette on known surfaces.
+PALETTES: dict[str, EditorPalette] = {}
+for _line in (Path(__file__).parent / "assets/themes/palettes.txt").read_text(encoding="ascii").splitlines():
+    _name, *_values = _line.split()
+    _scheme = PALETTES[_name] = EditorPalette(*_values)
+    THEMES.setdefault(_name, terminal_palette(_scheme))
 
 
 # Modern roles are presentation data, not escape sequences. Zero means the
@@ -35,6 +66,8 @@ ROLE_PALETTE = {
     "track": "dim", "accent": "accent", "stat": "title", "notice": "accent",
     "handle": "value", "language": "accent", "contribution": "accent", "warning": "accent",
 }
+
+
 def color_role(role: str, module: str) -> str:
     """Resolve chart accents without interpreting text or provider measurements."""
     if role == "accent":
@@ -62,9 +95,10 @@ class Color:
     terminal_index: int | None = None
 
 
-def resolve_colors(theme: str, overrides: dict[str, str] | None = None) -> dict[str, Color]:
-    """Resolve once per modern frame; classic/export palettes are unchanged."""
-    palette = THEMES.get(theme, THEMES["default"])
+def resolve_colors(theme: str, overrides: dict[str, str] | None = None, *,
+                   scheme: EditorPalette | None = None) -> dict[str, Color]:
+    """Resolve semantic roles without changing the global theme catalog."""
+    palette = terminal_palette(scheme) if scheme else THEMES.get(theme, THEMES["default"])
     values = {role: palette[key] for role, key in ROLE_PALETTE.items()}
     if theme != "mono":
         custom = overrides or {}
