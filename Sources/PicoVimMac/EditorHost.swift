@@ -7,10 +7,12 @@ import PicoVimPresentation
 @MainActor
 package final class EditorHost: NSView {
     private let editor: EditorView
+    private let fileTabs: Bool
     private let bar = TabStrip()
 
-    package init(editor: EditorView) {
+    package init(editor: EditorView, fileTabs: Bool = false) {
         self.editor = editor
+        self.fileTabs = fileTabs
         super.init(frame: editor.frame)
         addSubview(editor)
         bar.isHidden = true
@@ -26,6 +28,7 @@ package final class EditorHost: NSView {
     package func update(_ projection: WorkspaceProjection?) {
         bar.isHidden = projection == nil
         bar.update(projection)
+        if fileTabs { editor.updateFiles(projection) }
         needsLayout = true
     }
 

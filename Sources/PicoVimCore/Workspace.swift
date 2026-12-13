@@ -72,6 +72,11 @@ extension NeovimSession {
           end })
         end
         api.nvim_create_autocmd(events, {group = group, callback = changed})
+        local popup = false
+        api.nvim_create_autocmd({'CompleteChanged','CompleteDone'}, { group = group, callback = function(ev)
+          local visible = ev.event == 'CompleteChanged' and vim.fn.pumvisible() == 1
+          if popup ~= visible then popup = visible; changed() end
+        end })
         api.nvim_create_autocmd('OptionSet', {group = group, callback = changed,
           pattern = {'readonly','modified','buflisted','buftype','winbar','tabline','showtabline','laststatus'}})
         changed()

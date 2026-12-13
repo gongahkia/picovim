@@ -6,6 +6,7 @@ import PicoVimPresentation
 final class TabStrip: NSView {
     var submit: (WorkspaceAction) -> Void = { _ in }
     private var projection: WorkspaceProjection?
+    private var split: EditorState.Window?
     private var viewport = TabViewport()
     private var slots: [TabButton] = []
     private var scroll: CGFloat = 0
@@ -27,8 +28,9 @@ final class TabStrip: NSView {
         return button
     }
 
-    func update(_ projection: WorkspaceProjection?) {
+    func update(_ projection: WorkspaceProjection?, split: EditorState.Window? = nil) {
         self.projection = projection
+        self.split = split
         needsLayout = true
         needsDisplay = true
     }
@@ -49,9 +51,18 @@ final class TabStrip: NSView {
             slots.removeAll()
             return
         }
-        let active = projection.tabs.firstIndex { $0.id == projection.active.id }
-        let available = max(0, bounds.width - 30)
-        viewport.update(count: projection.tabs.count, selected: active, available: available)
+        let active: Int?
+        let count: Int
+        if let split {
+            active = projection.fileIndex[split.buffer]
+            count = projection.files.count
+        } else {
+            active = projection.tabs.firstIndex { $0.id == projection.active.id }
+            count = projection.tabs.count
+        }
+        let available = max(0, bounds.width - (split == nil ? 30 : 0))
+        viewport.update(count: count, selected: active, available: available)
+        create.isHidden = split != nil
         create.frame = CGRect(x: available, y: 0, width: 30, height: bounds.height)
         previous.frame = CGRect(x: available - 44, y: 0, width: 22, height: bounds.height)
         next.frame = CGRect(x: available - 22, y: 0, width: 22, height: bounds.height)
@@ -72,6 +83,17 @@ final class TabStrip: NSView {
             let left = (CGFloat(position) * viewport.width).rounded()
             let right = (CGFloat(position + 1) * viewport.width).rounded()
             item.frame = CGRect(x: left, y: 0, width: right - left, height: bounds.height)
+            if let split {
+                let buffer = projection.files[index]
+                let title = projection.title(for: buffer.id)
+                item.configure(
+                    title: buffer.readOnly ? "[RO] " + title : title,
+                    detail: buffer.name.isEmpty ? title : buffer.name,
+                    active: active == index, modified: buffer.modified,
+                    select: .show(buffer.id, in: split.id), close: .closeFile(buffer.id, in: split.id),
+                    restriction: projection.closeRestriction(buffer, in: split.id))
+                continue
+            }
             let tab = projection.tabs[index]
             item.configure(
                 title: tab.title, detail: "Workspace \(index+1) · \(tab.title)",
@@ -229,7 +251,15 @@ private final class TabButton: NSButton {
             item("Move Right", .move(tab, left: false))
             menu.addItem(.separator())
         }
-        if let deletion { item(restriction ?? "Close Workspace", deletion, enabled: restriction == nil) }
+        if case .show = selection, let selection {
+            item("Show in This Split", selection)
+            menu.addItem(.separator())
+        }
+        if let deletion {
+            let title: String
+            if case .closeFile = deletion { title = "Close File" } else { title = "Close Workspace" }
+            item(restriction ?? title, deletion, enabled: restriction == nil)
+        }
         return menu
     }
 

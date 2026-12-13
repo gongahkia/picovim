@@ -65,7 +65,8 @@ PY
     for test in liveNeovimBitmapSmoke barsUseBackingPixelsAndOldCursorRegionsAreCleared \
         drawingHonorsTheClipAndClearsAnOldLargerGrid mapsAppKitKeysWithoutReinterpretingPrintableText \
         privatePasteboardRoundTripsLiteralText textInputClientCommitsExactlyOnceAndCancelsLocally \
-        nativeWorkspaceSelectionUsesHandlesAndReservesHeight; do
+        nativeWorkspaceSelectionUsesHandlesAndReservesHeight fileButtonsChangeOnlyTheirOwnSplit \
+        fileHeadersLeaveNativeGridTextAndCursorUncovered; do
         if ! grep -q "$test.*passed" "$log"; then
             echo "Missing passing $configuration native test: $test" >&2
             exit 1

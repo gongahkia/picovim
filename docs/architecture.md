@@ -53,6 +53,14 @@ Only windows requesting native tabs install a session-local autocommand group. B
 
 Use `TabMoved` when available, with a `CmdlineLeave` fallback for `:tabmove`. On versions without that event, an unannounced plugin reorder can remain stale until the next structural change. Neovim 0.13 replaced `BufModifiedSet` with `OptionSet modified`. The observer checks for both capabilities.
 
+## Native strips
+
+`--tabs` opts into both levels. `--workspaces` requests only the top bar. `--no-tabs` disables observation and leaves composition entirely to Neovim. The smoke workspace requests both levels by default. The AppKit strip reuses buttons for just the visible slice of the shared collection. Overflow arrows and wheel movement change the slice. Active selection follows handles, including after keyboard navigation.
+
+`FileStripLayout` reserves 25 points per distinct split start row, aligned to backing pixels. It reduces the requested grid height, then maps row bands of the complete flushed grid into the remaining space. In mixed layouts the renderer repaints a tall neighboring split continuously, leaving its unused space above the status line. Pointer translation and the IME anchor use the same map. A mismatched screen and layout keep the underlying grid intact until the new geometry arrives.
+
+Floating windows, command-line input and completion temporarily suspend interior bands without resizing. The top strips can remain because they never bisect the grid. Custom winbars, narrow splits, special buffers and insufficient height trigger fallback. Plugins that suppress structural events or draw unannounced overlays may still need `--workspaces` or `--no-tabs`.
+
 `observe` attaches to a selected buffer without downloading initial text. The single-consumer event stream keeps up to 32 invalidation hints, including changed ticks and detachments. A null tick represents preview text. Fetch the needed range with `lines`. The client does not mirror files or poll on every frame. Unloaded buffers and reloads may require reattachment.
 
 ## Responsibilities of optional UI extensions

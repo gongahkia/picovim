@@ -58,7 +58,7 @@ With Xcode and Swift 6 installed, run `brew install neovim msgpack pkgconf` and 
 
 `swift run picovim` loads your usual Neovim configuration. Set `PICOVIM_NVIM` to an absolute executable path to override discovery. Set `PICOVIM_COMMAND_KEYS=neovim` to give your mappings priority over the [Mac shortcuts](docs/product.md#mac-commands).
 
-Try `swift run picovim --tabs` for native tabs. The smoke workspace enables them by default. Pass `--no-tabs` for Neovim's original interface. A custom `tabline` also takes priority.
+Try `swift run picovim --tabs` for native workspaces and [shared file tabs](docs/product.md#closing-a-visual-file-tab) in each eligible split. The smoke workspace enables both. Pass `--workspaces` for the top bar alone or `--no-tabs` for Neovim's original interface. A custom `tabline` takes priority.
 
 ### Linux (Omarchy, x86_64)
 
