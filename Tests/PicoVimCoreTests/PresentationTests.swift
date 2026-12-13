@@ -4,6 +4,10 @@ import Testing
 
 @testable import PicoVimCore
 
+#if canImport(CoreGraphics)
+    import CoreGraphics
+#endif
+
 struct PresentationTests {
     private func event(_ name: String, _ fields: Value...) -> Value {
         .array([.string(name), .array(fields)])
