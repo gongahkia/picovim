@@ -152,6 +152,21 @@ struct LifecycleTests {
         }
     }
 
+    @Test func startupErrorCanBeDismissedAndEditingResumes() async throws {
+        try await withEditor(config: "error('invalid startup fixture')") { editor in
+            _ = try await nextMatch(in: editor.frames, "startup error prompt") {
+                $0.rows.contains { $0.map(\.text).joined().contains("Press ENTER") }
+            }
+            try await editor.input("<CR>")
+            let message = try await editor.rpc.call("nvim_eval", [.string("v:errmsg")]).text
+            #expect(message.contains("invalid startup fixture"))
+            try await editor.input("iRecovered<Esc>")
+            _ = try await nextMatch(in: editor.frames, "editing after startup error") {
+                $0.rows[0].map(\.text).joined().hasPrefix("Recovered")
+            }
+        }
+    }
+
     @Test func startupPromptIsVisibleAndAcceptsInput() async throws {
         try await withEditor(config: "vim.g.answer = vim.fn.input('Startup question: ')") { editor in
             _ = try await nextMatch(in: editor.frames, "startup question") { frame in

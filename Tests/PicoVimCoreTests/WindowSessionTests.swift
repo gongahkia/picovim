@@ -190,6 +190,122 @@ struct WindowSessionTests {
         #expect(try String(contentsOf: file, encoding: .utf8) == "Save this\n")
     }
 
+    @Test func closeDoesNotHideRejectedInput() async throws {
+        let profile = try Profile()
+        defer { withExtendedLifetime(profile) {} }
+        let (window, events) = fixture()
+        window.start { _ in try await profile.launch() }
+        _ = try await displayed(events)
+        // Incomplete key notation makes nvim_input accept zero bytes.
+        #expect(window.input("<"))
+        window.close()
+        let result = try await nextMatch(in: events, "failed input during close") {
+            if case .display = $0 { return false }
+            return true
+        }
+        guard case .closeRefused(let error) = result, case NeovimError.transport = error else {
+            Issue.record("closing hid a failed input request")
+            return
+        }
+        #expect(window.phase == .running)
+        window.close()
+        #expect(try await finished(events) == nil)
+    }
+
+    @Test(arguments: [0, 420])
+    func keyboardQuitRacingCloseFinishesWithoutARefusal(escapes: Int) async throws {
+        let profile = try Profile()
+        defer { withExtendedLifetime(profile) {} }
+        let (window, events) = fixture()
+        window.start { _ in try await profile.launch() }
+        _ = try await displayed(events)
+        // A burst crosses the input chunk boundary, leaving an RPC in
+        // flight when the first command has already exited the editor.
+        try #require(window.input(":qall<CR>" + String(repeating: "<Esc>", count: escapes)))
+        window.close()
+        let event = try await nextMatch(in: events, "keyboard quit and close") {
+            if case .display = $0 { return false }
+            return true
+        }
+        guard case .finished(nil) = event else {
+            Issue.record("clean keyboard quit produced \(event)")
+            return
+        }
+        #expect(window.phase == .finished)
+    }
+
+    @Test func closingAtAStartupErrorLeavesThePromptAndBufferAvailable() async throws {
+        let profile = try Profile(
+            config: """
+                vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'from broken init' })
+                error('invalid startup fixture')
+                """)
+        let (window, events) = fixture()
+        window.focus(true)
+        window.start { _ in try await profile.launch(timeout: 1) }
+        window.resize(to: GridSize(columns: 104, rows: 30))
+        _ = try await displayed(events) { screen in
+            screen.frame.rows.contains { $0.map(\.text).joined().contains("Press ENTER") }
+        }
+        window.close()
+        let event = try await nextMatch(in: events, "startup prompt remains interactive") {
+            if case .display = $0 { return false }
+            return true
+        }
+        guard case .closeRequiresInput = event else {
+            Issue.record("quit was sent behind a blocking startup prompt")
+            return
+        }
+        try #require(window.input("<CR>"))
+        _ = try await displayed(events) {
+            $0.frame.width == 104 && $0.frame.rows[0].map(\.text).joined().hasPrefix("from broken init")
+        }
+        try #require(window.input(":write recovered.txt<CR>"))
+        window.close()
+        #expect(try await finished(events) == nil)
+        let saved = profile.root.appendingPathComponent("recovered.txt")
+        #expect(try String(contentsOf: saved, encoding: .utf8) == "from broken init\n")
+    }
+
+    @Test func confirmPromptAcceptsCancellationAndPreservesEditsDuringResize() async throws {
+        let profile = try Profile(config: "vim.o.confirm = true")
+        let editor = try await profile.launch()
+        let (window, events) = fixture()
+        window.start { _ in editor }
+        _ = try await displayed(events)
+        #expect(window.input("iStill here<Esc>"))
+        _ = try await displayed(events) { $0.frame.rows[0].map(\.text).joined().hasPrefix("Still here") }
+        window.resize(to: GridSize(columns: 100, rows: 25))
+        window.close()
+        window.close()
+        window.resize(to: GridSize(columns: 122, rows: 35))
+        _ = try await nextMatch(in: events, "release application termination for the prompt") {
+            if case .closeRequiresInput = $0 { return true }
+            return false
+        }
+        _ = try await displayed(events) { screen in
+            screen.frame.rows.contains { $0.map(\.text).joined().contains("Save changes") }
+        }
+        window.close()
+        _ = try await nextMatch(in: events, "repeat close while awaiting an answer") {
+            if case .closeRequiresInput = $0 { return true }
+            return false
+        }
+        try #require(window.input("<Esc>"))
+        _ = try await displayed(events) { screen in
+            screen.frame.width == 122 && screen.frame.height == 35
+                && !screen.frame.rows.contains { $0.map(\.text).joined().contains("Save changes") }
+        }
+        #expect(window.phase == .running)
+        #expect(try await editor.state().listedBuffers.first?.modified == true)
+        #expect(window.input(":write kept.txt<CR>"))
+        window.close()
+        let error = try await finished(events)
+        #expect(error == nil)
+        let saved = profile.root.appendingPathComponent("kept.txt")
+        #expect(try String(contentsOf: saved, encoding: .utf8) == "Still here\n")
+    }
+
     @Test func demoCanReleaseItsProfileBeforeTheWindowIsDestroyed() async throws {
         var owner: Profile? = try Profile.demo()
         let root = try #require(owner?.root)

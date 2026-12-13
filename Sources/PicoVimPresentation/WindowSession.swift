@@ -34,6 +34,7 @@ package final class WindowSession {
     package enum Event: Sendable {
         case display(Screen)
         case operationFailed(Error)
+        case closeRequiresInput
         case closeRefused(Error)
         case finished(Error?)
     }
@@ -47,6 +48,7 @@ package final class WindowSession {
     private var pendingFocus: Bool?
     private var reader: Task<Void, Never>?
     private var resizeTask: Task<Void, Never>?
+    private var focusTask: Task<Void, Never>?
     private var inputTask: Task<Void, Never>?
     private var closeTask: Task<Void, Never>?
 
@@ -57,6 +59,7 @@ package final class WindowSession {
     deinit {
         reader?.cancel()
         resizeTask?.cancel()
+        focusTask?.cancel()
         inputTask?.cancel()
         closeTask?.cancel()
     }
@@ -77,6 +80,12 @@ package final class WindowSession {
                 for try await frame in editor.frames {
                     guard let self, !Task.isCancelled else { return }
                     if let next = Screen(frame, replacing: self.screen) {
+                        // A normal quit with 'confirm' can itself draw a prompt.
+                        // Probe only during close, never on ordinary redraws.
+                        if self.phase == .closing, (try? await editor.awaitingPromptInput()) == true {
+                            self.resume(.closeRequiresInput)
+                        }
+                        guard !Task.isCancelled else { return }
                         self.screen = next
                         self.onEvent(.display(next))
                     }
@@ -95,6 +104,7 @@ package final class WindowSession {
         } else {
             phase = .running
             sendResizeIfNeeded()
+            sendFocusIfNeeded()
             drainInput()
         }
     }
@@ -109,19 +119,19 @@ package final class WindowSession {
         resizeTask = Task { [weak self] in
             do {
                 try await editor.resize(width: size.columns, height: size.rows)
-                self?.resizeCompleted(size, error: nil)
+                await self?.resizeCompleted(size, error: nil)
             } catch {
-                self?.resizeCompleted(size, error: error)
+                await self?.resizeCompleted(size, error: error)
             }
         }
     }
 
-    private func resizeCompleted(_ size: GridSize, error: Error?) {
+    private func resizeCompleted(_ size: GridSize, error: Error?) async {
         resizeTask = nil
         sizes.complete(success: error == nil)
         guard phase == .running else { return }
         if let error, sizes.latest == size {
-            onEvent(.operationFailed(error))
+            await reportUIFailure(error)
             return
         }
         sendResizeIfNeeded()
@@ -138,24 +148,46 @@ package final class WindowSession {
 
     package func focus(_ focused: Bool) {
         pendingFocus = focused
-        drainInput()
+        sendFocusIfNeeded()
+    }
+
+    // Neovim can defer focus and resize until hit-enter is dismissed.
+    // Neither RPC may hold up the fast input that dismisses it.
+    private func sendFocusIfNeeded() {
+        guard phase == .running, let editor, focusTask == nil, let focused = pendingFocus else { return }
+        pendingFocus = nil
+        focusTask = Task { [weak self] in
+            do {
+                try await editor.setFocus(focused)
+            } catch {
+                await self?.reportUIFailure(error)
+            }
+            self?.focusTask = nil
+            self?.sendFocusIfNeeded()
+        }
+    }
+
+    private func reportUIFailure(_ error: Error) async {
+        guard phase == .running, !finishIfExited(error) else { return }
+        // A timed out, deferred request is still queued in Neovim. Leave
+        // the prompt visible instead of covering it with a failure sheet.
+        if case NeovimError.timeout = error, (try? await editor?.awaitingPromptInput()) == true { return }
+        if phase == .running { onEvent(.operationFailed(error)) }
     }
 
     private func drainInput() {
-        guard phase == .running, let editor, inputTask == nil, !keys.isEmpty || pendingFocus != nil else { return }
+        guard phase == .running, let editor, inputTask == nil, !keys.isEmpty else { return }
         inputTask = Task { [weak self] in
-            while let self, !Task.isCancelled {
+            while let self, !Task.isCancelled, let pending = self.takeKeys() {
                 do {
-                    if let focused = self.pendingFocus {
-                        self.pendingFocus = nil
-                        try await editor.setFocus(focused)
-                    } else if let pending = self.takeKeys() {
-                        try await editor.input(pending)
-                    } else {
-                        break
-                    }
+                    try await editor.input(pending)
                 } catch {
-                    if self.phase == .running { self.onEvent(.operationFailed(error)) }
+                    if self.finishIfExited(error) { break }
+                    if self.phase == .closing {
+                        self.resume(.closeRefused(error))
+                    } else if self.phase == .running {
+                        self.onEvent(.operationFailed(error))
+                    }
                 }
             }
             self?.inputTask = nil
@@ -186,21 +218,41 @@ package final class WindowSession {
         closeTask = Task { [weak self] in
             await lastInput?.value
             do {
+                if try await editor.awaitingPromptInput() {
+                    if !Task.isCancelled { self?.resume(.closeRequiresInput) }
+                    return
+                }
                 try await editor.shutdown()
                 self?.finish(nil)
             } catch {
-                guard let self, self.phase == .closing else { return }
-                self.closeTask = nil
-                if case NeovimError.exited = error {
-                    self.finish(error)
-                } else {
-                    self.phase = .running
-                    self.sendResizeIfNeeded()
-                    self.drainInput()
-                    self.onEvent(.closeRefused(error))
-                }
+                guard let self, !Task.isCancelled, !self.finishIfExited(error) else { return }
+                self.resume(.closeRefused(error))
             }
         }
+    }
+
+    // The final RPC and the frame reader can learn of exit in either order.
+    // A successful :qall typed in the editor may win a race with Close.
+    private func finishIfExited(_ error: Error) -> Bool {
+        switch error {
+        case NeovimError.closed: finish(nil)
+        case NeovimError.exited: finish(error)
+        default: return false
+        }
+        return true
+    }
+
+    private func resume(_ event: Event) {
+        guard phase == .closing else { return }
+        // The original command may still be waiting for an answer in Neovim.
+        // Its late response or timeout must not affect a subsequent close.
+        closeTask?.cancel()
+        closeTask = nil
+        phase = .running
+        sendResizeIfNeeded()
+        sendFocusIfNeeded()
+        drainInput()
+        onEvent(event)
     }
 
     private func finish(_ error: Error?) {
@@ -208,6 +260,7 @@ package final class WindowSession {
         phase = .finished
         reader?.cancel()
         resizeTask?.cancel()
+        focusTask?.cancel()
         inputTask?.cancel()
         closeTask?.cancel()
         editor = nil
