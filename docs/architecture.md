@@ -54,7 +54,9 @@ The [UI protocol](https://neovim.io/doc/user/api-ui-events/) and [RPC contract](
 
 ## Failure and shutdown
 
-An API error carries its method, code and message. Requests have a configurable deadline, five seconds by default. A timeout releases the waiter without undoing work in Neovim. Late replies cannot resolve another request. A protocol failure closes the session. Unexpected nonzero exits or signals fail outstanding calls and finish both streams with diagnostics.
+An API error carries its method, code and message. Requests have a configurable deadline, five seconds by default. A timeout releases the waiter without undoing work in Neovim. Late replies cannot resolve another request. A protocol failure closes the session.
+
+EOF, a socket reset or a broken pipe can precede Foundation's process callback. Stop writing, discard unsendable bytes and drain remaining input and diagnostics. Use the current RPC deadline, or one timeout from an idle disconnect. If Foundation still reports the disconnected child as running, request termination and allow one more timeout for its exit status. This also covers a process that has already exited but has yet to be reaped. A termination by that signal or a missing callback fails both streams and pending requests with a transport error. Other exit statuses retain their original meaning. There is no escalation to SIGKILL.
 
 One window controller owns one session. AppKit stays on the main actor while launch and RPC work run off it. The view accepts basic ASCII and prompt keys. A single task drains bounded pending input and the latest focus state. The demo accepts Space only. The window retains its disposable profile until the child finishes.
 

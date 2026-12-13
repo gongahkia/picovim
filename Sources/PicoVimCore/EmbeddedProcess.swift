@@ -93,12 +93,16 @@ struct EmbeddedProcess {
                 data.count = count
                 return data
             }
+            // A peer exiting with unread input can reset the socket instead
+            // of sending EOF. Its process status still determines the result.
+            if handle === channel && errno == ECONNRESET { return Data() }
             if errno == EAGAIN || errno == EWOULDBLOCK { return nil }
             if errno != EINTR { throw Self.systemError() }
         }
     }
 
-    func writeChunk(_ bytes: Data) throws -> Int {
+    // nil means the peer closed its input, zero means retry on writability.
+    func writeChunk(_ bytes: Data) throws -> Int? {
         #if canImport(Darwin)
             let flags: Int32 = 0
         #else
@@ -107,6 +111,7 @@ struct EmbeddedProcess {
         while true {
             let count = bytes.withUnsafeBytes { send(channel.fileDescriptor, $0.baseAddress, $0.count, flags) }
             if count >= 0 { return count }
+            if errno == EPIPE || errno == ECONNRESET { return nil }
             if errno == EAGAIN || errno == EWOULDBLOCK { return 0 }
             if errno != EINTR { throw Self.systemError() }
         }

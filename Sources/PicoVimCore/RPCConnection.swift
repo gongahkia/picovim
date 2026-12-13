@@ -3,6 +3,9 @@ import Foundation
 // All mutable state (including the C decoder) is confined to queue. Both
 // sources and every request completion run there, in wire order.
 final class RPCConnection: @unchecked Sendable {
+    private enum Channel { case open, awaitingExit, terminating }
+    private static let disconnect = NeovimError.transport("Neovim closed its RPC channel without exiting")
+
     private struct Pending {
         let method: String
         let quitting: Bool
@@ -21,6 +24,7 @@ final class RPCConnection: @unchecked Sendable {
     private var diagnostics = Data()
     private var nextID = 0
     private var pending: [Int: Pending] = [:]
+    private var channel = Channel.open
     private var terminal: NeovimError?
     private var grid = LineGrid()
     private var bufferType: Int8?
@@ -108,7 +112,7 @@ final class RPCConnection: @unchecked Sendable {
                 let deadline = DispatchTime.now() + self.timeout
                 // Deadlines increase in request order. One timer covers the
                 // oldest outstanding call without retaining a timer per key.
-                if self.pending.isEmpty { self.timer.schedule(deadline: deadline) }
+                if self.pending.isEmpty && self.channel == .open { self.timer.schedule(deadline: deadline) }
                 self.pending[id] = Pending(
                     method: method, quitting: quitting, deadline: deadline, continuation: continuation)
                 do {
@@ -121,6 +125,22 @@ final class RPCConnection: @unchecked Sendable {
     }
 
     private func expireRequests() {
+        guard terminal == nil else { return }
+        if channel != .open {
+            if !child.process.isRunning {
+                didExit()
+            } else if channel == .awaitingExit {
+                // Foundation can still report a child as running while it is
+                // awaiting collection. Preserve the eventual status and bound
+                // cleanup if the disconnected peer ignores termination.
+                channel = .terminating
+                child.process.terminate()
+                timer.schedule(deadline: .now() + timeout)
+            } else {
+                finish(Self.disconnect)
+            }
+            return
+        }
         let now = DispatchTime.now()
         for (id, request) in pending where request.deadline <= now {
             pending[id] = nil
@@ -132,16 +152,17 @@ final class RPCConnection: @unchecked Sendable {
     }
 
     private func send(_ message: Value) throws {
+        guard channel == .open else { return }
         outgoing.append(try message.encoded())
         if writer == nil { try drainWrites() }
     }
 
     private func drainWrites() throws {
-        // EOF can precede the process exit notification. Let didExit resolve
-        // pending calls with the real status instead of touching a closed fd.
-        guard readers[ObjectIdentifier(child.channel)] != nil else { return }
         while !outgoing.isEmpty {
-            let count = try child.writeChunk(outgoing)
+            guard let count = try child.writeChunk(outgoing) else {
+                awaitExit()
+                return
+            }
             if count == 0 {
                 if writer == nil {
                     let source = DispatchSource.makeWriteSource(
@@ -160,6 +181,18 @@ final class RPCConnection: @unchecked Sendable {
         writer = nil
     }
 
+    // A broken pipe can precede the exit callback. Stop writing, keep
+    // draining final responses and diagnostics, and bound the wait even
+    // when there was no outstanding RPC to arm the deadline timer.
+    private func awaitExit() {
+        guard channel == .open else { return }
+        channel = .awaitingExit
+        writer?.cancel()
+        writer = nil
+        outgoing.removeAll()
+        if pending.isEmpty { timer.schedule(deadline: .now() + timeout) }
+    }
+
     private func read(_ handle: FileHandle, draining: Bool = false) {
         let id = ObjectIdentifier(handle)
         guard terminal == nil, readers[id] != nil else { return }
@@ -167,8 +200,8 @@ final class RPCConnection: @unchecked Sendable {
             repeat {
                 guard let chunk = try child.readChunk(handle) else { return }
                 if chunk.isEmpty {
-                    if handle === child.channel { writer?.cancel() }
                     readers.removeValue(forKey: id)?.cancel()
+                    if handle === child.channel { awaitExit() }
                     return
                 }
                 if handle === child.channel {
@@ -223,7 +256,9 @@ final class RPCConnection: @unchecked Sendable {
         }
         let status = child.process.terminationStatus
         let signaled = child.process.terminationReason == .uncaughtSignal
-        if status != 0 || signaled {
+        if channel == .terminating && signaled && status == SIGTERM {
+            finish(Self.disconnect)
+        } else if status != 0 || signaled {
             finish(.exited(status: status, signaled: signaled, stderr: String(decoding: diagnostics, as: UTF8.self)))
         } else {
             do {
@@ -256,6 +291,6 @@ final class RPCConnection: @unchecked Sendable {
         pending.removeAll()
         frameSink.finish(throwing: error)
         bufferSink.finish(throwing: error)
-        if child.process.isRunning { child.process.terminate() }
+        if channel != .terminating && child.process.isRunning { child.process.terminate() }
     }
 }
