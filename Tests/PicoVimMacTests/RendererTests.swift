@@ -82,11 +82,44 @@ struct RendererTests {
                 let underline = geometry.rect(row: 3, column: second, width: 9)
                 let special = screen.palette[first.rows[3][second].highlight].special
                 #expect(try bitmap.count(special, in: underline) >= Int(underline.width * scale))
+                try await redrawDemo(editor, renderer: renderer, bitmap: bitmap, first: screen, panel: second)
             }
             try await editor.shutdown()
         } catch {
             try? await editor.shutdown(discardChanges: true)
             throw error
+        }
+    }
+
+    // Reuse the same backing store through all ten stages and the return to
+    // stage one. Test cell backgrounds independently of the glyph outlines.
+    private func redrawDemo(
+        _ editor: NeovimSession, renderer: GridRenderer, bitmap: Bitmap, first: Screen, panel: Int
+    ) async throws {
+        var previous = first
+        let heading = renderer.geometry.rect(row: 2, column: panel, width: 4)
+        let overlay = renderer.geometry.rect(row: 4, column: 31)
+        let corner = CGRect(x: 0, y: 0, width: 2, height: 2)
+        for step in Array(2...10) + [1] {
+            try await editor.input("<Space>")
+            let frame = try await demoFrame(step, in: editor)
+            let screen = try #require(Screen(frame, replacing: previous))
+            renderer.draw(screen, in: bitmap.context, bounds: bitmap.bounds, focused: true)
+            let background = step == 10 ? 0xf7f5ee : 0x17202a
+            #expect(try bitmap.count(background, in: corner) == Int(4 * bitmap.scale * bitmap.scale))
+            if step == 4 || step == 6 {
+                let changed = try bitmap.count(0x55321a, in: heading)
+                #expect((changed > 0) == (step == 4))
+            }
+            if (7...9).contains(step) {
+                let cell = frame.rows[4][31]
+                let color = screen.palette[cell.highlight].background
+                #expect(cell.text == " ")
+                #expect((color != background) == (step == 8))
+                let pixels = Int(overlay.width * overlay.height * bitmap.scale * bitmap.scale)
+                #expect(try bitmap.count(color, in: overlay) == pixels)
+            }
+            previous = screen
         }
     }
 
