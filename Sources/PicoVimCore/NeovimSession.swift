@@ -76,7 +76,18 @@ public final class NeovimSession: Sendable {
     }
 
     public func state() async throws -> EditorState {
-        try await EditorState(rpc.call("nvim_exec_lua", [.string(EditorState.query), .array([])]))
+        try await workspaceState(reusing: nil)
+    }
+
+    // Only a layout notification with an unchanged metadata revision can
+    // supply a previous list. Check for membership churn again in Neovim.
+    package func workspaceState(reusing buffers: [EditorState.Buffer]?) async throws -> EditorState {
+        var hints: [Value] = []
+        if let buffers, let last = buffers.last {
+            hints = [.int(buffers.count), .int(last.id.rawValue)]
+        }
+        let response = try await rpc.call("nvim_exec_lua", [.string(EditorState.query), .array(hints)])
+        return try EditorState(response, reusing: buffers)
     }
 
     package func activity() async -> (requests: Int, workspaceInvalidations: UInt64) {

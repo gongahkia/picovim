@@ -51,11 +51,16 @@ public struct EditorState: Sendable, Equatable {
     // cached ownership, and no interpolation of client-provided strings.
     static let query = """
         local api = vim.api
-        local buffers, tabs = {}, {}
-        for _, b in ipairs(api.nvim_list_bufs()) do
-          local bo = vim.bo[b]
-          buffers[#buffers + 1] = { b, api.nvim_buf_get_name(b), bo.buflisted, bo.modified,
-                                    bo.readonly, bo.buftype, api.nvim_buf_is_loaded(b) }
+        local count, last = ...
+        local ids = api.nvim_list_bufs()
+        local buffers, tabs = vim.NIL, {}
+        if count ~= #ids or last ~= ids[#ids] then
+          buffers = {}
+          for _, b in ipairs(ids) do
+            local bo = vim.bo[b]
+            buffers[#buffers + 1] = { b, api.nvim_buf_get_name(b), bo.buflisted, bo.modified,
+                                      bo.readonly, bo.buftype, api.nvim_buf_is_loaded(b) }
+          end
         end
         for _, t in ipairs(api.nvim_list_tabpages()) do
           local windows = {}
@@ -72,7 +77,7 @@ public struct EditorState: Sendable, Equatable {
                  vim.fn.pumvisible() == 1 }
         """
 
-    init(_ response: Value) throws {
+    init(_ response: Value, reusing previous: [Buffer]? = nil) throws {
         let state = try response.elements(7)
         popupVisible = try state[6].flag
         currentTabpage = try .init(rawValue: state[0].number)
@@ -91,6 +96,10 @@ public struct EditorState: Sendable, Equatable {
             return try Tabpage(
                 id: .init(rawValue: fields[0].number),
                 currentWindow: .init(rawValue: fields[1].number), windows: windows)
+        }
+        if let previous, case .null = state[2] {
+            buffers = previous
+            return
         }
         buffers = try state[2].elements().map { buffer in
             let b = try buffer.elements(7)
