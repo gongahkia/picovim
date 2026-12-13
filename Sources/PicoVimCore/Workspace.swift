@@ -19,10 +19,22 @@ package enum WorkspaceAction: Sendable {
     }
 }
 
+/// A skipped metadata notification must still invalidate the previous files
+/// even if the newest notification only changed the layout.
+package struct WorkspaceRevision: Equatable, Sendable {
+    private(set) var sequence: UInt64 = 0
+    package private(set) var buffers: UInt64 = 0
+
+    mutating func advance(buffersChanged: Bool) {
+        sequence &+= 1
+        if buffersChanged { buffers = sequence }
+    }
+}
+
 extension NeovimSession {
     /// One invalidation reader per attached UI. A newer revision supersedes
     /// both a waiting invalidation and a query already in flight.
-    package var workspaceChanges: AsyncStream<UInt64> { rpc.workspaceChanges }
+    package var workspaceChanges: AsyncStream<WorkspaceRevision> { rpc.workspaceChanges }
 
     package func watchWorkspace() async throws {
         try await rpc.call("nvim_exec_lua", [.string(Self.observeWorkspace), .array([.int(capabilities.channel)])])
@@ -32,50 +44,55 @@ extension NeovimSession {
         try await rpc.call("nvim_ui_set_option", [.string("ext_tabline"), .bool(enabled)])
     }
 
-    package func workspaceIsCurrent(_ revision: UInt64) async -> Bool {
+    package func workspaceIsCurrent(_ revision: WorkspaceRevision) async -> Bool {
         await rpc.workspaceIsCurrent(revision)
     }
 
     package func perform(_ action: WorkspaceAction) async throws {
         // A rejected operation may still have run autocommands or changed focus.
-        defer { rpc.invalidateWorkspace() }
+        var refreshBuffers = true
+        defer { rpc.invalidateWorkspace(buffersChanged: refreshBuffers) }
         try await rpc.call("nvim_exec_lua", [.string(Self.workspaceCommand), .array(action.arguments)])
+        if case .select = action { refreshBuffers = false }
     }
 
     private static let observeWorkspace = #"""
         local channel = ...
         local api = vim.api
         local group = api.nvim_create_augroup('PicoVimWorkspace' .. channel, { clear = true })
-        local pending = false
-        local function changed()
+        local pending, dirty = false, true
+        local function changed(buffers)
+          if buffers then dirty = true end
           if pending then return end
           pending = true
           vim.schedule(function()
-            pending = false
-            if vim.v.exiting == vim.NIL then vim.rpcnotify(channel, 'picovim_workspace_changed') end
+            local refresh = dirty
+            pending, dirty = false, false
+            if vim.v.exiting == vim.NIL then vim.rpcnotify(channel, 'picovim_workspace_changed', refresh) end
           end)
         end
-        local events = {
-          'VimEnter','VimResized','WinResized','WinNew','WinClosed','WinEnter',
-          'TabEnter','TabNew','TabClosed','BufEnter','BufAdd','BufDelete','BufWipeout',
-          'BufFilePost','BufWinEnter','BufUnload','TermOpen','TermClose',
+        local layout = {'VimResized','WinResized','WinEnter','TabEnter','BufEnter'}
+        local metadata = {
+          'VimEnter','WinNew','WinClosed','TabNew','TabClosed','BufNew','BufAdd','BufDelete',
+          'BufWipeout','BufFilePost','BufWinEnter','BufReadPost','BufUnload','TermOpen','TermClose',
         }
         -- 0.13 replaces BufModifiedSet with OptionSet modified.
-        if vim.fn.exists('##BufModifiedSet') == 1 then table.insert(events, 'BufModifiedSet') end
+        if vim.fn.exists('##BufModifiedSet') == 1 then table.insert(metadata, 'BufModifiedSet') end
         if vim.fn.exists('##TabMoved') == 1 then
-          table.insert(events, 'TabMoved')
+          table.insert(layout, 'TabMoved')
         else
           api.nvim_create_autocmd('CmdlineLeave', { group = group, pattern = ':', callback = function()
             if vim.fn.getcmdline():match('%f[%a]tabm') then changed() end
           end })
         end
-        api.nvim_create_autocmd(events, {group = group, callback = changed})
+        api.nvim_create_autocmd(layout, {group = group, callback = function() changed(false) end})
+        api.nvim_create_autocmd(metadata, {group = group, callback = function() changed(true) end})
         local popup = false
         api.nvim_create_autocmd({'CompleteChanged','CompleteDone'}, { group = group, callback = function(ev)
           local visible = ev.event == 'CompleteChanged' and vim.fn.pumvisible() == 1
           if popup ~= visible then popup = visible; changed() end
         end })
-        api.nvim_create_autocmd('OptionSet', {group = group, callback = changed,
+        api.nvim_create_autocmd('OptionSet', {group = group, callback = function() changed(true) end,
           pattern = {'readonly','modified','buflisted','buftype','winbar','tabline','showtabline','laststatus'}})
         changed()
         """#

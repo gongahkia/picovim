@@ -10,6 +10,7 @@ package struct WorkspaceProjection: Sendable {
     package let active: EditorState.Tabpage
     private let titles: [BufferID: String]
     private let displays: [BufferID: [WindowID]]
+    private var bufferRevision: UInt64?
 
     package struct Tab: Sendable, Equatable {
         package let id: TabpageID
@@ -20,12 +21,14 @@ package struct WorkspaceProjection: Sendable {
     // Prepare large collections away from the window's actor and check the
     // revision after both the RPC and label construction have finished.
     static func read(
-        _ editor: NeovimSession, at revision: UInt64, reusing previous: Self? = nil
+        _ editor: NeovimSession, at revision: WorkspaceRevision, reusing previous: Self? = nil
     ) async throws -> Self? {
-        let state = try await editor.state()
-        guard !Task.isCancelled, let result = Self(state, reusing: previous),
+        let buffers = previous?.bufferRevision == revision.buffers ? previous?.state.buffers : nil
+        let state = try await editor.workspaceState(reusing: buffers)
+        guard !Task.isCancelled, var result = Self(state, reusing: previous),
             await editor.workspaceIsCurrent(revision)
         else { return nil }
+        result.bufferRevision = revision.buffers
         return result
     }
 

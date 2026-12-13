@@ -7,13 +7,14 @@ import Testing
 
 func nextWorkspace(
     _ editor: NeovimSession, _ description: String,
+    reusing previous: WorkspaceProjection? = nil,
     _ matches: @Sendable @escaping (WorkspaceProjection) -> Bool = { _ in true }
 )
-    async throws -> (UInt64, WorkspaceProjection)
+    async throws -> (WorkspaceRevision, WorkspaceProjection)
 {
     try await withTimeout(.seconds(5), description) {
         for await revision in editor.workspaceChanges {
-            if let projection = try await WorkspaceProjection.read(editor, at: revision),
+            if let projection = try await WorkspaceProjection.read(editor, at: revision, reusing: previous),
                 matches(projection)
             {
                 return (revision, projection)
@@ -25,6 +26,67 @@ func nextWorkspace(
 
 @Suite(.serialized)
 struct WorkspaceTests {
+    @Test func navigationSkipsHiddenBufferLookupsButKeepsCoalescedMetadataChanges() async throws {
+        try await withSmoke { editor in
+            try await editor.command("badd hidden.lua")
+            try await editor.watchWorkspace()
+            let (_, first) = try await nextWorkspace(editor, "initial files")
+            let hidden = try #require(first.files.first { $0.name.hasSuffix("hidden.lua") })
+            _ = try await editor.lua(
+                """
+                local lookup = vim.api.nvim_buf_get_name
+                vim.g.hidden_lookups = 0
+                vim.api.nvim_buf_get_name = function(b)
+                  if b == \(hidden.id.rawValue) then vim.g.hidden_lookups = vim.g.hidden_lookups + 1 end
+                  return lookup(b)
+                end
+                """)
+            try await editor.input("gt")
+            let (_, second) = try await nextWorkspace(editor, "switch without enumeration", reusing: first) {
+                $0.active.id != first.active.id
+            }
+            let lookups = try await editor.lua("return vim.g.hidden_lookups")
+            #expect(lookups == .int(0))
+            #expect(second.state == (try await editor.state()))
+
+            // Skip a known metadata update. The next layout notification must
+            // still reject the old file list even if membership is unchanged.
+            try await editor.command("setlocal readonly")
+            _ = try await nextWorkspace(editor, "readonly notification", reusing: second) {
+                $0.files.contains { $0.name.hasSuffix("notes.txt") && $0.readOnly }
+            }
+            try await editor.input("gt")
+            let (_, third) = try await nextWorkspace(editor, "option then switch", reusing: second) {
+                $0.active.id == first.active.id
+            }
+            #expect(third.files.contains { $0.name.hasSuffix("notes.txt") && $0.readOnly })
+            #expect(third.state == (try await editor.state()))
+
+            try await editor.command("file after.lua")
+            _ = try await nextMatch(in: editor.frames, "renamed file") { $0.contains("after.lua") }
+            try await editor.perform(.select(second.active.id))
+            let (_, renamed) = try await nextWorkspace(editor, "rename then select", reusing: third) {
+                $0.active.id == second.active.id
+            }
+            #expect(renamed.files.contains { $0.name.hasSuffix("after.lua") })
+            #expect(renamed.state == (try await editor.state()))
+        }
+    }
+
+    @Test func layoutQueryDetectsUnannouncedBufferMembershipChanges() async throws {
+        try await withSmoke { editor in
+            try await editor.watchWorkspace()
+            let (_, first) = try await nextWorkspace(editor, "initial files")
+            try await editor.command("noautocmd badd silent.lua")
+            try await editor.perform(.select(first.tabs[1].id))
+            let (_, switched) = try await nextWorkspace(editor, "native switch", reusing: first) {
+                $0.active.id != first.active.id
+            }
+            #expect(switched.files.contains { $0.name.hasSuffix("silent.lua") })
+            #expect(switched.state == (try await editor.state()))
+        }
+    }
+
     @Test func nativeTabOrderFollowsPluginMoveWithoutCommandLineOrAutocmd() async throws {
         try await withSmoke { editor in
             try await editor.setNativeTabline(true)

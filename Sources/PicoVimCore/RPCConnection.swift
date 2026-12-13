@@ -33,29 +33,30 @@ final class RPCConnection: @unchecked Sendable {
     let (frames, frameSink) = AsyncThrowingStream<Frame, Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
     let (bufferEvents, bufferSink) = AsyncThrowingStream<BufferEvent, Error>.makeStream(
         bufferingPolicy: .bufferingNewest(32))
-    private var workspaceRevision: UInt64 = 0
-    let (workspaceChanges, workspaceSink) = AsyncStream<UInt64>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    private var workspaceRevision = WorkspaceRevision()
+    let (workspaceChanges, workspaceSink) = AsyncStream<WorkspaceRevision>.makeStream(
+        bufferingPolicy: .bufferingNewest(1))
 
     // Read existing sequence numbers at probe boundaries without instrumenting
     // individual keystrokes or issuing another Neovim request.
     func activity() async -> (requests: Int, workspaceInvalidations: UInt64) {
         await withCheckedContinuation { continuation in
-            queue.async { continuation.resume(returning: (self.nextID, self.workspaceRevision)) }
+            queue.async { continuation.resume(returning: (self.nextID, self.workspaceRevision.sequence)) }
         }
     }
 
-    func workspaceIsCurrent(_ revision: UInt64) async -> Bool {
+    func workspaceIsCurrent(_ revision: WorkspaceRevision) async -> Bool {
         await withCheckedContinuation { continuation in
             queue.async { continuation.resume(returning: self.terminal == nil && revision == self.workspaceRevision) }
         }
     }
 
-    func invalidateWorkspace() {
-        queue.async { self.workspaceChanged() }
+    func invalidateWorkspace(buffersChanged: Bool) {
+        queue.async { self.workspaceChanged(buffersChanged: buffersChanged) }
     }
 
-    private func workspaceChanged() {
-        workspaceRevision &+= 1
+    private func workspaceChanged(buffersChanged: Bool = true) {
+        workspaceRevision.advance(buffersChanged: buffersChanged)
         workspaceSink.yield(workspaceRevision)
     }
 
@@ -298,7 +299,7 @@ final class RPCConnection: @unchecked Sendable {
                 try grid.apply(arguments) { frameSink.yield($0) }
                 if grid.tabOrder != order { workspaceChanged() }
             case "picovim_workspace_changed":
-                workspaceChanged()
+                workspaceChanged(buffersChanged: arguments.first != .bool(false))
             case "nvim_buf_lines_event", "nvim_buf_changedtick_event", "nvim_buf_detach_event":
                 if let bufferType, let event = try BufferEvent(method: method, arguments: arguments, type: bufferType) {
                     bufferSink.yield(event)
