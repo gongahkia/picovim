@@ -126,6 +126,34 @@ def presentation_sample():
             raise RuntimeError("presentation probe failed")
 
 
+def interaction_sample():
+    command = [str(PROBE), "--interaction", "--sample"]
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as client:
+        for buffers in (10, 100, 1000):
+            for native in (False, True):
+                sample = json.loads(client.stdout.readline())
+                if (sample["buffers"], sample["nativeTabs"], sample["keys"]) != (buffers, native, 2000):
+                    raise RuntimeError("unexpected interaction checkpoint")
+                members = snapshot(client.pid)
+                if len(members) != 2:
+                    raise RuntimeError("expected probe and Neovim only")
+                print(f"{buffers} listed buffers, native tab observation {native}")
+                print(f"  {sample['keys']} keys, {sample['requests']} RPCs, "
+                      f"{sample['invalidations']} workspace invalidations")
+                if native:
+                    print(f"  {sample['switches']} switches, {sample['switchRequests']} RPCs")
+                for key in ("keyToScreen", "switchToProjection", "prepareProjection"):
+                    if key in sample:
+                        print(f"  {key}: median {sample[key]['medianMS']:.4f} ms, "
+                              f"p95 {sample[key]['p95MS']:.4f} ms")
+                print(f"  PSS probe {members[client.pid].pss} KiB, tree {totals(members).pss} KiB, "
+                      f"SwapPss {totals(members).swap} KiB")
+                client.stdin.write(b"\n")
+                client.stdin.flush()
+        if client.wait(timeout=10) != 0:
+            raise RuntimeError("interaction probe failed")
+
+
 def compare_startup(baseline):
     commands = [[str(baseline), "--sample"], COMMAND]
 
@@ -159,11 +187,14 @@ def main():
     if sys.argv[1:] == ["--presentation"]:
         presentation_sample()
         return
+    if sys.argv[1:] == ["--interaction"]:
+        interaction_sample()
+        return
     if len(sys.argv) == 3 and sys.argv[1] == "--compare":
         compare_startup(Path(sys.argv[2]).resolve(strict=True))
         return
     if len(sys.argv) != 1:
-        sys.exit("usage: Scripts/measure-linux [--presentation | --compare baseline-probe]")
+        sys.exit("usage: Scripts/measure-linux [--presentation | --interaction | --compare baseline-probe]")
     samples = [
         json.loads(subprocess.check_output(COMMAND, input=b"", timeout=20))
         for _ in range(21)

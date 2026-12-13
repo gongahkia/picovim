@@ -24,8 +24,13 @@ do {
         try await measurePresentation(checkpoints: arguments.contains("--sample"))
         exit(0)
     }
+    if arguments == ["--interaction"] || arguments == ["--interaction", "--sample"] {
+        try await measureInteraction(checkpoints: arguments.contains("--sample"))
+        exit(0)
+    }
     guard arguments.isEmpty || arguments == ["--sample"] || arguments == ["--scroll"] else {
-        throw NeovimError.transport("usage: picovim-probe [--demo | --sample | --scroll | --presentation]")
+        throw NeovimError.transport(
+            "usage: picovim-probe [--demo | --sample | --scroll | --presentation | --interaction]")
     }
     let sampling = !arguments.isEmpty
     let scroll = arguments == ["--scroll"]

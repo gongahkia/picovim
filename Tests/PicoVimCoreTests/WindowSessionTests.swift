@@ -37,6 +37,36 @@ struct WindowSessionTests {
         return error
     }
 
+    @Test func typingInDirtyBufferUsesOneInputRequestAndNoWorkspaceReadsPerKey() async throws {
+        let profile = try Profile()
+        defer { withExtendedLifetime(profile) {} }
+        let editor = try await profile.launch()
+        do {
+            let (window, events) = fixture()
+            let (models, sink) = AsyncThrowingStream<WorkspaceProjection, Error>.makeStream(
+                bufferingPolicy: .bufferingNewest(1))
+            window.onWorkspace = { if let model = $0 { sink.yield(model) } }
+            window.start { _ in editor }
+            _ = try await nextMatch(in: models, "initial workspace")
+            #expect(window.input("iX"))
+            _ = try await displayed(events) { $0.frame.mode == "insert" && $0.frame.cursor?.column == 1 }
+            _ = try await nextMatch(in: models, "modified indicator") { $0.tabs.first?.modified == true }
+            let before = await editor.activity()
+            for column in 2...33 {
+                try #require(window.commit("a"))
+                _ = try await displayed(events) { $0.frame.cursor?.column == column }
+            }
+            let after = await editor.activity()
+            #expect(after.requests - before.requests == 32)
+            #expect(after.workspaceInvalidations == before.workspaceInvalidations)
+            try #require(window.input("<Esc>:qall!<CR>"))
+            #expect(try await finished(events) == nil)
+        } catch {
+            try? await editor.shutdown(discardChanges: true)
+            throw error
+        }
+    }
+
     @Test func resizeCoalescesUntilAcknowledgedAndCanReturnToOriginalSize() {
         var queue = ResizeQueue(initial: initial)
         #expect(queue.begin() == nil)

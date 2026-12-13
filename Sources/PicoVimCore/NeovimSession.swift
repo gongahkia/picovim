@@ -79,6 +79,10 @@ public final class NeovimSession: Sendable {
         try await EditorState(rpc.call("nvim_exec_lua", [.string(EditorState.query), .array([])]))
     }
 
+    package func activity() async -> (requests: Int, workspaceInvalidations: UInt64) {
+        await rpc.activity()
+    }
+
     /// Send Neovim key notation, including <Esc> or <LT>. Acceptance is asynchronous.
     public func input(_ keys: String) async throws {
         var bytes = InputBytes(keys)
