@@ -44,7 +44,8 @@ package final class WindowSession {
     private var editor: NeovimSession?
     private var screen: Screen?
     private var sizes: ResizeQueue
-    private var keys = ""
+    private var actions = ActionQueue()
+    private let clipboard: (any Clipboard)?
     private var delivering = false
     // Only wakeups coalesce. The ordered payload lives on the main actor.
     private let (wake, waker) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
@@ -55,7 +56,8 @@ package final class WindowSession {
     private var inputTask: Task<Void, Never>?
     private var closeTask: Task<Void, Never>?
 
-    package init(size: GridSize) {
+    package init(size: GridSize, clipboard: (any Clipboard)? = nil) {
+        self.clipboard = clipboard
         sizes = ResizeQueue(initial: size)
     }
 
@@ -154,8 +156,11 @@ package final class WindowSession {
     /// Already encoded notation. Bound pending keys even if the child stalls.
     @discardableResult
     package func input(_ notation: String) -> Bool {
-        guard phase == .running, notation.utf8.count <= 4096 - keys.utf8.count else { return false }
-        keys.append(notation)
+        submit(.keys(notation))
+    }
+
+    package func submit(_ action: EditorAction) -> Bool {
+        guard phase == .running, actions.append(action) else { return false }
         drainInput()
         return true
     }
@@ -190,16 +195,14 @@ package final class WindowSession {
     }
 
     private func drainInput() {
-        if !keys.isEmpty { waker.yield(()) }
+        if !actions.isEmpty { waker.yield(()) }
     }
 
     private func deliverInput(to editor: NeovimSession) async {
-        guard !keys.isEmpty, phase != .finished else { return }
-        let pending = keys
-        keys = ""
+        guard phase != .finished, let action = actions.next() else { return }
         delivering = true
         do {
-            try await editor.input(pending)
+            try await action.perform(on: editor, clipboard: clipboard)
         } catch {
             if !finishIfExited(error) {
                 if phase == .closing {
@@ -210,6 +213,7 @@ package final class WindowSession {
             }
         }
         delivering = false
+        drainInput()
         if phase == .closing { beginShutdown() }
     }
 
@@ -226,7 +230,7 @@ package final class WindowSession {
     }
 
     private func beginShutdown() {
-        guard let editor, !delivering, keys.isEmpty, closeTask == nil else { return }
+        guard let editor, !delivering, actions.isEmpty, closeTask == nil else { return }
         closeTask = Task { [weak self] in
             do {
                 if try await editor.awaitingPromptInput() {
@@ -277,7 +281,7 @@ package final class WindowSession {
         closeTask?.cancel()
         editor = nil
         screen = nil
-        keys = ""
+        actions = ActionQueue()
         onEvent(.finished(error))
     }
 }

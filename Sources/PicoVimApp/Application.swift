@@ -1,4 +1,5 @@
 import AppKit
+import PicoVimPresentation
 
 @main
 @MainActor
@@ -18,7 +19,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pendingQuit = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        installMenus()
+        let nativeShortcuts = ProcessInfo.processInfo.environment["PICOVIM_COMMAND_KEYS"] != "neovim"
+        installMenus(nativeShortcuts: nativeShortcuts)
         if #available(macOS 14.0, *) {
             NSApp.activate()
         } else {
@@ -34,7 +36,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSApp.terminate(nil)
                 return
             }
-            let controller = try EditorWindowController(demo: arguments == ["--demo"])
+            let controller = try EditorWindowController(demo: arguments == ["--demo"], nativeShortcuts: nativeShortcuts)
             editor = controller
             controller.closeCompleted = { [weak self] allow in
                 guard let self else { return }
@@ -64,7 +66,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateLater
     }
 
-    private func installMenus() {
+    private func installMenus(nativeShortcuts: Bool) {
         let bar = NSMenu()
         func menu(_ name: String) -> NSMenu {
             let item = NSMenuItem(title: name, action: nil, keyEquivalent: "")
@@ -72,6 +74,13 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             let menu = NSMenu(title: name)
             item.submenu = menu
             return menu
+        }
+        func command(_ menu: NSMenu, _ label: String, _ shortcut: Shortcut) {
+            let item = menu.addItem(
+                withTitle: label, action: #selector(EditorView.menuCommand(_:)),
+                keyEquivalent: nativeShortcuts ? shortcut.rawValue.lowercased() : "")
+            item.representedObject = shortcut.rawValue
+            if shortcut == .redo { item.keyEquivalentModifierMask = [.command, .shift] }
         }
         let app = menu("PicoVim")
         app.addItem(
@@ -86,9 +95,25 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         app.addItem(
             withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         app.addItem(.separator())
-        app.addItem(withTitle: "Quit PicoVim", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.addItem(
+            withTitle: "Quit PicoVim", action: #selector(NSApplication.terminate(_:)),
+            keyEquivalent: nativeShortcuts ? "q" : "")
         let file = menu("File")
-        file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        command(file, "New Buffer", .new)
+        command(file, "Open…", .open)
+        command(file, "Save", .save)
+        file.addItem(.separator())
+        file.addItem(
+            withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)),
+            keyEquivalent: nativeShortcuts ? "w" : "")
+        let edit = menu("Edit")
+        command(edit, "Undo", .undo)
+        command(edit, "Redo", .redo)
+        edit.addItem(.separator())
+        command(edit, "Cut", .cut)
+        command(edit, "Copy", .copy)
+        command(edit, "Paste", .paste)
+        command(edit, "Select All", .selectAll)
         let window = menu("Window")
         window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         window.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")

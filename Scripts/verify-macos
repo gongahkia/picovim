@@ -46,7 +46,8 @@ for configuration in debug release; do
     swift test -c "$configuration" -j 2 -Xswiftc -warnings-as-errors 2>&1 | tee "$log"
     # A missing platform target can otherwise leave a green portable suite.
     for test in liveNeovimBitmapSmoke barsUseBackingPixelsAndOldCursorRegionsAreCleared \
-        drawingHonorsTheClipAndClearsAnOldLargerGrid mapsAppKitKeysWithoutReinterpretingPrintableText; do
+        drawingHonorsTheClipAndClearsAnOldLargerGrid mapsAppKitKeysWithoutReinterpretingPrintableText \
+        privatePasteboardRoundTripsLiteralText; do
         if ! grep -q "$test.*passed" "$log"; then
             echo "Missing passing $configuration native test: $test" >&2
             exit 1
