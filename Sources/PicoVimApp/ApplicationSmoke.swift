@@ -162,7 +162,7 @@ final class ApplicationSmoke {
     }
 
     // Route through the installed main menu and the window's responder chain.
-    // Queue Close and Quit on the app's own event loop so a deferred terminate
+    // Queue Quit on the app's own event loop so a deferred terminate
     // can run its modal loop without nesting inside a main-queue callback.
     @discardableResult
     private func command(_ shortcut: Shortcut, in view: EditorView) -> Bool {
@@ -170,33 +170,30 @@ final class ApplicationSmoke {
             fail("Editor lost first responder before Command-\(shortcut.rawValue)", view)
             return false
         }
-        log("Native smoke dispatching Command-\(shortcut.rawValue)")
-        if shortcut != .close && shortcut != .quit {
-            // NSMenu can defer key-equivalent actions. Dispatch the installed
-            // item synchronously before submitting the next synthetic input.
-            let items = NSApp.mainMenu?.items.compactMap { $0.submenu }.flatMap { $0.items }
-            guard
-                let item = items?.first(where: {
-                    $0.keyEquivalent == shortcut.rawValue && $0.keyEquivalentModifierMask.contains(.command)
-                        && ($0.representedObject as? String) == shortcut.rawValue
-                }), let action = item.action, NSApp.sendAction(action, to: item.target, from: item)
-            else {
-                fail("No menu action for Command-\(shortcut.rawValue)", view)
-                return false
-            }
-            return true
-        }
+        log("Native smoke Command-\(shortcut.rawValue), key window \(window.isKeyWindow), active \(NSApp.isActive)")
+        let items = NSApp.mainMenu?.items.compactMap { $0.submenu }.flatMap { $0.items } ?? []
         guard
-            let event = NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: .command,
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                context: nil, characters: shortcut.rawValue, charactersIgnoringModifiers: shortcut.rawValue,
-                isARepeat: false, keyCode: shortcut == .close ? 13 : 12)
+            let item = items.first(where: {
+                $0.keyEquivalent == shortcut.rawValue && $0.keyEquivalentModifierMask == .command
+            }),
+            let action = item.action
         else {
-            fail("Missing event for Command-\(shortcut.rawValue)", view)
+            let keys = items.map { "\($0.keyEquivalent)/\($0.keyEquivalentModifierMask.rawValue)" }
+            fail("Missing Command-\(shortcut.rawValue) in \(keys)", view)
             return false
         }
-        NSApp.postEvent(event, atStart: false)
+        // A hosted window can have a first responder without owning keyboard
+        // focus. Keep synthetic commands in this process and this window.
+        if shortcut == .quit {
+            NSApp.perform(action, with: item, afterDelay: 0)
+        } else {
+            let fallback: NSResponder? = shortcut == .close ? window : window.firstResponder
+            let target: Any? = window.isKeyWindow ? item.target : fallback
+            guard NSApp.sendAction(action, to: target, from: item) else {
+                fail("No responder for \(NSStringFromSelector(action))", view)
+                return false
+            }
+        }
         return true
     }
 
