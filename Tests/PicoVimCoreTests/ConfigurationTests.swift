@@ -14,11 +14,11 @@ func withSmoke(_ body: (NeovimSession) async throws -> Void) async throws {
             frame.rows.contains { $0.map(\.text).joined().contains("PicoVim input") }
         }
         try await body(editor)
-        try await editor.shutdown(discardChanges: true)
     } catch {
-        try? await editor.shutdown(discardChanges: true)
+        try? await editor.discardFixture()
         throw error
     }
+    try await editor.discardFixture()
 }
 
 extension Frame {

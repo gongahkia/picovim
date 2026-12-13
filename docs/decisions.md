@@ -16,7 +16,7 @@
 ### Compatibility findings
 
 - Neovim 0.12.6 can send a zero-repeat trailing space. Treat this as an empty run and reject negative repeats.
-- In the 0.11.7 and 0.12.6 tests, filling the input queue completely caused later calls to accept zero bytes even after a delay. Bound bursts, let Neovim consume each chunk and advance by its reported byte count. Use the dedicated paste API when M3 adds clipboard paste.
+- In the 0.11.7 and 0.12.6 tests, filling the input queue completely caused later calls to accept zero bytes even after a delay. Bound bursts, let Neovim consume each chunk and advance by its reported byte count. Clipboard paste uses its own API.
 - On Swift 6.4.3 for Linux, [Foundation](https://github.com/swiftlang/swift-corelibs-foundation/blob/swift-6.4.3-RELEASE/Sources/Foundation/Process.swift#L1073-L1106) releases its run loop source in `waitUntilExit()`. Running it directly in the detached exit callback intermittently left a 32-byte weak reference allocation at program exit, also reproduced with `/usr/bin/true` alone. Join a short-lived Linux worker for this cleanup before notifying the RPC queue. This costs one extra thread at exit only. Use the direct call if thread creation fails. Recheck this workaround on toolchain changes.
 
 ## M2
@@ -48,6 +48,12 @@ The Mac renderer handles common `guifont` names and point sizes. Full option esc
 - Keep native tabs opt-in. Dynamic `ext_tabline` plus a real viewport resize removes the duplicate tab row. A flag change or same-size resize alone left the previous row visible in a real embedded session. Respect a custom `tabline` instead of replacing it.
 - Use physical space between sections of grid 1. This leaves all original cells visible without writing the user's `winbar`. The tradeoff is some blank space in mixed splits and temporary fallback around overlays. Full multigrid would transfer independent grid lifetimes, float anchors, message placement, z-order and input hit testing to PicoVim. Defer that cost unless desktop testing demonstrates a need.
 - Prefer narrow AppKit controls over a view per buffer. Labels use real handles and parent names for collisions. Close is independently validated in the editor even if the menu was built before a save, rename or switch.
+
+## M5 and integration
+
+- Run pinned plugins only in disposable profiles on explicit request. Exercise the action and resulting editor state in both tab policies. Two older Neovim ranges need alternate Gitsigns or Treesitter revisions. Keep the pins, upstream names and tests together and leave downloads outside the package.
+- ThreadSanitizer reported a race on the RPC queue reference when a detached launcher constructed the entire connection. Allocate the connection before starting the worker, keeping only synchronous launch and reader setup on it. Signal process collection independently of the RPC queue. A stuck `VimLeavePre` exposed a separate leak after a disposable quit timed out. Only test and probe cleanup may escalate that failure.
+- Keep the original deadlines. Run cases inside the busiest process suites serially while suites still overlap. Unrestricted simultaneous launches on a loaded host left already exited peers awaiting Foundation collection for seconds. One explicit four-session test checks independent mappings and PIDs under concurrent launch.
 
 ## Design research
 

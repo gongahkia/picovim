@@ -75,11 +75,11 @@ do {
                 print(
                     "Launch to first flush \(sample.firstFlushMS) ms · key to matching flush \(sample.keyToFlushMS) ms")
             }
-            try await editor.shutdown(discardChanges: true)
         } catch {
-            try? await editor.shutdown(discardChanges: true)
+            try? await editor.discardFixture()
             throw error
         }
+        try await editor.discardFixture()
     }
     if !sampling { print("Neovim exited cleanly.") }
 } catch {

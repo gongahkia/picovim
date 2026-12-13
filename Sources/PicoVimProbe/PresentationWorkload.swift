@@ -118,7 +118,7 @@ func measurePresentation(checkpoints: Bool) async throws {
             }
             try await editor.shutdown()
         } catch {
-            try? await editor.shutdown(discardChanges: true)
+            try? await editor.discardFixture()
             throw error
         }
     }

@@ -50,7 +50,7 @@ struct TabStripTests {
             #expect(after.windows.allSatisfy { $0.buffer == windows[0].buffer })
             try await editor.shutdown()
         } catch {
-            try? await editor.shutdown(discardChanges: true)
+            try? await editor.discardFixture()
             throw error
         }
     }
@@ -89,7 +89,7 @@ struct TabStripTests {
             #expect(bar.isHidden && view.frame.height == original)
             try await editor.shutdown()
         } catch {
-            try? await editor.shutdown(discardChanges: true)
+            try? await editor.discardFixture()
             throw error
         }
     }

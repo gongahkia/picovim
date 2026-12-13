@@ -4,6 +4,7 @@ import Testing
 
 @testable import PicoVimCore
 
+@Suite(.serialized)
 struct LifecycleTests {
     @Test func missingExecutableAndInvalidDimensionsFailBeforeLaunch() async {
         let path = "/missing/picovim/nvim"
@@ -120,12 +121,32 @@ struct LifecycleTests {
         }
     }
 
+    @Test func blockedDisposableQuitReapsItsChildBeforeRemovingTheProfile() async throws {
+        try await withProfile { profile in
+            let editor = try await profile.launch(timeout: 1)
+            _ = try await nextMatch(in: editor.frames, "disposable editor")
+            let number = try await editor.lua(
+                """
+                vim.api.nvim_create_autocmd('VimLeavePre', {once=true, callback=function()
+                  vim.uv.sleep(6000)
+                end})
+                return vim.fn.getpid()
+                """
+            ).number
+            let pid = try #require(Int32(exactly: number))
+            await #expect(throws: NeovimError.timeout("nvim_command")) {
+                try await editor.discardFixture()
+            }
+            #expect(kill(pid, 0) == -1 && errno == ESRCH)
+        }
+    }
+
     @Test(arguments: [false, true])
     func disconnectedLiveChildEndsPendingRequestsAndBothStreams(replyBeforeDisconnect: Bool) async throws {
         try await withPeer(replyBeforeDisconnect ? "reply" : "disconnect") { peer, environment, root in
             let rpc = try await RPCConnection.start(
                 executable: peer, environment: environment, directory: root, timeout: 0.5)
-            defer { rpc.abortStartup() }
+            defer { rpc.abort() }
             let failure = NeovimError.transport("Neovim closed its RPC channel without exiting")
             if replyBeforeDisconnect {
                 #expect(try await rpc.call("nvim_eval", [.string("1")]) == .int(1))
@@ -143,7 +164,7 @@ struct LifecycleTests {
         try await withPeer("reset") { peer, environment, root in
             let rpc = try await RPCConnection.start(
                 executable: peer, environment: environment, directory: root, timeout: 2)
-            defer { rpc.abortStartup() }
+            defer { rpc.abort() }
             let failure = NeovimError.exited(status: 17, signaled: false, stderr: "early exit\n")
             await #expect(throws: failure) {
                 try await rpc.call("nvim_input", [.binary(Data(repeating: 65, count: 1_048_576))])
