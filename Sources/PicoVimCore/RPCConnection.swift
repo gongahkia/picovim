@@ -56,9 +56,7 @@ final class RPCConnection: @unchecked Sendable {
         try queue.sync {
             child.process.terminationHandler = { [weak self] process in
                 #if os(Linux)
-                    // swift-corelibs Foundation releases its retained run-loop source
-                    // in waitUntilExit. The child has already exited at this point.
-                    process.waitUntilExit()
+                    EmbeddedProcess.releaseRunLoop(of: process)
                 #endif
                 guard let self else { return }
                 self.queue.async { self.didExit() }

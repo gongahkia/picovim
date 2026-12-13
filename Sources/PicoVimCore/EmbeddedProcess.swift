@@ -62,6 +62,28 @@ struct EmbeddedProcess {
         try process.run()
     }
 
+    #if os(Linux)
+        // swift-corelibs releases its process source in waitUntilExit(), which
+        // also creates a thread-local RunLoop. Join its cleanup before reporting
+        // completion. Foundation invokes this handler on a detached thread.
+        static func releaseRunLoop(of process: Process) {
+            var worker = pthread_t()
+            let reference = Unmanaged.passRetained(process)
+            let result = pthread_create(
+                &worker, nil,
+                { context in
+                    let child = Unmanaged<Process>.fromOpaque(context!).takeRetainedValue()
+                    child.waitUntilExit()
+                    return nil
+                }, reference.toOpaque())
+            guard result == 0 else {
+                reference.takeRetainedValue().waitUntilExit()
+                return
+            }
+            pthread_join(worker, nil)
+        }
+    #endif
+
     // nil means temporarily unavailable, empty data means EOF.
     func readChunk(_ handle: FileHandle) throws -> Data? {
         var data = Data(count: 32 * 1024)
