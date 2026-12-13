@@ -90,16 +90,17 @@ struct LifecycleTests {
         }
     }
 
-    @Test func stalledHandshakeTerminatesTheLaunchedChild() async throws {
+    private func withPeer(
+        _ behavior: String, _ body: (URL, [String: String], URL) async throws -> Void
+    ) async throws {
+        // Keep the peer outside the app's demo bundle. Launching a freshly
+        // written script can race parallel process creation on Linux (ETXTBSY).
+        let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let peer = tests.appendingPathComponent("Fixtures/rpc-peer.sh")
         try await withProfile { profile in
-            let stub = profile.root.appendingPathComponent("unresponsive")
-            let script = "#!/bin/sh\necho $$ > child.pid\nexec /bin/sleep 10\n"
-            try script.write(to: stub, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: stub.path)
-            await #expect(throws: NeovimError.timeout("nvim_get_api_info")) {
-                try await NeovimSession.launch(
-                    executable: stub, environment: profile.environment, directory: profile.root, requestTimeout: 0.5)
-            }
+            var environment = profile.environment
+            environment["PICOVIM_TEST_PEER"] = behavior
+            try await body(peer, environment, profile.root)
             let pidText = try String(contentsOf: profile.root.appendingPathComponent("child.pid"), encoding: .utf8)
             let pid = try #require(Int32(pidText.trimmingCharacters(in: .whitespacesAndNewlines)))
             let deadline = ContinuousClock.now + .seconds(2)
@@ -107,6 +108,47 @@ struct LifecycleTests {
                 try await Task.sleep(for: .milliseconds(10))
             }
             #expect(kill(pid, 0) == -1 && errno == ESRCH)
+        }
+    }
+
+    @Test func stalledHandshakeTerminatesTheLaunchedChild() async throws {
+        try await withPeer("stall") { peer, environment, root in
+            await #expect(throws: NeovimError.timeout("nvim_get_api_info")) {
+                try await NeovimSession.launch(
+                    executable: peer, environment: environment, directory: root, requestTimeout: 0.5)
+            }
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func disconnectedLiveChildEndsPendingRequestsAndBothStreams(replyBeforeDisconnect: Bool) async throws {
+        try await withPeer(replyBeforeDisconnect ? "reply" : "disconnect") { peer, environment, root in
+            let rpc = try await RPCConnection.start(
+                executable: peer, environment: environment, directory: root, timeout: 0.5)
+            defer { rpc.abortStartup() }
+            let failure = NeovimError.transport("Neovim closed its RPC channel without exiting")
+            if replyBeforeDisconnect {
+                #expect(try await rpc.call("nvim_eval", [.string("1")]) == .int(1))
+            } else {
+                await #expect(throws: failure) { try await rpc.call("nvim_get_api_info") }
+            }
+            await #expect(throws: failure) { try await nextMatch(in: rpc.frames, "frame stream closed") }
+            await #expect(throws: failure) { try await nextMatch(in: rpc.bufferEvents, "buffer stream closed") }
+            await #expect(throws: failure) { try await rpc.call("nvim_input", [.string("a")]) }
+        }
+    }
+
+    @Test func exitWithUnreadInputPreservesTheStatusAndDiagnostic() async throws {
+        // Close with both a partial request on the socket and a pending write.
+        try await withPeer("reset") { peer, environment, root in
+            let rpc = try await RPCConnection.start(
+                executable: peer, environment: environment, directory: root, timeout: 2)
+            defer { rpc.abortStartup() }
+            let failure = NeovimError.exited(status: 17, signaled: false, stderr: "early exit\n")
+            await #expect(throws: failure) {
+                try await rpc.call("nvim_input", [.binary(Data(repeating: 65, count: 1_048_576))])
+            }
+            await #expect(throws: failure) { try await nextMatch(in: rpc.frames, "failed frame stream") }
         }
     }
 

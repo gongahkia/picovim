@@ -29,6 +29,7 @@
 | Mode indices and revisioned highlights | Re-read cursor attributes at each flush and rebuild the palette after a definition or default change. All four sampled Neovim versions accepted `ver150`. Keep the percentage in the frame and limit the bar to one cell. Respect transparent cursor highlights. |
 | Coalesce viewport changes, never protocol deltas | Wait for one resize response at a time. A redraw may reflect a clamped grid. Feeding that result back into the size queue could create a loop. |
 | One asynchronous owner for close and quit | Wait through startup and drain accepted input before quitting. Refusal resumes the same editor. Neovim and its autocommands decide whether a normal quit succeeds. |
+| Resolve disconnects against child exit | A final query can race `:qall`. Stop writing on EOF, `ECONNRESET` or `EPIPE`. Waiting indefinitely stranded an idle window. Failing at the first deadline masked real exit codes when Foundation was slow to reap the child. Give the disconnected process one bounded interval after requesting termination to report its status. |
 
 The Mac renderer handles common `guifont` names and point sizes. Full option escaping, `guifontwide`, alternative fonts, hyperlink interaction and text blinking remain open. Cursor blinking is deferred. When added, use the current mode's blink timings and a cancellable main-actor timer that invalidates only the cursor, stops on loss of focus or busy state and resets on movement or mode changes.
 
