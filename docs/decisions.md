@@ -9,7 +9,7 @@
 | System msgpack-c | A mature streaming parser handles partial and adjacent objects. Keep C storage inside the codec. A future app bundle needs a deliberate library distribution strategy. |
 | Single serial connection and bounded snapshots | Retain only the newest complete frame for the renderer, with copy-on-write rows. Skip polling and per-notification Swift tasks that could reorder updates. The transport has one audited `@unchecked Sendable` boundary. |
 | Negotiate features before startup | Discover methods, event names, type IDs and UI options instead of inferring them from version strings. Early attachment lets users answer blocking startup prompts. |
-| Start with `ext_linegrid` | Neovim composes existing UI, including plugin floats. Native per-split chrome may need `ext_multigrid`. Externalizing it also transfers positioning, stacking and input routing. Keep the simple path available. |
+| Start with `ext_linegrid` | Neovim composes existing UI, including plugin floats. We considered `ext_multigrid` for split controls. It transfers positioning, stacking and input routing to PicoVim. [M4](#m4) keeps a single grid. |
 | Snapshot Neovim relationships on demand | One fixed `nvim_exec_lua` query gives related windows and buffers from one editor turn. It relies on the built-in Lua API. Do not run a query per cell or keep an authoritative tab model. |
 | Explicit safe quit | `:silent qall` returns unsaved-change errors on the tested versions. Plain `:qall` blocked for hit-enter on 0.10.4 and 0.11.7. Force is an explicit discard operation. |
 

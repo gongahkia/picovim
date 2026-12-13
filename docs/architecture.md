@@ -1,6 +1,16 @@
 # Architecture
 
-`PicoVimCore` owns the embedded connection and screen reducer. `PicoVimPresentation` projects completed frames and routes input. Only `PicoVimMac` (editor surface, input adapters and drawing) and `PicoVimApp` (window and lifecycle) need Apple UI frameworks. `IsolatedNeovim` supplies private profiles for tests, probes and the demo and interactive smoke workspace. Neovim owns all editable state.
+The user's `nvim --embed` owns editing. `PicoVimCore` speaks MessagePack-RPC to that process and reduces the UI event stream. `PicoVimPresentation` turns flushed frames into screen geometry and routes actions back to Neovim. [SwiftPM](../Package.swift) adds `PicoVimMac` (AppKit input and drawing) and `PicoVimApp` (menus, window and lifecycle) only on macOS. The portable `picovim-probe` uses the same connection without a window. `IsolatedNeovim` supplies disposable profiles for probes, tests, demo and smoke modes.
+
+## Source map
+
+| Change | Follow the path |
+| --- | --- |
+| Input and clipboard | [Menus](../Sources/PicoVimApp/Application.swift) and [EditorView](../Sources/PicoVimMac/EditorView.swift) → [KeyboardAdapter](../Sources/PicoVimMac/KeyboardAdapter.swift), [Keyboard](../Sources/PicoVimPresentation/Keyboard.swift), [Composition](../Sources/PicoVimPresentation/Composition.swift), [Pointer](../Sources/PicoVimPresentation/Pointer.swift) → [ordered actions](../Sources/PicoVimPresentation/EditorAction.swift) → [input bytes](../Sources/PicoVimCore/InputBytes.swift) or [editing commands](../Sources/PicoVimCore/Editing.swift). |
+| Rendering | [RPCConnection](../Sources/PicoVimCore/RPCConnection.swift) → [LineGrid](../Sources/PicoVimCore/LineGrid.swift) → [Screen](../Sources/PicoVimPresentation/Screen.swift) and [geometry](../Sources/PicoVimPresentation/GridGeometry.swift) → [GridRenderer](../Sources/PicoVimMac/GridRenderer.swift) and [GridFont](../Sources/PicoVimMac/GridFont.swift). |
+| Tabs | [Workspace events and actions](../Sources/PicoVimCore/Workspace.swift) and [snapshot](../Sources/PicoVimCore/EditorState.swift) → [projection](../Sources/PicoVimPresentation/WorkspaceProjection.swift) → [split geometry](../Sources/PicoVimPresentation/FileStripLayout.swift), [host](../Sources/PicoVimMac/EditorHost.swift) and [controls](../Sources/PicoVimMac/TabStrip.swift). |
+| Close and Quit | [EditorWindowController](../Sources/PicoVimApp/EditorWindowController.swift) → [WindowSession](../Sources/PicoVimPresentation/WindowSession.swift) → [NeovimSession](../Sources/PicoVimCore/NeovimSession.swift) and [process](../Sources/PicoVimCore/EmbeddedProcess.swift). Refusal returns control to the same window. |
+| Reproduction | [Profiles](../Sources/IsolatedNeovim/IsolatedNeovim.swift), [probe](../Sources/PicoVimProbe/main.swift), [portable tests](../Tests/PicoVimCoreTests), [Mac tests](../Tests/PicoVimMacTests), [live app driver](../Sources/PicoVimApp/ApplicationSmoke.swift) and [plugin fixtures](../Tests/Fixtures). |
 
 ## Startup and transport
 
@@ -39,7 +49,7 @@ Only viewport or metric changes submit sizes. A queue holds one in-flight `nvim_
 
 Printable input uses AppKit's [text input client](https://developer.apple.com/documentation/appkit/nstextinputclient). Its virtual document covers the marked text only. Selection and query ranges use UTF-16, expand to grapheme boundaries and reject unsafe replacements. The underlined overlay and candidate rect follow the grid cursor. `insertText` or `unmarkText` commits once. Escape cancels composition locally. Arbitrary reconversion of earlier buffer text is unsupported because the composed screen has no general mapping to editable buffer offsets.
 
-`nvim_input` reports bytes queued. Large bursts are split at UTF-8 and key notation boundaries. Retain unconsumed bytes, give Neovim a turn between chunks, and report a persistent stall or impossible count. Observe the matching redraw or buffer change instead of treating the RPC reply as a visible edit.
+`nvim_input` reports bytes queued. Large bursts are split at UTF-8 and key notation boundaries. Advance only by the acknowledged byte count. Never replay an accepted prefix or blindly retry a timed-out action. Give Neovim a turn between chunks and report a persistent stall or impossible count. Observe the matching redraw or buffer change to confirm the edit.
 
 The main-actor queue holds at most 256 actions and 4 KiB of pending key notation. A full queue rejects new input with audible feedback. Read the pasteboard at delivery so Copy followed by Paste stays ordered. Copy reads `getregion` without yanking. Copy and Cut check the 15 MiB selection limit inside Neovim before returning text. Cut writes first, then checks the window, buffer, changedtick, range, mode and text again before deleting into the black-hole register. Paste calls `nvim_paste` with CRLF handling and phase −1, preserving Neovim's own mode-specific handler and cancellation. The single-transaction paste limit is 32 MiB. Open passes a literal path to `nvim_cmd`. No persistent mappings, provider changes or option changes are required.
 
@@ -57,7 +67,7 @@ Use `TabMoved` when available, with a `CmdlineLeave` fallback for `:tabmove`. Wi
 
 ## Native strips
 
-`--tabs` opts into both levels. `--workspaces` requests only the top bar. `--no-tabs` disables observation and leaves composition entirely to Neovim. The smoke workspace requests both levels by default. The AppKit strip reuses buttons for just the visible slice of the shared collection. Overflow arrows and wheel movement change the slice. Active selection follows handles, including after keyboard navigation.
+Normal launch uses Neovim's composed UI. `--tabs` opts into both levels. `--workspaces` requests only the top bar. `--no-tabs` disables observation and leaves composition entirely to Neovim. The smoke workspace requests both levels by default. The AppKit strip reuses buttons for just the visible slice of the shared collection. Overflow arrows and wheel movement change the slice. Active selection follows handles, including after keyboard navigation.
 
 `FileStripLayout` reserves 25 points per distinct split start row, aligned to backing pixels. It reduces the requested grid height, then maps row bands of the complete flushed grid into the remaining space. In mixed layouts the renderer repaints a tall neighboring split continuously, leaving its unused space above the status line. Pointer translation and the IME anchor use the same map. A mismatched screen and layout keep the underlying grid intact until the new geometry arrives.
 

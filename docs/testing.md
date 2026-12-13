@@ -2,12 +2,14 @@
 
 ## Prerequisites
 
-Use a Swift 6 toolchain with SwiftPM and Swift Testing, a real `nvim` executable, pkg-config and the C implementation of MessagePack. The library imports `msgpack.h` and links `msgpack-c`. Check discovery first.
+Use Swift 6 with SwiftPM and Swift Testing, a real `nvim` executable with its matching runtime, pkg-config and the C implementation of MessagePack. The library imports `msgpack.h` and links `msgpack-c`. Python 3 runs the stdio LSP fixture, measurement scripts and Mac smoke watchdog. Git is needed for source verification and optional plugin tests. Check discovery from the repository root.
 
 ```sh
 nvim --version
 pkg-config --modversion msgpack-c
 swift --version
+python3 --version
+git --version
 ```
 
 On x86_64 Omarchy without Swift, use the repository-local bootstrap. Host prerequisites include `gcc`, `curl`, `libarchive` (bsdtar), `pkgconf`, `neovim` and `msgpack-c`. No sudo or shell profile edits are needed by the script.
@@ -17,11 +19,13 @@ On x86_64 Omarchy without Swift, use the repository-local bootstrap. Host prereq
 source .toolchain/env.sh
 ```
 
-The script puts the [Swift 6.4.3 Ubuntu 24.04 toolchain](https://www.swift.org/install/linux/ubuntu/24_04/) under ignored `.toolchain/`. The release archive's pinned SHA-256 was recorded after [signature verification](https://www.swift.org/install/linux/tarball/) with Swift's 6.x key. When absent on the host, `libncurses.so.6` and `libxml2.so.2` are extracted locally. The ncurses package is checksum-pinned. The XML package uses the current Arch package database's SHA-256. Allow about 5 GB including the download. Source the generated file in each new shell. Rerun the script after moving a checkout.
+The script downloads the [Swift 6.4.3 Ubuntu 24.04 toolchain](https://www.swift.org/install/linux/ubuntu/24_04/) into ignored `.toolchain/`. The release archive's pinned SHA-256 was recorded after [signature verification](https://www.swift.org/install/linux/tarball/) with Swift's 6.x key. When absent on the host, `libncurses.so.6` and `libxml2.so.2` are extracted locally. The ncurses package is checksum-pinned. The XML package uses the current Arch package database's SHA-256. Allow about 5 GB including the download. Source the generated file in each new shell. Rerun the script after moving a checkout.
 
-On a Mac, install full Xcode with Swift 6, select its command-line tools and install [Homebrew](https://brew.sh/). See [Mac verification](#mac-verification) below.
+On a Mac, follow [checkout and Xcode setup](macos-acceptance.md#verify-main), then [Mac verification](#mac-verification).
 
 ## Routine checks
+
+On Linux or macOS, the default probe prints `PicoVim via init.lua` and exits cleanly. Its demo prints 01 Source through 10 Day. The probes and ordinary tests use isolated profiles, need no network after setup and leave the system clipboard alone. The [release samplers](performance.md#reproduce-the-linux-probe) require Linux.
 
 ```sh
 swift build -j 2 -Xswiftc -warnings-as-errors
@@ -51,7 +55,7 @@ The same [Lua demo](../Sources/IsolatedNeovim/Demo.lua) drives the window and th
 
 ## Plugin compatibility
 
-The ordinary suite stays offline. Run `./Scripts/verify-plugins` with Git, Python 3, Swift and network access to fetch [locked commits](../Tests/Fixtures/plugins.lock) into a disposable directory. On Mac, `PICOVIM_VERIFY_PLUGINS=1 ./Scripts/verify-macos` adds both UI modes in debug and release. CI uses this path. Without the dependencies, the pinned suite reports a skip.
+The ordinary suite stays offline. Run `./Scripts/verify-plugins` with Git, Python 3, Swift and network access to fetch 19 [locked commits](../Tests/Fixtures/plugins.lock) into a disposable directory and exercise the debug scenarios. On Mac, `PICOVIM_VERIFY_PLUGINS=1 ./Scripts/verify-macos` adds both UI modes in debug and release. CI uses this path. Without `PICOVIM_PLUGIN_ROOT`, [PinnedPluginTests](../Tests/PicoVimCoreTests/PinnedPluginTests.swift) reports a skip even if the summary counts the parameterized test. An invalid configured cache is an error.
 
 For local repeats, create a fresh directory with `./Scripts/verify-plugins --prepare-only "$PWD/.toolchain/plugins"`. Export `PICOVIM_PLUGIN_ROOT="$PWD/.toolchain/plugins"` and run `swift test --filter PinnedPluginTests`. Repeat with `PICOVIM_PLUGIN_UI=composed`. Use only a trusted cache. Each [scenario](../Tests/Fixtures/plugins.lua) has its own home, working files and runtime path. Native mode exercises the session's tabline negotiation and workspace events. A custom tabline stays in Neovim.
 
@@ -72,7 +76,7 @@ These checks cover the selected interaction and redraw, not full plugin compatib
 
 The offline suite exercises the built-in Lua Tree-sitter parser, completion, command-line mappings and Neovim's LSP client. The [test peer](../Tests/Fixtures/lsp-peer.py) requires Python 3, speaks stdio only and returns hover text for the disposable file it received through `didOpen`. The test checks attachment, the rendered hover and its dismissal. Run this subset with `swift test --filter PluginSurfaceTests`.
 
-[`verify-linux`](../Scripts/verify-linux) runs strict formatting, debug builds, the suite and both probes, 15 independent full repeats, release builds and tests, then both sanitizers. Extra absolute paths add debug matrix entries. Each installation needs its matching runtime. On this checkout, the extra [Neovim releases](https://github.com/neovim/neovim/releases) are unpacked under the ignored `.toolchain` directory. The bootstrap installs Swift only.
+[`verify-linux`](../Scripts/verify-linux) runs strict formatting, a warnings-as-errors debug build, the suite and both probes, 15 independent test repeats, a release build and tests, then both sanitizers. Extra absolute paths add debug matrix entries. The bootstrap installs Swift only. The examples assume Neovim 0.12.6 at `/usr/bin/nvim` and three additional [Neovim releases](https://github.com/neovim/neovim/releases) with matching runtimes unpacked under ignored `.toolchain/nvim-VERSION/`. These installations are absent from a fresh clone. Adjust paths to the actual installations.
 
 ```sh
 ./Scripts/verify-linux                                  # current nvim
@@ -101,16 +105,7 @@ ASAN_OPTIONS=detect_leaks=1 PICOVIM_VERIFY_PLUGINS=1 PICOVIM_FULL_MATRIX=1 \
 
 ## Mac verification
 
-The package declares macOS 13. The [Actions workflow](../.github/workflows/macos.yml) targets macOS 15 on pushes to `development/macos-integration`. The deployment floor needs its own test. Install full Xcode with Swift 6 and finish its first launch. Use the native Homebrew installation for the machine.
-
-```sh
-export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-brew install neovim msgpack pkgconf python
-export PKG_CONFIG_PATH="$(brew --prefix msgpack)/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
-./Scripts/verify-macos
-swift run picovim --demo
-swift run picovim --smoke
-```
+Use the [MacBook guide](macos-acceptance.md#run-automated-checks) for the full and offline commands, launch modes and desktop checks. The [Actions workflow](../.github/workflows/macos.yml) runs on `macos-15` for pull requests, manual dispatch and pushes to `development/macos-integration` only. A direct push to `main` needs a separate authorized dispatch. Match the run's head SHA to the tested commit. Check the job log or its seven-day `macos-verification` artifact on failure. The macOS 13 deployment floor needs its own test.
 
 [`verify-macos`](../Scripts/verify-macos) reports the OS, architecture, RAM, toolchain, editor, SDK, [MessagePack](https://formulae.brew.sh/formula/msgpack) flags and linked libraries. Debug and release each require both probes, all portable tests, the [bitmap tests](../Tests/PicoVimMacTests/RendererTests.swift) and [native input tests](../Tests/PicoVimMacTests/InputAdapterTests.swift). The live renderer test draws ten scenes and a reset at 1× and 2×. Release also records bounded interaction and bitmap workloads.
 

@@ -1,77 +1,123 @@
 # MacBook acceptance
 
-**Start from `development/macos-integration`.** The [hosted runs](https://github.com/gongahkia/picovim/actions/workflows/macos.yml?query=branch%3Adevelopment%2Fmacos-integration) build the app, launch isolated windows and exercise real Neovim on Apple Silicon. Physical input, visual quality and 8 GB performance still need inspection. Use the old M2B archive only for recovery.
+Start with [the handoff](handoff.md). Use the physical keyboard, trackpad and display where available. The [hosted Mac run](https://github.com/gongahkia/picovim/actions/runs/49061141214) exercised an inactive, non-key window. Its driver invoked installed menu actions directly. The first desktop priority is real Command-key delivery after focus changes.
 
-## Get the right source
+## Verify main
 
-For development use a fresh checkout. Compare the printed SHA with the handoff message. If the branch has moved, inspect the intervening commits before testing.
-
-```sh
-git clone --branch development/macos-integration --single-branch https://github.com/gongahkia/picovim.git picovim-integration
-cd picovim-integration
-git rev-parse HEAD
-git status -sb
-```
-
-For an offline source copy, transfer the entire `PicoVim-Integration-20261213` directory from Linux Downloads to Mac Downloads. Compare the digest with the handoff message. Extract into a new directory only after both checks succeed. The archive has a Git commit ID in its tar header and no Git history.
+For a fresh checkout, run this in a directory without a `picovim` child. Use the default branch.
 
 ```sh
-cd "$HOME/Downloads/PicoVim-Integration-20261213"
-shasum -a 256 -c picovim-integration-20261213.tar.gz.sha256 &&
-  dest=$(mktemp -d "$HOME/Downloads/picovim.XXXXXX") &&
-  gzip -dc picovim-integration-20261213.tar.gz > "$dest/source.tar" &&
-  git get-tar-commit-id < "$dest/source.tar"
-# Compare the printed commit with the expected commit, then extract.
-tar -xf "$dest/source.tar" -C "$dest" && cd "$dest/picovim-integration-20261213"
+git clone https://github.com/gongahkia/picovim.git picovim && cd picovim
 ```
 
-## Reproduce the hosted check
+For an existing checkout, start at its root. Inspect `git status`, `git worktree list` and `git remote -v`. Continue only with a clean `main` tracking this repository and no operation in progress. If there are local edits, a different branch, local-only commits, missing history or a different origin, leave them intact and use a fresh clone elsewhere.
 
-Finish first launch of full Xcode with Swift 6. Use Homebrew for the current architecture. Git and Python 3 are needed for the integration tests. If needed, set `PICOVIM_NVIM` to an absolute executable path. The optional plugin check fetches [locked revisions](../Tests/Fixtures/plugins.lock) into a temporary directory.
+Run this check for either path. Stop on any error. It fetches the published branch, checks the known implementation, permits only a fast-forward and prints the revision to record.
+
+```sh
+(
+  set -eu
+  case "$(git remote get-url origin)" in
+    https://github.com/gongahkia/picovim|https://github.com/gongahkia/picovim.git|git@github.com:gongahkia/picovim.git) ;;
+    *) echo "Check origin before continuing" >&2; exit 1 ;;
+  esac
+  test "$(git branch --show-current)" = main
+  test -z "$(git status --porcelain --untracked-files=all)"
+  git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
+  git merge-base --is-ancestor 64d8c0d19b20b189f9c8359ea884c6d7ba5eda15 origin/main
+  git merge-base --is-ancestor HEAD origin/main
+  git merge --ff-only origin/main
+  test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+  git ls-files --error-unmatch AGENTS.md CLAUDE.md docs/handoff.md docs/macos-acceptance.md Scripts/verify-macos
+  test -x Scripts/verify-macos
+  git log -1 --format='%H %s'
+  git status -sb
+)
+```
+
+Read the updated [engineering rules](../AGENTS.md) and [handoff](handoff.md) before acting. Keep changes local unless the owner authorizes publication for this session.
+
+## Set up macOS
+
+Finish first launch of full Xcode with Swift 6, SwiftPM and the macOS SDK. Install [Homebrew](https://brew.sh/) for the machine's architecture. Use its shell environment. Adjust `DEVELOPER_DIR` for a differently named Xcode. The package targets macOS 13. The verified hosted combination was macOS 15.8.3 arm64, Xcode 16.4 and Swift 6.1.2.
 
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+sw_vers
+uname -m
+sysctl hw.memsize
+xcode-select -p
 xcodebuild -version
+xcrun --sdk macosx --show-sdk-version
+xcrun --find swift
 swift --version
 brew install neovim msgpack pkgconf python
 export PKG_CONFIG_PATH="$(brew --prefix msgpack)/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 pkg-config --modversion msgpack-c
+pkg-config --cflags --libs msgpack-c
+git --version
+python3 --version
 nvim --version
-swift build -j 2 -Xswiftc -warnings-as-errors
-swift build -c release -j 2 -Xswiftc -warnings-as-errors
+```
+
+Git and Homebrew need network access for setup. Python 3 runs the LSP fixture, plugin fetcher and smoke watchdog using its standard library. The Homebrew formula is `msgpack`. SwiftPM looks for `msgpack-c` and `msgpack.h`. The verification script also sets the pkg-config path for its own subprocesses.
+
+## Run automated checks
+
+Run from the package root in a logged-in Mac session. Check that `PICOVIM_COMMAND_KEYS` and `PICOVIM_NVIM` are unset unless testing overrides. Start with the full check. It fetches 19 [locked revisions](../Tests/Fixtures/plugins.lock) from GitHub, runs them in temporary profiles and removes the checkouts. The following commands are alternatives.
+
+```sh
 PICOVIM_VERIFY_PLUGINS=1 ./Scripts/verify-macos
 ```
 
-[The script](../Scripts/verify-macos) reports system details, checks both builds, tests, probes, live window launches and clean child exit. Run it without the plugin flag for offline checks. Failure triage starts with `swift test -j 2 --filter 'InputAdapterTests|RendererTests|TabStripTests'`, `swift run picovim-probe --demo` or `swift run picovim --smoke-test --tabs`. Repeat with `--workspaces` and `--no-tabs`. Record the first failing stage, file and line, OS, architecture, Xcode, Swift, Neovim, scale, input source and exact keys.
+Offline after installation, explicitly clear any plugin cache settings. Report the one skipped parameterized test and its 13 cases.
 
-## Source map and switches
+```sh
+env -u PICOVIM_PLUGIN_ROOT -u PICOVIM_PLUGIN_UI PICOVIM_VERIFY_PLUGINS=0 ./Scripts/verify-macos
+```
 
-- [Application](../Sources/PicoVimApp/Application.swift) owns the menus. [EditorWindowController](../Sources/PicoVimApp/EditorWindowController.swift) owns a single [WindowSession](../Sources/PicoVimPresentation/WindowSession.swift) and handles asynchronous refusal of Close or Quit. [ApplicationSmoke](../Sources/PicoVimApp/ApplicationSmoke.swift) exercises that same window unattended.
-- [EditorView](../Sources/PicoVimMac/EditorView.swift) handles AppKit events and marked text. [KeyboardAdapter](../Sources/PicoVimMac/KeyboardAdapter.swift), [Composition](../Sources/PicoVimPresentation/Composition.swift) and [Pointer](../Sources/PicoVimPresentation/Pointer.swift) separate conversion from delivery. Keys, [clipboard commands](../Sources/PicoVimCore/Editing.swift), pointer and tab actions share one bounded queue. `PICOVIM_COMMAND_KEYS=neovim swift run picovim --smoke` gives Command chords to Neovim. Menu actions remain available.
-- [RPCConnection](../Sources/PicoVimCore/RPCConnection.swift) serializes the protocol. [GridRenderer](../Sources/PicoVimMac/GridRenderer.swift) draws complete frames. [Workspace](../Sources/PicoVimCore/Workspace.swift) observes changes on demand. [TabStrip](../Sources/PicoVimMac/TabStrip.swift) uses real handles. [FileStripLayout](../Sources/PicoVimPresentation/FileStripLayout.swift) reserves space in grid 1 and maps pointer and candidate positions back to the same bands.
-- `--tabs` requests both levels. `--workspaces` requests the top bar only. `--no-tabs` restores the composed UI and disables the observer. Normal launch defaults to composed. Smoke defaults to both. The demo always uses the composed grid. Custom tablines take priority. Interior strips can disappear briefly during floats, completion and command entry. Mixed splits can leave space above the taller split's status line.
-- The hosted toolchain needed Darwin Core Graphics geometry imports, explicit access on package-level overrides and a targeted `@preconcurrency NSTextInputClient` conformance for Objective-C callbacks. Keep AppKit on the main actor. Recheck SDK isolation diagnostics, Homebrew library architecture and deployment availability on other Xcodes, Intel and macOS 13. The hosted run covers one OS and SDK.
+Expect [the script](../Scripts/verify-macos) to exit zero after warnings-as-errors debug and release builds, probes, portable and native tests, three launches per build, plus release interaction and bitmap samples. With plugins, expect 128 tests per build at the baseline and a separate composed plugin pass. Look for six `Verified smoke profile and child cleanup` lines. The unattended driver uses a private pasteboard. See [test coverage](testing.md#mac-verification) for what it asserts.
 
-The [hosted smoke test](https://github.com/gongahkia/picovim/actions/runs/49060745596) logged an inactive app and non-key window. The driver resolves installed menu actions against its own first responder or window in that case. It checks both refused Close and refused Quit before Save and the successful Quit. Verify physical Command chords and menu focus separately on this Mac.
+## Launch modes
+
+Quit each session before the next. The demo and both smoke modes load a temporary home, configuration and files. They need no downloads. Their files disappear on normal exit, even after saving. **Interactive Copy and Cut replace the system clipboard.** Only paste known disposable text. Normal launch loads the user's actual configuration and plugins, which can write state or access the network.
+
+| macOS command | Expected result |
+| --- | --- |
+| `swift run picovim --demo` | Space advances [ten rendering scenes](../Sources/IsolatedNeovim/Demo.lua). Always uses Neovim's composed grid. |
+| `swift run picovim --smoke` | Interactive [disposable workspace](../Sources/IsolatedNeovim/Smoke.lua) with normal typing, both native strips and system clipboard. |
+| `swift run picovim --smoke-test --tabs` | Automated window and private pasteboard. Check for `PicoVim native smoke passed`. Use the full script for timeout and cleanup assertions. |
+| `swift run picovim --smoke --workspaces` | Only the native workspace bar. Use `swift run picovim --smoke --no-tabs` for fully composed UI. |
+| `PICOVIM_COMMAND_KEYS=neovim swift run picovim --smoke` | Pass Command chords to Neovim. Try `:nnoremap <D-s> <Cmd>SmokeTheme<CR>` in this session. ⌘S should change theme. Use the menus to save or quit. |
+| `PICOVIM_NVIM="$(brew --prefix neovim)/bin/nvim" swift run picovim --demo` | Select an absolute executable explicitly. Invalid overrides fail without falling back. |
+| `swift run picovim` or `swift run picovim --no-tabs` | Real configuration, composed UI and system clipboard. Try only after isolated checks. |
+| `swift run picovim --tabs` or `swift run picovim --workspaces` | Real configuration with both levels or just workspaces. A custom `tabline` takes priority. |
+
+For hardware measurements build first, then run the executable directly. Keep the SwiftPM resource bundle beside it.
+
+```sh
+swift build -c release -j 2 -Xswiftc -warnings-as-errors
+bin="$(swift build -c release --show-bin-path)"
+printf '%s\n' "$bin/picovim"
+"$bin/picovim" --smoke
+```
 
 ## Desktop checklist
 
-Both commands below use temporary files. Quit each window before the next command. Interactive Copy and Cut change the **system clipboard**. The unattended check uses a private pasteboard.
+Run the demo, then interactive smoke. Record each item as passed, failed or untested in the [session record](handoff.md#session-record). If desktop automation is unavailable, ask the user only for the remaining physical observations.
 
-```sh
-swift run picovim --demo
-swift run picovim --smoke
-```
+- [ ] **Demo.** Check 01 Source, then press Space for Cursor, Edit, Highlight, Scroll, Buffer, Resize, Float, Dismiss and Day. One more Space resets. Switch apps to check the inactive cursor outline. Inspect Retina baselines, long columns, CJK, combining accents, emoji, available Nerd Font glyphs, bold, italic, reverse, undercurl and strike. Check no stale pixels after the float, theme change, rapid resize, minimize/restore or full screen. Cross displays if possible.
+- [ ] **Focus and real shortcuts.** In smoke, note `:echo getpid() getcwd()` for cleanup. Click the `notes.txt` workspace, return with `gt`, switch apps with ⌘Tab and return. Without clicking the grid, type `gg0vl` in the left split to select the first two hyphens. Press ⌘C, Escape, `A`, ⌘V, Escape. Expect `-- PicoVim input--`. ⌘Z removes the suffix, ⇧⌘Z restores it and ⌘S clears the modified marker. Switch files via the strip and return. Repeat without clicking the grid, expecting two more hyphens. If a chord fails, compare the menu item.
+- [ ] **Protect edits.** Back in `left/input.lua`, switch apps and return. Type `ggA keep-W`, then press physical Escape and immediately ⌘W. Expect refusal. Choose **Return to Editor**, confirm the suffix and continue typing. Type `ggA keep-Q`, Escape then ⌘Q immediately. Require the same recovery. Save with ⌘S and verify `:echo getline(1) ==# readfile(expand('%:p'))[0]` prints `1`. Use `:wa` if other fixture files changed. Quit successfully. In Terminal substitute the recorded values in `ps -p PID` and `test ! -d DIRECTORY`. Expect no child and no directory. Repeat a clean Close. Run [isolated startup and failure checks](testing.md#disposable-startup-and-exit-checks) separately.
+- [ ] **Input and composition.** Reopen smoke. Type `i` then the literal five characters `<Esc>`. Stay in Insert until physical Escape. Try `i` then `jk`, `R` and Escape for bar, horizontal and block cursors. Check repeat, actual keyboard layouts, Option, dead keys, accents and emoji. Commit and cancel with each installed Chinese, Japanese and Korean input method. Expect underlined provisional text, candidates at the cursor after resize and exactly one committed string. Earlier-buffer reconversion is unsupported.
+- [ ] **Clipboard and files.** In a fresh smoke session, use `:pwd` to locate its files. On `notes.txt`, try ⌘A, ⌘X and ⌘V. Check multiline text, Undo, Redo and Save. Try `:setlocal readonly` and expect Paste to refuse. Restore with `:setlocal noreadonly`. Test ⌘N and ⌘O using only [fixture files](../Sources/IsolatedNeovim/Smoke.lua) under that workspace path.
+- [ ] **Pointer and terminal.** Click both splits, drag a selection across an edge, double/triple click and try right/middle buttons if present. Drag the separator. Narrow the split until a line overflows. Scroll horizontally and vertically with momentum. Verify `:set mouse=` disables grid interaction and `:set mouse=a` restores it. Use `:SmokeTerminal` to paste known text into `cat`. Leave terminal mode with `Ctrl-\` then `Ctrl-N`. Use `:bd!` only on that disposable terminal.
+- [ ] **Two tab levels.** In a fresh smoke workspace compare `gt`, `Ctrl-W h`, `Ctrl-W l`, Ctrl-N and native selection. Check duplicate `input.lua` labels. Select the left file in the right split, edit it and see both views update. Close File must be unavailable while modified and while shared after saving. Switch only one view back. Create a workspace with +, use Move Left/Right, test overflow and close the clean extra workspace. Verify the original layout and [close policy](product.md#closing-a-visual-file-tab).
+- [ ] **Mixed splits and fallback.** `:SmokeHorizontal` adds a split. Ctrl-P or F6 toggles a float, Space then `t` changes theme. Toggle `:SmokeTabline` and `:SmokeBar` separately, repeating each to restore. Expect the custom tabline to replace native controls and the winbar to suppress file strips. Check aligned clicks, readable status lines, float dismissal and returning interior strips. Compare `--workspaces` and `--no-tabs`.
+- [ ] **Daily setup and release sample.** After isolated checks, use normal launch with disposable files. Compare the usual keymaps, plugin pickers, completion, status line and floats with terminal Neovim. Leave dotfiles and personal files untouched. Record [release measurements](performance.md#mac-acceptance-plan) on the actual machine, including any unmatched conditions.
 
-- [ ] Inspect initial draw, focus and inactive cursor, menus, minimize, restore, full screen and repeated launches. Press Space through all ten demo scenes and reset. Check long columns, baselines, CJK, combining marks, emoji, installed Nerd Font, decorations, light/dark themes, splits, scrolling and float dismissal. Resize quickly and cross displays if available.
-- [ ] In [smoke](../Sources/IsolatedNeovim/Smoke.lua) type `i`, literal `<Esc>`, emoji, Option characters, repeated keys, then physical Escape. Check `jk` exits Insert, `R` changes cursor, Space then `t` switches theme, Ctrl-P or F6 toggles a float and Ctrl-N cycles files. Try an alternate keyboard layout and Command passthrough.
-- [ ] Commit and cancel dead keys, Chinese, Japanese and Korean text. Check provisional styling, candidate location after resize, one commit and no duplicate text. Only the live marked span supports replacement. Earlier-buffer reconversion is outside this implementation.
-- [ ] Check click, drag across an edge, double/triple click, contextual and middle click, separator drag, horizontal and vertical precision scrolling and momentum. Verify `:set mouse=` then `:set mouse=a`. Use `:SmokeTerminal` to paste into `cat`. Leave terminal mode with `Ctrl-\` then `Ctrl-N`, and use `:bd!` on that disposable terminal only.
-- [ ] Check [Mac commands](product.md#mac-commands) with a Visual selection, Unicode and multiline text. Try Save, New and Open using only fixture files. Inspect refusal on read-only text. Check `gt`, Ctrl-W then `h` or `l`, native create, select, move, overflow, hover, close and modified indicators. Show one `input.lua` in both splits, edit it and check both views. Closing a shared or modified file should be unavailable.
-- [ ] Try `:SmokeHorizontal`, `:SmokeTabline` and `:SmokeBar`. Use the same commands again to toggle the bars back. Close the extra split or reopen smoke. Verify clicks land on the drawn cells, status lines remain readable and plugin UI takes precedence. Compare the three tab policies.
-- [ ] Type an edit, Escape then ⌘W or ⌘Q immediately. Verify refusal preserves it. Save with `:wa` and retry. Follow the [isolated failure checks](testing.md#mac-verification) for startup errors, prompt cancellation, repeated close during launch or resize, unexpected child exit and PID cleanup. Never inject faults into the user's session.
-- [ ] Record [release measurements](performance.md#mac-acceptance-plan) separately from visual observations. Only after isolated checks, try normal launch against the user's usual configuration without changing dotfiles or personal files.
+## If a check fails
 
-## Prompt for Claude
-
-> In PicoVim on `development/macos-integration`, read AGENTS.md, docs/handoff.md and docs/macos-acceptance.md. Verify the source identity and run the full Mac script, then exercise both desktop modes and the checklist on this MacBook. Reproduce and correct demonstrated failures with focused tests. Preserve normal Neovim configuration, unsaved edits and the composed fallback. Record exact environment, results, native measurements and anything still unverified. Keep changes local. No license, packaging or scope expansion.
+- Check `xcrun --find swift` against `command -v swift`. Resolve a Command Line Tools-only selection with full Xcode and `DEVELOPER_DIR`. Compare `uname -m`, `brew --prefix`, `pkg-config --variable=libdir msgpack-c` and the script's `otool -L` output for mixed architectures. Confirm `python3` and the selected Neovim are on `PATH`. Use `PICOVIM_NVIM` with the matching runtime if needed.
+- Separate a fetch failure from a failing interaction using the offline command. For a renderer or input failure run `swift test -j 2 --filter 'InputAdapterTests|RendererTests|TabStripTests'`. Compare `swift run picovim-probe --demo` with the live demo. For launch failures repeat `--smoke-test` with each tab policy. Keep the first failed stage and diagnostic. Standalone exit status alone is insufficient.
+- Record the smallest reproducible sequence, expected and actual behavior, OS, architecture, versions, tab mode, keyboard layout and scale. Reproduce before changing code, add a focused regression test, then rerun that check, the Mac script and the failing desktop action. Mark unavailable hardware or input methods untested. Never weaken checks or force a user's editor to quit.

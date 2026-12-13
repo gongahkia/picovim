@@ -1,6 +1,12 @@
 # PicoVim engineering guide
 
-Read [the handoff](docs/handoff.md) and [roadmap](docs/roadmap.md) before changing scope. Check `Package.swift`, relevant scripts and `git status -sb`. Preserve concurrent edits. Keep the diff focused and use the repository formatter.
+Start with the [living handoff](docs/handoff.md) and [MacBook acceptance guide](docs/macos-acceptance.md). The handoff sets the next task. The [roadmap](docs/roadmap.md) defines when a milestone is done.
+
+## Resuming work
+
+1. Read the repository instructions and latest handoff. Check `git status -sb`, the current commit, [Package.swift](Package.swift), the relevant scripts, code and tests. Preserve concurrent edits. Use the handoff's evidence to locate the highest-priority unfinished task within the owner's request.
+2. Verify the assumptions, reproduce the issue and make the smallest coherent change. Add a focused regression test, then run the relevant wider checks. Continue through reversible steps. Ask about consequential owner decisions or genuine blockers.
+3. Before stopping, refresh the handoff with changes, relevant commits, exact checks and results, open defects, untested conditions and one concrete next action. Keep stable procedures in the linked guides. Omit personal paths, configuration, credentials and conversations. A previous publication request grants no standing permission to push, merge or release.
 
 ## Invariants
 
@@ -8,7 +14,7 @@ Read [the handoff](docs/handoff.md) and [roadmap](docs/roadmap.md) before changi
 - Neovim owns text, editing, modes, buffers, windows and tabpages. Use public APIs. Never modify a user's Neovim configuration or silently discard edits.
 - Launch `nvim --embed` with the normal environment in production. The demo, probes and integration tests use `Sources/IsolatedNeovim` and disposable profiles. Never substitute headless startup for an embedded UI test.
 - Keep `PicoVimCore` and `PicoVimPresentation` independent of AppKit, SwiftUI, Core Text and Metal. Keep AppKit on the main actor. No cell views, browser engine, GUI for Linux, plugin replacements or alternative editor state.
-- Consume RPC traffic in order. Keep mutable connection state on its serial queue. Publish only at `flush`. A slow consumer may miss snapshots, never individual deltas needed to construct them.
+- Consume RPC traffic in order. Keep mutable connection state on its serial queue. Publish only at `flush`. A slow consumer may miss complete snapshots. Apply every underlying delta. Keep input ordered and bounded, advance only by acknowledged bytes and never replay accepted input.
 - Workspace tabs are tabpages. Each split projects the same listed buffers. Follow [the close policy](docs/product.md#closing-a-visual-file-tab). Keep the Neovim-composited fallback.
 - Mac-specific claims require a real Mac and Xcode. Distinguish protocol timings from visible latency and record measurement conditions.
 
@@ -27,4 +33,4 @@ git diff --check
 
 Reproduce failures before patching. Start with a filtered suite, then run broader checks. Keep real-process tests bounded and wait for observable state. Never weaken validation to make a test pass. Include release or sanitizer checks for changes to transport, memory ownership or performance.
 
-Keep the project documents short and current. At each milestone update the handoff with implemented behavior, exact versions, commands, test counts, failed or unavailable checks, limitations and the next milestone. Report verified outcomes first. Label inferences and leave product or licensing decisions to the owner when consequential.
+Use the repository formatter. Report verified outcomes first, including versions, counts and any failures or skips. Separate Linux, hosted macOS and physical desktop evidence. Label inferences and leave licensing and release decisions to the owner.
