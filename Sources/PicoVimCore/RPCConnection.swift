@@ -35,6 +35,14 @@ final class RPCConnection: @unchecked Sendable {
     private var workspaceRevision: UInt64 = 0
     let (workspaceChanges, workspaceSink) = AsyncStream<UInt64>.makeStream(bufferingPolicy: .bufferingNewest(1))
 
+    // Read existing sequence numbers at probe boundaries without instrumenting
+    // individual keystrokes or issuing another Neovim request.
+    func activity() async -> (requests: Int, workspaceInvalidations: UInt64) {
+        await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: (self.nextID, self.workspaceRevision)) }
+        }
+    }
+
     func workspaceIsCurrent(_ revision: UInt64) async -> Bool {
         await withCheckedContinuation { continuation in
             queue.async { continuation.resume(returning: self.terminal == nil && revision == self.workspaceRevision) }

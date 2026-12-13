@@ -8,6 +8,7 @@ The target is an 8 GB MacBook. Set budgets from repeated measurements against th
 swift build -c release -j 2
 ./Scripts/measure-linux
 ./Scripts/measure-linux --presentation
+./Scripts/measure-linux --interaction
 ```
 
 The optional sampler uses Python 3's standard library and Linux `/proc`. It launches the release binary directly. The 80×24 probe uses an isolated configuration with a single normal-mode mapping, no external plugins and no language servers.
@@ -16,6 +17,7 @@ The optional sampler uses Python 3's standard library and Linux `/proc`. It laun
 - Start a monotonic clock just before launching Neovim. Record the first complete frame observed by Swift. Immediately send `<F6>` and record its RPC acknowledgement from launch, then measure from sending the key to receiving the matching text in a complete frame. These exclude Swift process startup, profile creation, rendering and display refresh.
 - Start a separate idle session. After one second, sample CPU tick deltas for roughly ten seconds. Read resident set size (RSS) and proportional set size (PSS) for the client and its descendants. Summing RSS double-counts shared pages. Zero observed ticks means activity fell below this sample's resolution.
 - In another session create a 10,000,000-byte ASCII file with 100,000 lines and wrapping disabled. File generation is outside the timer and leaves the file cache warm. Measure `:edit` to the first matching frame. Send one `<C-e>` at a time and verify the expected top row at every step. Report the first 2,000 and following 18,000 scrolls separately. Allow six seconds at each checkpoint before sampling memory. This measures a bounded serial workload, with no claim about smooth animation or multi-hour stability.
+- `--interaction` runs two tabpages with 10, 100 and 1,000 listed buffers, including many duplicate basenames. Alternate 2,000 single inserts and backspaces in an already modified buffer through `WindowSession`. Wait for the matching cell and cursor in each portable `Screen`. Sample the transport's request and invalidation sequence numbers without issuing RPCs. With native tab observation enabled, also measure 100 `gt` switches through delivery of the matching projection and 100 fresh projection builds from one snapshot. Memory checkpoints use fresh profiles and include the reader and current projection. No AppKit drawing or display time is included.
 
 ## M1 Linux baseline · 12 December 2026
 

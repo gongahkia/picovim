@@ -3,7 +3,7 @@ import IsolatedNeovim
 import PicoVimCore
 import PicoVimPresentation
 
-private struct Timing: Encodable {
+struct Timing: Encodable {
     let medianMS: Double
     let p95MS: Double
 
