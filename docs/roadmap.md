@@ -1,28 +1,40 @@
 # Roadmap
 
-The [handoff](handoff.md) separates implemented functionality from desktop acceptance. Linux exercises the portable code on Neovim 0.10.4, 0.11.7, 0.12.6 and 0.13.0. Hosted macOS exercises the portable and native paths with Homebrew Neovim. [Physical Mac checks](macos-acceptance.md) remain open.
+Use the [handoff](handoff.md) for current results and the next task. Implementation, automated verification, desktop acceptance and a daily-driver decision are separate. V1 targets macOS. Linux exercises portable code. The [product](product.md) and [decision history](decisions.md) explain the constraints.
 
-| Milestone | Implemented | Verification and remaining work |
+## M0–M5
+
+| Milestone | Delivered | Acceptance and next decision |
 | --- | --- | --- |
-| M0 | Independent design, reference review, embedded startup and protocol trace. | Validated on Linux |
-| M1 | Swift process, RPC, line grid, flush snapshots, input, state, shutdown and probe. | Linux and hosted Mac |
-| M2A | Geometry, highlights, text runs, cursor modes, frame ordering, resize, lifecycle and demo. | Linux and hosted Mac |
-| M2B | AppKit window, Core Text and Core Graphics. | Hosted debug and release, live app and ten-stage bitmap checks at two scales. Desktop appearance, lifecycle and hardware baseline pending. |
-| M3A | Layout-aware key routing, literal text and ordered, bounded input. | Both platforms. Check physical layouts, reserved chords, dead keys and repeat. |
-| M3B | Mode-aware clipboard and menu actions, protected close and Command passthrough. | Both platforms, including private Mac pasteboard. Check system pasteboard and menus. |
-| M3C | Buttons, drags, repeated clicks, modifiers, horizontal and vertical scrolling, precision deltas and momentum. | Real Neovim and synthetic AppKit click. Check physical pointer, trackpad and separator drag. |
-| M3D | Provisional text, local UTF-16 ranges, candidate anchoring and single commit. | Portable and AppKit callback tests. Real input methods pending. Earlier-text reconversion deferred. |
-| M3E | Disposable interactive profile with mappings, prompts, terminal, theme and UI overrides. | Linux, hosted Mac and six live launches. Check the normal user environment separately. |
-| M4A | Revisioned state, stable handles, targeted selection and safe close. | Real Neovim, including rapid changes, skipped updates and autocommands during close. |
-| M4B | Opt-in native workspace controls, overflow, contextual actions and custom tabline fallback. | Mac buttons and live window tested. Inspect interaction and appearance. |
-| M4C | Opt-in file strips with shared buffers, split-specific selection and reserved space in grid 1. | Portable and Mac geometry, bitmap and button tests. Inspect mixed splits and transient overlays. |
-| M5A | Composed plugin UI, LSP hover, Tree-sitter highlighting, completion and command-line fixtures. | Linux and hosted Mac. Confirm real plugin presentation. |
-| M5B | [13 pinned interactions](testing.md#plugin-compatibility) with and without native tabline support. | Scoped coverage on both platforms. Additional real configurations and visual parity remain open. |
+| M0 | Independent design, embedded startup and protocol trace. Complete. | The real embedded UI reached a flush on Linux. Recheck capability negotiation before adopting new UI extensions. |
+| M1 | Swift process, MessagePack-RPC, grid snapshots, state, input, shutdown and probe. Complete. | Linux and hosted Mac suites passed. Preserve ordering, refusal and child cleanup with [integration and lifecycle tests](testing.md#isolation-and-assertions) on transport changes. |
+| M2A | Geometry, highlights, Unicode runs, mode cursors, frame ordering, resize and demo. Complete. | Portable tests and the live ten-stage probe passed on both platforms. Regressions need a frame-level reproduction before renderer changes. |
+| M2B | Native AppKit window, Core Text and Core Graphics. Hosted debug/release, live app and 1×/2× bitmaps passed. | On hardware inspect every demo transition, fallback fonts, scale, resize, focus, startup and clean exit. Resolve clipping, stale cells or lifecycle failures before polish. |
+| M3A | Layout-aware key routing, literal text and an ordered bounded input queue. | Portable and synthetic Mac tests passed. Verify physical layouts, repeat, mappings and immediate Escape before Close. Investigate duplicate or lost input first. |
+| M3B | Mode-aware clipboard and commands, protected quit and Command passthrough. | Private pasteboard and menu actions passed. Verify physical shortcuts and system pasteboard after tab and focus changes. Use `PICOVIM_COMMAND_KEYS=neovim` for mapping conflicts. |
+| M3C | Buttons, drag, modifiers, repeated clicks, precision deltas and momentum. | Embedded mouse tests and synthetic AppKit click passed. Check trackpad, split separators, selection and hit testing at each scale with Neovim's mouse policy. |
+| M3D | Marked text, UTF-16 ranges, candidate anchoring and commit/cancel. | Callback tests passed. Each installed input method must commit once and cancel without edits. Earlier-buffer reconversion is deferred. |
+| M3E | Disposable mappings, commands, prompts, terminal, themes and UI overrides. | Check ordinary startup and the user's actual workflows after the isolated checks. Reproduce any conflict in a disposable fixture before changing routing. |
+| M4A | Revisioned workspace state, stable handles, shared files and safe close. | Integration tests cover reordering, rapid changes, stale state and autocommands. Retain live checks on close even when a plugin suppresses updates. |
+| M4B | Optional native workspaces, overflow, move, close and custom tabline fallback. | Hosted button and window tests passed. Verify clicks, keyboard sync and retained focus/layout after switches. Keep composed UI as default. |
+| M4C | Optional split-local file strips reserving space in grid 1. | Geometry and Mac drawing tests passed. Inspect shared edits, mixed splits, spare space, overlays and clicks. Prefer `--workspaces` or `--no-tabs` on conflict. Revisit multigrid only for demonstrated gaps. |
+| M5A | Composed plugin UI, built-in LSP hover, Tree-sitter, completion and command-line fixtures. | Offline integrations passed. Compare real overlays, input and dismissal with terminal Neovim. Keep plugin UI in Neovim. |
+| M5B | [13 pinned interactions](testing.md#plugin-compatibility) in both tab policies on Linux and hosted Mac. | Exercise the daily plugin set on real projects. Record revisions, actions, visual results and any fallback. Add focused reproductions for conflicts. Coverage remains specific to tested workflows. |
 
-## Later milestones
+## Desktop acceptance
 
-- **M6** — Measure [responsiveness and memory](performance.md) on 8 GB hardware, tune typography and colors, and evaluate Metal only if drawing traces justify it.
-- **M7** — Finder and CLI opening, preferences, packaged-app executable discovery, signing, notarization, recovery and daily-driver trials.
-- **M8** — Evaluate optional native plugin integrations after V1. Preserve original behavior and the composed interface.
+Complete the [MacBook procedure](macos-acceptance.md) on a physical Mac. Require a clean automated run, both interactive modes, physical shortcuts after focus changes, readable rendering, correct shared edits and recoverable save/quit with no orphan. Record the machine, release baseline and real configuration results. Mark unavailable hardware and input sources untested. Keep essential gaps open until checked. A hosted pass alone cannot establish desktop acceptance.
 
-See [product](product.md) for scope. Passing CI alone does not establish interactive macOS compatibility.
+## M6 · Performance and polish
+
+After desktop acceptance, reproduce [release workloads](performance.md#mac-acceptance-plan) on the reference hardware. Compare equivalent Ghostty sessions. Set budgets from repeated samples, identify the dominant costs and change one measured bottleneck at a time. Refine typography, appearance and interaction with side-by-side inspection. Accept improvements when repeat traces and visual checks meet the agreed budgets without editing, memory or energy regressions. Consider Metal only if drawing still dominates missed frames.
+
+## M7 · Daily-driver V1
+
+Add Finder and CLI opening, minimal preferences and packaged discovery of Neovim and native dependencies. Verify paths with spaces, a minimal Finder environment, missing dependencies, startup failure, recovery and safe close in a clean installation. Plan signing, notarization, dependency notices and distribution with the owner.
+
+Propose one week of real editing on the MacBook. Record workflows, blockers, fallbacks, unexpected exits, lost or duplicated input, memory growth and reasons for returning to Ghostty. Require a successful trial, resolved data-safety and daily-workflow blockers, repeatable packaging checks and owner review before calling V1 ready. License, credentials, signing and release decisions belong to the owner. Readiness implies no publication commitment.
+
+## M8 · Optional experiments after V1
+
+Evaluate a specific benefit before prototyping a native Lazy or Telescope integration. Compare the same mappings, custom actions, options and results against the original UI. Proceed only with opt-in behavior and a tested way back to the unmodified plugin. Drop the experiment if parity or reversibility fails.

@@ -173,17 +173,21 @@ The [native smoke driver](../Sources/PicoVimApp/ApplicationSmoke.swift) starts t
 
 These exclude earlier application startup and do not measure compositor submission or visible pixels. The hosted app reported an inactive window. One run per mode cannot establish their relative speed or performance on a physical MacBook.
 
+For the [integrated revision's run 49061141214](https://github.com/gongahkia/picovim/actions/runs/49061141214), the release probe measured 57.409 ms to first flush and 1.017 ms from key to matching flush. The 112×32 bitmap test recorded median / p95 of 0.359 / 0.974 ms at 1× and 0.702 / 1.313 ms at 2× over 100 draws each. These are separate VM samples. Keep them distinct from physical desktop evidence.
+
 ## Mac acceptance plan
 
-After [Mac verification](macos-acceptance.md), run `"$(swift build -c release --show-bin-path)/picovim" --demo` outside SwiftPM. Record the app and its descendants in Instruments. Use physical footprint for Mac memory and keep the Linux PSS series separate. Distinguish time spent preparing the screen, returning from `GridRenderer.draw`, submitting the window frame and actual display. A Neovim flush is earlier than any of those drawing milestones.
+After [Mac verification](macos-acceptance.md), use the [release executable](macos-acceptance.md#launch-modes) outside SwiftPM. Record `git rev-parse HEAD`, `sw_vers`, `sysctl hw.model hw.memsize hw.ncpu`, architecture, tool versions and display settings. Omit serial numbers and private paths. Use `--demo` for repeatable scene changes and `--smoke` for isolated input. For a representative session, run the same Neovim executable, configuration, plugins, project copy and language servers in PicoVim and Ghostty. Match rows, columns, font, scale, power and cache state. Record any differences.
+
+Use Instruments for the app and its descendants. Measure physical footprint on macOS and keep Linux PSS separate. Record the settling and sampling intervals. Repeat the same workload in alternating order. Distinguish a Neovim flush, screen preparation, return from `GridRenderer.draw`, compositor submission and visible pixels. Report only stages the trace actually identifies.
 
 | Metric | Method on a real Mac |
 | --- | --- |
-| Cold and warm startup, input readiness | Separate first launches after reboot from repeated launches. Timestamp process start, UI attachment, first flush, first presented frame and a confirmed mapped edit. Include Finder and CLI launches. |
+| Cold and warm startup, input readiness | Separate first launches after reboot from repeated launches. Timestamp process start, UI attachment, first flush, first presented frame and a confirmed mapped edit where observable. Add packaged Finder and launcher paths in M7. |
 | Idle and incremental memory, idle CPU | Use Instruments and process samples after the same settling interval. Record the GUI alone and the whole tree, including Neovim and each language server. Compare the equivalent terminal session and report the difference with shared-memory accounting. |
 | Input-to-display and scroll responsiveness | Correlate OS input, RPC, flush, drawing and actual presentation. Report p50, p95 and p99, missed refresh intervals and frame pacing during sustained trackpad scroll. |
 | Large files and stability | Test long lines, Unicode, syntax highlighting, repeated edits, split and float churn, idle recovery and a multi-hour session. Track peaks and retained memory across repeated cycles. |
 
-Use terminal Neovim in Ghostty and available native clients such as VimR, Veil, Nvmm and Neovide. Record exact binaries, bundled runtimes, font, scale, refresh rate, power mode, macOS build, profile revision and running jobs. Compare clean, representative plugin-heavy and real daily profiles separately. Report unmatched conditions and variability before proposing any budget or renderer change.
+Compare clean, plugin-heavy and real daily profiles separately. Include other native clients only if available and comparable. Append dated results here with sample counts, units, refresh rate, profile and job details, variability, unmeasured stages and links to relevant commits. Summarize blockers in the [handoff](handoff.md#session-record) before proposing budgets.
 
 Consider Metal only if traces repeatedly attribute missed display deadlines to drawing after checking run batching, glyph cache behavior and damage tracking. Compare the same frames for typography, tail latency, GPU and CPU cost, energy and total memory on the reference Mac before switching renderers.

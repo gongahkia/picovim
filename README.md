@@ -19,7 +19,7 @@ Run `:vsplit` and change a line. Both views of the file should update. Switch wo
 - A [Swift](https://www.swift.org/) core sends input over [MessagePack-RPC](https://neovim.io/doc/user/api/) and assembles the screen Neovim sends back.
 - One AppKit view draws Neovim's grid with Core Text and Core Graphics.
 
-**PicoVim is in development.** Linux and hosted macOS runs exercise the embedded editor. [Desktop acceptance](docs/macos-acceptance.md) is still open.
+**PicoVim is in development.** Linux and hosted macOS runs exercise the embedded editor. [Desktop acceptance](docs/macos-acceptance.md) is still open. [Continue development from the engineering handoff](docs/handoff.md).
 
 ## What it does
 
@@ -52,7 +52,7 @@ Timings vary. They measure when Swift receives a complete frame. Try `.build/deb
 
 ### macOS
 
-With Xcode and Swift 6 installed, run `brew install neovim msgpack pkgconf` and [`./Scripts/verify-macos`](Scripts/verify-macos). Then run `swift run picovim --demo` and press **Space** to advance the scene.
+With Xcode and Swift 6 installed, run `brew install neovim msgpack pkgconf python` and [`./Scripts/verify-macos`](Scripts/verify-macos). Then run `swift run picovim --demo` and press **Space** to advance the scene.
 
 `swift run picovim --smoke` opens a disposable workspace for typing, mouse, clipboard and input method checks. Try **F6** for a floating window, **Space t** to change colours and `gt` to switch workspaces.
 
@@ -96,7 +96,7 @@ swift build -c release -j 2                                     # build the rele
 
 - **How it works** — [Architecture](docs/architecture.md) and [engineering decisions](docs/decisions.md).
 - **How tabs work** — [Workspaces, shared buffers and safe close behaviour](docs/product.md).
-- **How it's checked** — [Tests](docs/testing.md), [performance measurements](docs/performance.md) and the [latest results](docs/handoff.md).
+- **How it's checked** — [Tests](docs/testing.md) and [performance measurements](docs/performance.md).
 - **What's next** — [Roadmap](docs/roadmap.md) and [contributor guide](AGENTS.md).
 
 ## Reference

@@ -1,6 +1,8 @@
 # Product
 
-PicoVim is a native macOS client for people who already use Neovim. The target machine is an 8 GB MacBook. A first launch should feel like the user's own editor in a carefully designed Mac window. No dotfile edits, plugin migration or alternate keymap should be necessary.
+PicoVim is a lightweight native macOS GUI for experienced Neovim users. The test for V1 is whether someone would choose it over terminal Neovim in Ghostty every day on an 8 GB MacBook. A first launch should feel like their own editor, with existing mappings, themes, plugins and habits intact. Require no dotfile edits. Prioritize editing correctness, responsiveness and low memory use, then native interaction and visual polish.
+
+PicoVim started from scratch. Nvmm, Veil, VimR, Neovide and Ghostty are [design references](decisions.md#design-research). There is no upstream editor fork. Keeping Neovim in charge lets the same configuration work in a terminal and the GUI. Linux supports portable development and testing. Reconsider native Linux or Windows clients and the scope of a shared core only if concrete needs justify the extra maintenance.
 
 ## Editing model
 
@@ -8,7 +10,9 @@ PicoVim is a native macOS client for people who already use Neovim. The target m
 - **File tabs** in every eligible split show the same ordered list of listed buffers. Each strip selects the buffer its own window displays. Choosing a file targets that window only. Unlisted plugin windows need no synthetic tab. Multiple views share edits and may have different cursors and scroll positions.
 - **Compatibility** takes priority over custom chrome. Keep a mode with Neovim's own tabline, message area, command line, popup menu and composited grid. Never rewrite a user's options or configuration files to make a native component work.
 
-These follow Neovim's [window and buffer model](https://neovim.io/doc/user/windows/) and [tabpage model](https://neovim.io/doc/user/tabpage/). M1 exercises the relationships. M2 presents Neovim's composed grid in a single window. The native strips belong to M4.
+These follow Neovim's [window and buffer model](https://neovim.io/doc/user/windows/) and [tabpage model](https://neovim.io/doc/user/tabpage/). Normal launch leaves presentation to Neovim. Opt into the workspace bar with `--workspaces` or both bars with `--tabs`. A custom `tabline` takes precedence. Use `--no-tabs` to disable observation entirely. See [layout fallbacks](architecture.md#native-strips).
+
+**Close Workspace** requests a non-forced `:tabclose`. PicoVim refuses the last tabpage and a workspace containing the last visible view of a modified buffer. If another workspace still shows that buffer, Neovim decides whether the close succeeds. A workspace's modified dot reflects buffers displayed there. Hidden edits still count at application quit.
 
 ## Mac commands
 
@@ -27,7 +31,7 @@ Return to an editing mode before using file, selection or history commands from 
 
 ## Closing a visual file tab
 
-**Close File** is a global removal of a clean listed file buffer. It preserves the split layout.
+**Close File** removes a clean listed file buffer from the shared collection across all strips, keeping the split layout. Handles identify buffers even when labels coincide. The command does not delete files on disk.
 
 1. Re-read Neovim state, including windows on other tabpages. Disable Close File for modified buffers, special buffers, or a buffer visible in any window other than the initiating split. Explain why. Users can switch that split to another buffer, save changes or use their own Neovim commands.
 2. If the initiating window displays the target, first switch only that window to another listed file, or to a new empty listed buffer if necessary. Do not close the window.
@@ -39,4 +43,4 @@ Normal application quit also honors unsaved changes. The isolated test harness m
 
 AppKit windows and menus, native keyboard and pointer input, IME, clipboard, correct Unicode typography, highlights and cursors, resize and focus, both tab levels, floating windows, colorscheme-aware chrome, Finder opening, a CLI launcher, minimal preferences, and recoverable lifecycle errors. Accept a feature only after testing it on a Mac with real configurations.
 
-Neovim supplies editing, parsing, terminal buffers, plugins and language servers. V1 excludes a second implementation of those systems, native plugin replacements, AI features, a marketplace, remote infrastructure, sync, browser runtimes and non-Mac GUIs. Optional plugin integrations are a later evaluation.
+Neovim supplies editing, parsing, terminal buffers, plugins and language servers. V1 excludes a replacement engine, separate LSP management, native plugin rewrites, AI features, a marketplace, remote infrastructure, sync, Chromium and other browser runtimes, and non-Mac GUIs. [Plugin tests](testing.md#plugin-compatibility) cover specific workflows. The [roadmap](roadmap.md) leaves Metal, optional integrations, licensing and release decisions open.
