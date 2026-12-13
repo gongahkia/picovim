@@ -17,7 +17,9 @@ let package = Package(
         ),
         .target(name: "PicoVimCore", dependencies: ["CMsgpack"]),
         .target(name: "PicoVimPresentation", dependencies: ["PicoVimCore"]),
-        .target(name: "IsolatedNeovim", dependencies: ["PicoVimCore"], resources: [.copy("Demo.lua")]),
+        .target(
+            name: "IsolatedNeovim", dependencies: ["PicoVimCore"],
+            resources: [.copy("Demo.lua"), .copy("Smoke.lua")]),
         .executableTarget(
             name: "PicoVimProbe", dependencies: ["PicoVimCore", "PicoVimPresentation", "IsolatedNeovim"]),
         .testTarget(name: "PicoVimCoreTests", dependencies: ["PicoVimCore", "PicoVimPresentation", "IsolatedNeovim"]),

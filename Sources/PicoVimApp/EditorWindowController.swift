@@ -8,12 +8,18 @@ import PicoVimPresentation
 final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private let editorView: EditorView
     private let session: WindowSession
-    private var demoProfile: Profile?
+    private var isolatedProfile: Profile?
+    private var smoke: ApplicationSmoke?
     var closeCompleted: (Bool) -> Void = { _ in }
     var finished: Bool { session.phase == .finished }
 
-    init(demo: Bool, nativeShortcuts: Bool) throws {
-        if demo { demoProfile = try Profile.demo() }
+    init(mode: LaunchMode, nativeShortcuts: Bool) throws {
+        let demo = mode == .demo
+        switch mode {
+        case .normal: break
+        case .demo: isolatedProfile = try Profile.demo()
+        case .smoke, .verify: isolatedProfile = try Profile.smoke()
+        }
         let view = EditorView(demo: demo, scale: NSScreen.main?.backingScaleFactor ?? 1)
         editorView = view
         session = WindowSession(size: view.gridSize, clipboard: Pasteboard())
@@ -22,7 +28,12 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             backing: .buffered, defer: false)
         super.init(window: window)
         window.isReleasedWhenClosed = false
-        window.title = demo ? "PicoVim Demo · Space to advance" : "PicoVim"
+        window.title =
+            switch mode {
+            case .demo: "PicoVim Demo · Space to advance"
+            case .normal: "PicoVim"
+            case .smoke, .verify: "PicoVim · Disposable workspace"
+            }
         window.titlebarAppearsTransparent = true
         window.contentMinSize = NSSize(width: 400, height: 180)
         window.contentView = view
@@ -33,6 +44,15 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         view.nativeShortcuts = nativeShortcuts
         view.sendAction = { [weak session] action in session?.submit(action) ?? false }
         session.onEvent = { [weak self] in self?.handle($0) }
+        if mode == .verify, let isolatedProfile {
+            let check = ApplicationSmoke(root: isolatedProfile.root)
+            smoke = check
+            view.didDraw = { [weak self] screen in
+                guard let self else { return }
+                check.drew(screen, in: self.editorView)
+            }
+            check.requestClose = { [weak self] in self?.requestClose() }
+        }
     }
 
     @available(*, unavailable)
@@ -42,12 +62,12 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         showWindow(nil)
         window?.makeFirstResponder(editorView)
         session.resize(to: editorView.gridSize)
-        if let demoProfile {
+        if let isolatedProfile {
             // The controller owns the temporary directory through child exit.
             // A still-unwinding frame reader must not extend it past app quit.
-            session.start { [weak demoProfile] size in
-                guard let demoProfile else { throw NeovimError.closed }
-                return try await demoProfile.launch(width: size.columns, height: size.rows)
+            session.start { [weak isolatedProfile] size in
+                guard let isolatedProfile else { throw NeovimError.closed }
+                return try await isolatedProfile.launch(width: size.columns, height: size.rows)
             }
         } else {
             session.start { size in
@@ -81,6 +101,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func handle(_ event: WindowSession.Event) {
+        if let smoke, smoke.handled(event, in: editorView) { return }
         switch event {
         case .display(let screen): editorView.display(screen)
         case .operationFailed(let error):
@@ -94,7 +115,11 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                 "Neovim is still open",
                 details: "\(error)\n\nReturn to the editor, save any changes with :write and try closing again.")
         case .finished(let error):
-            demoProfile = nil
+            isolatedProfile = nil
+            if smoke != nil {
+                completeClose()
+                return
+            }
             if let error {
                 closeCompleted(false)
                 let startup = error as? NeovimError

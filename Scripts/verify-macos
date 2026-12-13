@@ -5,7 +5,7 @@ if [[ $(uname -s) != Darwin ]]; then
     echo "Mac verification requires macOS and Xcode." >&2
     exit 1
 fi
-for command in swift xcodebuild xcrun pkg-config; do
+for command in swift xcodebuild xcrun pkg-config python3; do
     command -v "$command" >/dev/null || { echo "Missing $command. See docs/testing.md" >&2; exit 1; }
 done
 editor=${PICOVIM_NVIM-$(command -v nvim || true)}
@@ -43,6 +43,23 @@ for configuration in debug release; do
     xcrun otool -L "$bin/picovim"
     "$bin/picovim-probe"
     "$bin/picovim-probe" --demo
+    # Launch the actual NSApplication, render, edit, recover a refused close,
+    # save and quit. A missing success marker also fails a premature clean exit.
+    python3 - "$bin/picovim" <<'PY'
+import os, signal, subprocess, sys
+app = subprocess.Popen([sys.argv[1], "--smoke-test"], stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, text=True, start_new_session=True)
+try:
+    output, _ = app.communicate(timeout=45)
+except subprocess.TimeoutExpired:
+    os.killpg(app.pid, signal.SIGTERM)
+    output, _ = app.communicate(timeout=10)
+    print(output)
+    sys.exit("Native smoke exceeded 45 seconds")
+print(output, end="")
+if app.returncode or "PicoVim native smoke passed" not in output:
+    sys.exit(f"Native smoke failed (app status {app.returncode})")
+PY
     swift test -c "$configuration" -j 2 -Xswiftc -warnings-as-errors 2>&1 | tee "$log"
     # A missing platform target can otherwise leave a green portable suite.
     for test in liveNeovimBitmapSmoke barsUseBackingPixelsAndOldCursorRegionsAreCleared \

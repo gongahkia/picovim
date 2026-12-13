@@ -91,7 +91,7 @@ For the full M2B matrix, follow `verify-linux` with the release probes and reuse
 
 ## Mac verification
 
-**Awaiting a real Mac.** The package declares macOS 13. The [local Actions workflow](../.github/workflows/macos.yml) targets macOS 15. The deployment floor needs its own test. Start from the [verified transfer](handoff.md#transfer-to-a-mac), install full Xcode with Swift 6 and finish its first launch. Use the native Homebrew installation for the machine.
+The package declares macOS 13. The [Actions workflow](../.github/workflows/macos.yml) targets macOS 15 on pushes to `development/macos-integration`. The deployment floor needs its own test. Install full Xcode with Swift 6 and finish its first launch. Use the native Homebrew installation for the machine.
 
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
@@ -99,9 +99,10 @@ brew install neovim msgpack pkgconf
 export PKG_CONFIG_PATH="$(brew --prefix msgpack)/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 ./Scripts/verify-macos
 swift run picovim --demo
+swift run picovim --smoke
 ```
 
-[`verify-macos`](../Scripts/verify-macos) reports the OS, architecture, RAM, toolchain, editor, SDK, [MessagePack](https://formulae.brew.sh/formula/msgpack) flags and linked libraries. For debug and release it builds with Swift warnings as errors, checks the app executable, runs both probes and the full suite, and requires all three [bitmap tests](../Tests/PicoVimMacTests/RendererTests.swift) to pass. The live test draws ten scenes and a reset on one surface at each of 1× and 2×. Other checks cover clipping, bar geometry, cursor erasure and line spacing. Capture the output and inspect the actual window separately.
+[`verify-macos`](../Scripts/verify-macos) reports the OS, architecture, RAM, toolchain, editor, SDK, [MessagePack](https://formulae.brew.sh/formula/msgpack) flags and linked libraries. Debug and release each require both probes, all portable tests, the [bitmap tests](../Tests/PicoVimMacTests/RendererTests.swift) and [native input tests](../Tests/PicoVimMacTests/InputAdapterTests.swift). The live test draws ten scenes and a reset at 1× and 2×. Python 3 bounds the unattended `--smoke-test` application launch. The app checks a drawn edit and float, a refused close and a subsequent save before clean exit. The interactive `--smoke` uses the same [disposable profile](../Sources/IsolatedNeovim/Smoke.lua) and accepts normal input. All profile files disappear on quit.
 
 For a local Neovim matrix, run the script once per installation with `PICOVIM_NVIM=/absolute/path/to/nvim`. To test a missing executable, run `PICOVIM_NVIM=/missing/picovim/nvim swift run picovim --demo`. To exercise startup errors and refusal without loading personal settings, run this after verification. The temporary path is printed for checking saved files.
 

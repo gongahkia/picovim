@@ -35,6 +35,12 @@
 
 The Mac renderer handles common `guifont` names and point sizes. Full option escaping, `guifontwide`, alternative fonts, hyperlink interaction and text blinking remain open. Cursor blinking is deferred. When added, use the current mode's blink timings and a cancellable main-actor timer that invalidates only the cursor, stops on loss of focus or busy state and resets on movement or mode changes.
 
+## M3
+
+- Share the bounded input worker across keys, clipboard and pointer actions. Use Neovim's own paste, selection and mouse APIs. Leave the user's clipboard provider and registers under Neovim's control. Explicit Command passthrough is available for conflicts.
+- The Xcode 16 SDK exposes `NSTextInputClient` as a nonisolated Objective-C protocol. The editor view stays on the main actor with dynamic checks at just that conformance. Moving it into the Mac library lets native tests exercise the production callbacks directly.
+- Keep the interactive fixture separate from the Space-driven demo. It covers the configuration patterns found during read-only inspection, including Space mappings, split-right, hidden buffers, Ctrl-P, Ctrl-N and terminal entry. These standalone mappings exercise routing. Actual plugin interaction requires separate tests.
+
 ## Design research
 
 - [Nvmm](https://github.com/sfsam/Nvmm) illustrates native presentation, a helper CLI and buffer-oriented workflows. Preserve distinct workspace and file controls in PicoVim.
