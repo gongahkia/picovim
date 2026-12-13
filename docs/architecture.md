@@ -51,7 +51,7 @@ The main-actor queue holds at most 256 actions and 4 KiB of pending key notation
 
 Only windows requesting native tabs install a session-local autocommand group. Buffer, tab, split and relevant option changes coalesce into one scheduled RPC invalidation. The serial transport increments a revision. A single reader consumes the newest revision, reads state and drops results superseded on the wire. Native actions share the input queue and request a refresh even on refusal. Ordinary cursor movements, typing within a dirty buffer and grid redraws do not request state.
 
-Use `TabMoved` when available, with a `CmdlineLeave` fallback for `:tabmove`. On versions without that event, an unannounced plugin reorder can remain stale until the next structural change. Neovim 0.13 replaced `BufModifiedSet` with `OptionSet modified`. The observer checks for both capabilities.
+Use `TabMoved` when available, with a `CmdlineLeave` fallback for `:tabmove`. With an external tabline the reducer also compares the ordered handles in `tabline_update`. This catches moves made by plugins with `:noautocmd`, without querying state on changes to labels alone. Other structural changes that suppress all notifications can remain stale until the next invalidation. Neovim 0.13 replaced `BufModifiedSet` with `OptionSet modified`. The observer checks for both capabilities.
 
 ## Native strips
 

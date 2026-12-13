@@ -24,6 +24,22 @@ func nextWorkspace(
 }
 
 struct WorkspaceTests {
+    @Test func nativeTabOrderFollowsPluginMoveWithoutCommandLineOrAutocmd() async throws {
+        try await withSmoke { editor in
+            try await editor.setNativeTabline(true)
+            try await editor.resize(width: 108, height: 30)
+            _ = try await nextMatch(in: editor.frames, "native tabline") { $0.externalTabline && $0.height == 30 }
+            try await editor.watchWorkspace()
+            let (_, original) = try await nextWorkspace(editor, "initial tab order")
+            try await editor.command("noautocmd tabmove $")
+            let (_, reordered) = try await nextWorkspace(editor, "plugin tab order") {
+                $0.tabs.last?.id == original.active.id
+            }
+            #expect(reordered.active == original.active)
+            #expect(reordered.tabs.map(\.id) == original.tabs.reversed().map(\.id))
+        }
+    }
+
     @Test func tablineCanBeExternalizedAfterStartupAndRestoredWithoutOptionWrites() async throws {
         try await withSmoke { editor in
             let original = try await editor.lua("return {vim.o.tabline,vim.o.showtabline,vim.o.winbar}")
@@ -125,6 +141,26 @@ struct WorkspaceTests {
                 try await editor.perform(.closeFile(windows[0].buffer, in: windows[0].id))
             }
             #expect(try await editor.lines(in: windows[0].buffer, from: 0, to: 1).first?.hasPrefix("Shared") == true)
+        }
+    }
+
+    @Test(arguments: ["unload", "delete", "wipe"])
+    func nativeSwitchRefusesToDiscardABufferOnHide(_ policy: String) async throws {
+        try await withSmoke { editor in
+            let state = try await editor.state()
+            let left = state.tabpages[0].windows[0]
+            let right = state.tabpages[0].windows[1]
+            let path = try #require(state.buffers.first { $0.id == right.buffer }?.name)
+            try await editor.command("setlocal bufhidden=\(policy)")
+            try await editor.input("A UNSAVED<Esc>")
+            _ = try await nextMatch(in: editor.frames, "modified outgoing file") { $0.contains("UNSAVED") }
+            await #expect(throws: NeovimError.self) {
+                try await editor.perform(.show(right.buffer, in: left.id))
+            }
+            await #expect(throws: NeovimError.self) { try await editor.edit(.new) }
+            await #expect(throws: NeovimError.self) { try await editor.edit(.open(path)) }
+            #expect(try await editor.state().tabpages[0].windows[0].buffer == left.buffer)
+            #expect(try await editor.lines(in: left.buffer, from: 0, to: 1).first?.hasSuffix("UNSAVED") == true)
         }
     }
 

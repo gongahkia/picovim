@@ -92,14 +92,14 @@ extension NeovimSession {
           assert(id > 0 and api.nvim_tabpage_is_valid(id), 'Workspace is no longer open')
           if op == 'close' then
             assert(#api.nvim_list_tabpages() > 1, 'Use Close Window for the last workspace')
+            local elsewhere = {}
+            for _, win in ipairs(api.nvim_list_wins()) do
+              if api.nvim_win_get_tabpage(win) ~= id then elsewhere[api.nvim_win_get_buf(win)] = true end
+            end
             for _, win in ipairs(api.nvim_tabpage_list_wins(id)) do
               local b = api.nvim_win_get_buf(win)
               if vim.bo[b].modified then
-                local elsewhere = false
-                for _, w in ipairs(api.nvim_list_wins()) do
-                  if api.nvim_win_get_tabpage(w) ~= id and api.nvim_win_get_buf(w) == b then elsewhere = true; break end
-                end
-                assert(elsewhere, 'Save the modified buffer before closing its last visible workspace')
+                assert(elsewhere[b], 'Save the modified buffer before closing its last visible workspace')
               end
             end
             vim.cmd('silent tabclose ' .. api.nvim_tabpage_get_number(id))

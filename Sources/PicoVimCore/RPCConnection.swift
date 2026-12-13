@@ -99,6 +99,7 @@ final class RPCConnection: @unchecked Sendable {
         for source in readers.values { source.cancel() }
         frameSink.finish()
         bufferSink.finish()
+        workspaceSink.finish()
     }
 
     func attach(_ capabilities: Capabilities, width: Int, height: Int) async throws {
@@ -254,7 +255,9 @@ final class RPCConnection: @unchecked Sendable {
         case .notification(let method, let arguments):
             switch method {
             case "redraw":
+                let order = grid.tabOrder
                 try grid.apply(arguments) { frameSink.yield($0) }
+                if grid.tabOrder != order { workspaceChanged() }
             case "picovim_workspace_changed":
                 workspaceChanged()
             case "nvim_buf_lines_event", "nvim_buf_changedtick_event", "nvim_buf_detach_event":

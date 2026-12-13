@@ -53,6 +53,7 @@ struct LineGrid {
     private var frame = Frame()
     private var cursorStyles: [Frame.CursorStyle] = []
     private var modeIndex = 0
+    private(set) var tabOrder: [Value] = []
 
     static func validateSize(width: Int, height: Int) throws {
         guard width > 0, height > 0, height <= Frame.maxAxis, width <= Frame.maxAxis,
@@ -162,6 +163,16 @@ struct LineGrid {
         case "mouse_on", "mouse_off":
             _ = try tuple.elements()
             frame.mouseEnabled = name == "mouse_on"
+        case "tabline_update":
+            // A plugin can move tabpages without firing an autocmd. Compare
+            // just the handles, ignoring label, buffer and cursor activity.
+            let args = try tuple.elements(2)
+            let tabs = try args[1].elements()
+            let handles = tabs.compactMap { item -> Value? in
+                guard case .map(let info) = item else { return nil }
+                return info["tab"]
+            }
+            if handles.count == tabs.count { tabOrder = handles }
         case "option_set":
             let args = try tuple.elements(2)
             switch args[0] {
