@@ -6,6 +6,32 @@ import Testing
 
 @MainActor
 struct InputAdapterTests {
+    @Test func forwardedCommandCommitsMarkedTextBeforeTheChord() throws {
+        _ = NSApplication.shared
+        let view = EditorView(demo: false, scale: 2)
+        let window = NSWindow(contentRect: view.bounds, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = view
+        try #require(window.makeFirstResponder(view))
+        view.nativeShortcuts = false
+        var sent: [String] = []
+        view.sendInput = {
+            sent.append($0)
+            return true
+        }
+        let none = Composition.unspecified
+        view.setMarkedText("字", selectedRange: none, replacementRange: none)
+        let event = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command,
+                timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                characters: "\u{f702}", charactersIgnoringModifiers: "\u{f702}", isARepeat: false, keyCode: 123))
+        #expect(view.performKeyEquivalent(with: event))
+        #expect(!view.hasMarkedText())
+        #expect(sent == ["字", "<D-Left>"])
+    }
+
     @Test func textInputClientCommitsExactlyOnceAndCancelsLocally() {
         _ = NSApplication.shared
         let view = EditorView(demo: false, scale: 2)

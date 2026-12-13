@@ -35,6 +35,7 @@ package final class EditorView: NSView {
     package override var isFlipped: Bool { true }
     package override var isOpaque: Bool { true }
     package override var acceptsFirstResponder: Bool { true }
+    package var fileStripCount: Int { strips.count }
     package var gridSize: GridSize {
         renderer.geometry.grid(for: CGSize(width: bounds.width, height: bounds.height - fileLayout.reserved))
     }
@@ -265,6 +266,7 @@ package final class EditorView: NSView {
             event.modifierFlags.contains(.command),
             case .notation(let keys) = KeyboardAdapter.stroke(event).route(nativeShortcuts: nativeShortcuts)
         else { return super.performKeyEquivalent(with: event) }
+        guard commitComposition() else { return true }
         if !sendInput(keys) { NSSound.beep() }
         return true
     }
