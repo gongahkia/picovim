@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Pass additional absolute nvim paths to exercise other versions in debug.
+# Extra absolute nvim paths add debug runs. PICOVIM_FULL_MATRIX=1 includes
+# the same editors in release and sanitizer verification.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ $(uname -s) != Linux ]]; then
@@ -13,6 +14,16 @@ for binary in "$primary" "$@"; do
         exit 1
     fi
 done
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/picovim-verify.XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+if [[ ${PICOVIM_VERIFY_PLUGINS:-0} == 1 ]]; then
+    export PICOVIM_PLUGIN_ROOT="$scratch/plugins"
+    ./Scripts/verify-plugins --prepare-only "$PICOVIM_PLUGIN_ROOT"
+fi
+if [[ -n ${PICOVIM_PLUGIN_ROOT:-} ]]; then
+    export PICOVIM_PLUGIN_UI=native
+fi
+echo "Primary $("$primary" --version | sed -n '1p')"
 swift --version
 pkg-config --modversion msgpack-c
 swift format lint --strict -r Package.swift Sources Tests
@@ -23,13 +34,13 @@ bin=$(swift build --show-bin-path)
 "$bin/picovim-probe"
 "$bin/picovim-probe" --demo
 for binary in "$@"; do
+    echo "Debug $("$binary" --version | sed -n '1p')"
     PICOVIM_NVIM="$binary" swift test --skip-build
     PICOVIM_NVIM="$binary" "$bin/picovim-probe"
     PICOVIM_NVIM="$binary" "$bin/picovim-probe" --demo
 done
 
-log=$(mktemp)
-trap 'rm -f "$log"' EXIT
+log="$scratch/repeat.log"
 for run in {1..15}; do
     if ! swift test --skip-build --disable-xctest >"$log" 2>&1; then
         cat "$log" >&2
@@ -39,6 +50,30 @@ for run in {1..15}; do
     tail -n 1 "$log"
 done
 swift build -c release -j 2 -Xswiftc -warnings-as-errors
+echo "Release, primary Neovim"
 swift test -c release -j 2 -Xswiftc -warnings-as-errors
+echo "AddressSanitizer, primary Neovim"
 swift test -j 2 --disable-xctest --scratch-path .build/asan --sanitize address
+echo "ThreadSanitizer, primary Neovim"
 swift test -j 2 --disable-xctest --scratch-path .build/tsan --sanitize thread
+if [[ ${PICOVIM_FULL_MATRIX:-0} == 1 ]]; then
+    for binary in "$primary" "$@"; do
+        export PICOVIM_NVIM="$binary"
+        echo "Extended checks $("$binary" --version | sed -n '1p')"
+        .build/release/picovim-probe
+        .build/release/picovim-probe --demo
+        if [[ -n ${PICOVIM_PLUGIN_ROOT:-} ]]; then
+            for build in debug release; do
+                echo "Composed plugin UI, $build"
+                PICOVIM_PLUGIN_UI=composed swift test -c "$build" --skip-build --filter PinnedPluginTests
+            done
+        fi
+        if [[ $binary == "$primary" ]]; then continue; fi
+        echo "Release"
+        swift test -c release --disable-xctest --skip-build
+        echo "AddressSanitizer"
+        swift test --disable-xctest --scratch-path .build/asan --sanitize address --skip-build
+        echo "ThreadSanitizer"
+        swift test --disable-xctest --scratch-path .build/tsan --sanitize thread --skip-build
+    done
+fi
