@@ -27,7 +27,7 @@ Return to an editing mode before using file, selection or history commands from 
 
 ## Closing a visual file tab
 
-The proposed V1 action is **Close File**, a global removal of a clean listed file buffer. It must preserve the split layout.
+**Close File** is a global removal of a clean listed file buffer. It preserves the split layout.
 
 1. Re-read Neovim state, including windows on other tabpages. Disable Close File for modified buffers, special buffers, or a buffer visible in any window other than the initiating split. Explain why. Users can switch that split to another buffer, save changes or use their own Neovim commands.
 2. If the initiating window displays the target, first switch only that window to another listed file, or to a new empty listed buffer if necessary. Do not close the window.

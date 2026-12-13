@@ -16,6 +16,9 @@ public struct EditorState: Sendable, Equatable {
         public let name: String
         public let listed: Bool
         public let modified: Bool
+        package let readOnly: Bool
+        package let kind: String
+        package let loaded: Bool
     }
 
     public struct Window: Sendable, Equatable {
@@ -25,6 +28,8 @@ public struct EditorState: Sendable, Equatable {
         public let column: Int
         public let width: Int
         public let height: Int
+        package let floating: Bool
+        package let customBar: Bool
     }
 
     public struct Tabpage: Sendable, Equatable {
@@ -37,6 +42,9 @@ public struct EditorState: Sendable, Equatable {
     public let tabpages: [Tabpage]
     public let buffers: [Buffer]
     public var listedBuffers: [Buffer] { buffers.filter(\.listed) }
+    package let customTabline: Bool
+    package let columns: Int
+    package let rows: Int
 
     // Read the relationships in a single Neovim turn. No globals, callbacks or
     // cached ownership, and no interpolation of client-provided strings.
@@ -45,38 +53,47 @@ public struct EditorState: Sendable, Equatable {
         local buffers, tabs = {}, {}
         for _, b in ipairs(api.nvim_list_bufs()) do
           local bo = vim.bo[b]
-          buffers[#buffers + 1] = { b, api.nvim_buf_get_name(b), bo.buflisted, bo.modified }
+          buffers[#buffers + 1] = { b, api.nvim_buf_get_name(b), bo.buflisted, bo.modified,
+                                    bo.readonly, bo.buftype, api.nvim_buf_is_loaded(b) }
         end
         for _, t in ipairs(api.nvim_list_tabpages()) do
           local windows = {}
           for _, w in ipairs(api.nvim_tabpage_list_wins(t)) do
             local pos = api.nvim_win_get_position(w)
+            local config = api.nvim_win_get_config(w)
             windows[#windows + 1] = { w, api.nvim_win_get_buf(w), pos[1], pos[2],
-                                    api.nvim_win_get_width(w), api.nvim_win_get_height(w) }
+                                    api.nvim_win_get_width(w), api.nvim_win_get_height(w),
+                                    config.relative ~= '' or config.external == true, vim.wo[w].winbar ~= '' }
           end
           tabs[#tabs + 1] = { t, api.nvim_tabpage_get_win(t), windows }
         end
-        return { api.nvim_get_current_tabpage(), tabs, buffers }
+        return { api.nvim_get_current_tabpage(), tabs, buffers, vim.o.tabline ~= '', vim.o.columns, vim.o.lines }
         """
 
     init(_ response: Value) throws {
-        let state = try response.elements(3)
+        let state = try response.elements(6)
         currentTabpage = try .init(rawValue: state[0].number)
+        customTabline = try state[3].flag
+        columns = try state[4].number
+        rows = try state[5].number
         tabpages = try state[1].elements(1).map { tab in
             let fields = try tab.elements(3)
             let windows = try fields[2].elements(1).map { window in
-                let w = try window.elements(6)
+                let w = try window.elements(8)
                 return try Window(
                     id: .init(rawValue: w[0].number), buffer: .init(rawValue: w[1].number),
-                    row: w[2].number, column: w[3].number, width: w[4].number, height: w[5].number)
+                    row: w[2].number, column: w[3].number, width: w[4].number, height: w[5].number,
+                    floating: w[6].flag, customBar: w[7].flag)
             }
             return try Tabpage(
                 id: .init(rawValue: fields[0].number),
                 currentWindow: .init(rawValue: fields[1].number), windows: windows)
         }
         buffers = try state[2].elements().map { buffer in
-            let b = try buffer.elements(4)
-            return try Buffer(id: .init(rawValue: b[0].number), name: b[1].text, listed: b[2].flag, modified: b[3].flag)
+            let b = try buffer.elements(7)
+            return try Buffer(
+                id: .init(rawValue: b[0].number), name: b[1].text, listed: b[2].flag, modified: b[3].flag,
+                readOnly: b[4].flag, kind: b[5].text, loaded: b[6].flag)
         }
     }
 }
