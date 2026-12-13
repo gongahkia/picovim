@@ -1,8 +1,8 @@
-# M2B handoff · 13 December 2026
+# Integration handoff · 13 December 2026
 
-**Native acceptance is pending.** This review ran on Omarchy Linux without access to a Mac, Xcode or an Apple SDK. Hosted CI was not run. M0–M1 and the Linux-verified M2A remain in place. Finish the [Mac checklist](testing.md#manual-acceptance) before starting M3.
+**Interactive Mac acceptance is pending.** Use `development/macos-integration` for ongoing work. The [first successful hosted run](https://github.com/gongahkia/picovim/actions/runs/49050795239) passed 61 tests each in debug and release after importing Core Graphics geometry overlays on Darwin. M3A passed 20 keyboard and lifecycle tests per Linux matrix version. Interactive verification continues alongside development.
 
-## Transfer to a Mac
+## Original M2B recovery point only
 
 Use the working-source snapshot based on `9a9afd93eb9f68ab0d0f32442dd81343b8ecb14e` plus the local stabilization changes. The base commit alone and an older remote checkout both omit work. The archive includes 52 files, including the Mac targets, bitmap tests, Lua demo, [transport fixture](../Tests/Fixtures/rpc-peer.sh) and [workflow](../.github/workflows/macos.yml). It has no Git history, dependencies, profiles or build caches.
 

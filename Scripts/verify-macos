@@ -45,9 +45,10 @@ for configuration in debug release; do
     "$bin/picovim-probe" --demo
     swift test -c "$configuration" -j 2 -Xswiftc -warnings-as-errors 2>&1 | tee "$log"
     # A missing platform target can otherwise leave a green portable suite.
-    for test in liveNeovimBitmapSmoke barsUseBackingPixelsAndOldCursorRegionsAreCleared drawingHonorsTheClipAndClearsAnOldLargerGrid; do
+    for test in liveNeovimBitmapSmoke barsUseBackingPixelsAndOldCursorRegionsAreCleared \
+        drawingHonorsTheClipAndClearsAnOldLargerGrid mapsAppKitKeysWithoutReinterpretingPrintableText; do
         if ! grep -q "$test.*passed" "$log"; then
-            echo "Missing passing $configuration renderer test: $test" >&2
+            echo "Missing passing $configuration native test: $test" >&2
             exit 1
         fi
     done

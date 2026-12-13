@@ -45,6 +45,9 @@ package final class WindowSession {
     private var screen: Screen?
     private var sizes: ResizeQueue
     private var keys = ""
+    private var delivering = false
+    // Only wakeups coalesce. The ordered payload lives on the main actor.
+    private let (wake, waker) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
     private var pendingFocus: Bool?
     private var reader: Task<Void, Never>?
     private var resizeTask: Task<Void, Never>?
@@ -99,6 +102,12 @@ package final class WindowSession {
 
     private func attached(_ editor: NeovimSession) {
         self.editor = editor
+        inputTask = Task { [weak self, wake] in
+            for await _ in wake {
+                guard !Task.isCancelled, let self else { return }
+                await self.deliverInput(to: editor)
+            }
+        }
         if phase == .closing {
             beginShutdown()
         } else {
@@ -137,7 +146,12 @@ package final class WindowSession {
         sendResizeIfNeeded()
     }
 
-    /// Minimal ordered prompt input. Bound pending keys even if the child stalls.
+    @discardableResult
+    package func commit(_ text: String) -> Bool {
+        input(KeyRoute.literal(text))
+    }
+
+    /// Already encoded notation. Bound pending keys even if the child stalls.
     @discardableResult
     package func input(_ notation: String) -> Bool {
         guard phase == .running, notation.utf8.count <= 4096 - keys.utf8.count else { return false }
@@ -176,28 +190,27 @@ package final class WindowSession {
     }
 
     private func drainInput() {
-        guard phase == .running, let editor, inputTask == nil, !keys.isEmpty else { return }
-        inputTask = Task { [weak self] in
-            while let self, !Task.isCancelled, let pending = self.takeKeys() {
-                do {
-                    try await editor.input(pending)
-                } catch {
-                    if self.finishIfExited(error) { break }
-                    if self.phase == .closing {
-                        self.resume(.closeRefused(error))
-                    } else if self.phase == .running {
-                        self.onEvent(.operationFailed(error))
-                    }
-                }
-            }
-            self?.inputTask = nil
-        }
+        if !keys.isEmpty { waker.yield(()) }
     }
 
-    private func takeKeys() -> String? {
-        guard !keys.isEmpty, phase != .finished else { return nil }
-        defer { keys = "" }
-        return keys
+    private func deliverInput(to editor: NeovimSession) async {
+        guard !keys.isEmpty, phase != .finished else { return }
+        let pending = keys
+        keys = ""
+        delivering = true
+        do {
+            try await editor.input(pending)
+        } catch {
+            if !finishIfExited(error) {
+                if phase == .closing {
+                    resume(.closeRefused(error))
+                } else if phase == .running {
+                    onEvent(.operationFailed(error))
+                }
+            }
+        }
+        delivering = false
+        if phase == .closing { beginShutdown() }
     }
 
     package func close() {
@@ -213,10 +226,8 @@ package final class WindowSession {
     }
 
     private func beginShutdown() {
-        guard let editor else { return }
-        let lastInput = inputTask
+        guard let editor, !delivering, keys.isEmpty, closeTask == nil else { return }
         closeTask = Task { [weak self] in
-            await lastInput?.value
             do {
                 if try await editor.awaitingPromptInput() {
                     if !Task.isCancelled { self?.resume(.closeRequiresInput) }
@@ -258,6 +269,7 @@ package final class WindowSession {
     private func finish(_ error: Error?) {
         guard phase != .finished else { return }
         phase = .finished
+        waker.finish()
         reader?.cancel()
         resizeTask?.cancel()
         focusTask?.cancel()
