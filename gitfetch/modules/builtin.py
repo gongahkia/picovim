@@ -204,24 +204,32 @@ def module_languages(config: dict[str, Any], context: GitHubContext, client: Git
         sampling_policy=f"first {max_repos or 'all'} repositories in provider response order",
         language_totals=tuple(ranked_all),
     )
+    return language_result(measurement, limit)
+
+
+def language_result(measurement: Measurement, limit: int) -> ModuleResult:
+    """Format the measured distribution, including cached public observations."""
     metadata = {"languages": measurement}
-    if not ranked_all:
-        lines = [f"languages: {status}"] if status != "available" else []
+    if not measurement.language_totals:
+        lines = [f"languages: {measurement.availability}"] if measurement.availability != "available" else []
         return ModuleResult("languages", "Languages", lines, {}, hidden=not bool(lines), measurements=metadata)
-    ranked = ranked_all[:limit]
-    if count_unit == "repositories":
+    ranked = measurement.language_totals[:limit]
+    prevalence = "prevalence" in measurement.scope
+    if measurement.unit == "repositories":
         lines = [f"{language} {count} repo(s)" for language, count in ranked]
         data = [{"language": language, "repositories": count} for language, count in ranked]
         title = "Languages (Repo Prevalence)" if prevalence else "Languages (Repo Count)"
     else:
-        total = sum(totals.values())
+        total = measurement.denominator
         lines = [f"{language} {int(count * 100 // total) if total else 0}%" for language, count in ranked]
         data = [{"language": language, "bytes": count} for language, count in ranked]
         title = "Languages"
-    if sampled:
-        lines.append(f"sampled: {len(urls)}/{len(all_urls)} repos")
-    if failures or missing or invalid:
-        lines.append(f"coverage: {successful}/{len(context.repos)} repos; incomplete")
+    eligible = measurement.eligible_repositories or 0
+    endpoints = eligible - measurement.missing
+    if measurement.attempted is not None and measurement.attempted < endpoints:
+        lines.append(f"sampled: {measurement.attempted}/{endpoints} repos")
+    if measurement.reason:
+        lines.append(f"coverage: {measurement.sample_size}/{eligible} repos; incomplete")
     if prevalence:
         lines.append("repositories containing each language; not byte-weighted")
     return ModuleResult("languages", title, lines, data, measurements=metadata)

@@ -197,7 +197,7 @@ def _modern_frame(config: dict[str, Any], document: ProfileDocument, viewport, o
             return plan, art.lines(mode), art.scheme
         except HistoryError as error:
             plan = plan_profile(document, viewport, replace(preferences, avatar=False), reference_date=reference)
-            if preferences.details:
+            if preferences.details and not config.get("_startup"):
                 notice = Row((Span(clip_text(f"Fields: {error}", plan.text_width), "notice"),))
                 plan = replace(plan, rows=(*plan.rows, notice))
             return plan, [], None
@@ -271,7 +271,7 @@ def _render_visual(
                     art = make_portrait(config, avatar_reference, width, mode)
                     avatar, scheme = art.lines(mode), art.scheme
                 except HistoryError as error:
-                    if display.get("details"):
+                    if display.get("details") and not config.get("_startup"):
                         lines.append(f"Fields: {error}")
         elif available >= MIN_AVATAR_WIDTH:
             avatar, scheme = render_profile_avatar(config["display"], avatar_reference, min(configured_width, available),

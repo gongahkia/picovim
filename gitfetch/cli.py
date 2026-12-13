@@ -28,7 +28,7 @@ from gitfetch.config import (
     to_toml,
     write_config,
 )
-from gitfetch.github_api import GitHubAPIError
+from gitfetch.github_api import GitHubAPIError, GitHubContext
 from gitfetch.images import AvatarLoader, AvatarPolicy
 from gitfetch.modules import MODULE_HANDLERS, available_module_metadata, build_module_list, load_plugin_modules
 from gitfetch.modules.builtin import GRAPHQL_MODULES, ModuleResult
@@ -63,6 +63,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--token", help="Provider token override")
     parser.add_argument("--mode", choices=["public", "viewer"], help="Profile data mode override")
     parser.add_argument("--config", dest="config_path", help="Path to config.toml")
+    parser.add_argument("--share", action="store_true", help="Show only anonymous public data and the optional profile photo")
+    parser.add_argument("--startup", action="store_true", help="Quietly show a cached public profile without waiting for network access")
     parser.add_argument("--style", metavar="FILE", help="Apply a portable appearance file for this run")
     parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="Override a config value")
     parser.add_argument("--format", choices=["ansi", "plain", "json", "svg", "card", "png"], help="Output format override")
@@ -171,6 +173,16 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
+        if (args.share or args.startup) and args.command:
+            raise ConfigError("--share and --startup apply only to profile output")
+        if args.startup:
+            if (args.watch is not None or args.refresh or args.save or args.graphics_info
+                    or args.format not in {None, "plain", "ansi"}):
+                raise ConfigError("--startup supports only a single terminal profile without --refresh or --save")
+            try:
+                return handle_render_command(args)
+            except (ConfigError, OSError, UnicodeError, TerminalWriteError, RecursionError):
+                return 0  # Keep diagnostics out of shell initialization.
         if args.style and args.command:
             raise ConfigError("--style applies to profile output")
         if args.fields is not None and args.command:
@@ -572,6 +584,12 @@ def handle_render_command(args: argparse.Namespace) -> int:
         config["display"]["details"] = True
     if args.save:
         config["_captured_output"] = True
+    if args.share:
+        config["profile"]["mode"] = "public"
+        if config["display"].get("avatar_source") == "fields":
+            config["display"]["avatar"] = False
+    if args.startup and config["display"]["format"] not in ("ansi", "plain"):
+        config["display"]["format"] = "ansi"
     normalize_config(config)
     preferences = resolve_preferences(config, saved=saved_display, overrides=args.set,
                                       renderer=args.avatar_renderer, style=args.avatar_style)
@@ -593,7 +611,8 @@ def handle_render_command(args: argparse.Namespace) -> int:
         print(json.dumps({"capabilities": asdict(capabilities), "decision": asdict(decision),
                           "asset_not_checked": True, "active_probe": False}, indent=2))
         return 0
-    load_plugin_modules(config)
+    from gitfetch.public_profile import collect_public, public_data, public_modules
+    from gitfetch.startup import read_snapshot, save_snapshot, snapshot_key
 
     username = config["profile"].get("username", "").strip()
     if not username:
@@ -601,37 +620,69 @@ def handle_render_command(args: argparse.Namespace) -> int:
             "no username configured; run 'gitfetch config init' or pass --user <username>"
         )
 
-    token = get_token(args.token, config)
+    restricted = args.startup or args.share
+    if not restricted:
+        load_plugin_modules(config)
+    token = "" if restricted else get_token(args.token, config)
+    if args.startup and (not config["cache"]["enabled"] or not cache_dir().is_dir()):
+        return 0
     cache = CacheStore(
         cache_dir(),
         enabled=bool(config["cache"]["enabled"]),
         ttl_seconds=int(config["cache"]["ttl_seconds"]),
         bypass_read=bool(args.refresh),
     )
-    client = create_provider_client(config, token=token, cache=cache, offline=bool(args.offline))
+    provider = config["profile"]["provider"]
+    instance = provider_base_url(config, provider)
     avatar_policy = AvatarPolicy.from_cache(
-        cache, provider=client.provider_name, instance=provider_base_url(config, client.provider_name),
-        token=token, mode=config["profile"]["mode"], offline=bool(args.offline),
+        cache, provider=provider, instance=instance, token=token, mode=config["profile"]["mode"],
+        offline=bool(args.offline or args.startup),
     )
-
-    selected_modules = build_module_list(config)
+    output_format = selected_format
+    client = None if args.startup else create_provider_client(config, token=token, cache=cache, offline=bool(args.offline))
+    selected_modules = [] if restricted else build_module_list(config)
 
     def render_once() -> None:
-        context = client.get_context(
-            username=username,
-            mode=config["profile"]["mode"],
-            repo_filters=config["repo_filters"],
-            include_graphql=bool(set(selected_modules) & GRAPHQL_MODULES),
-        )
-        module_results = _collect_modules(config, client, context, selected_modules, token)
+        context = None
+        policy = avatar_policy
+        data = None
+        if args.startup:
+            cached = read_snapshot(cache, config, policy, offline=args.offline)
+            if not cached:
+                return
+            data, policy = cached
+            try:
+                user, module_results = public_modules(config, data)
+            except ValueError:
+                return
+            if not module_results:
+                return
+        elif args.share:
+            data = collect_public(config, client)
+            user, module_results = public_modules(config, data)
+        else:
+            assert client is not None
+            context = client.get_context(
+                username=username, mode=config["profile"]["mode"], repo_filters=config["repo_filters"],
+                include_graphql=bool(set(selected_modules) & GRAPHQL_MODULES),
+            )
+            user = context.user
+            module_results = _collect_modules(config, client, context, selected_modules, token)
+            if (cache.enabled and not args.offline and config["profile"]["mode"] == "public"
+                    and isinstance(context, GitHubContext)):
+                data = public_data(context, module_results)
         document = build_profile_document(
-            context.user, module_results, provider=client.provider_name,
-            instance=provider_base_url(config, client.provider_name), context=context,
+            user, module_results, provider=provider, instance="" if restricted else instance, context=context,
         )
-        output_format = args.format or config["display"].get("format", "ansi")
+        if data is not None and not args.startup:
+            save_snapshot(cache, config, data, policy)
         # A fresh frame memo lets watch respect TTL/refresh without retaining
         # decoded images indefinitely. Acquisition remains lazy in renderers.
-        render_config = {**config, "display": dict(config["display"]), "_avatar_loader": AvatarLoader(avatar_policy)}
+        render_config = {**config, "display": dict(config["display"]), "_avatar_loader": AvatarLoader(policy),
+                         "_startup": args.startup}
+        if (not args.share and config["display"]["avatar_source"] == "fields" and cache.enabled
+                and (args.startup or (not args.offline and data is not None))):
+            render_config["_field_cache"] = (cache, snapshot_key(config), args.startup)
         if output_format == "ansi" and modern_enabled(config, output_format) and capabilities.color == "256":
             render_config["_terminal_color"] = "256"
         if capabilities.interactive and output_format == "ansi" and modern_enabled(config, output_format) and not args.save:
@@ -643,10 +694,10 @@ def handle_render_command(args: argparse.Namespace) -> int:
         if output_format == "png":
             from gitfetch.formats import render_card_png
 
-            render_card_png(render_config, context.user, [m for m in module_results if not m.hidden], _png_output_path(args), document=document)
+            render_card_png(render_config, user, [m for m in module_results if not m.hidden], _png_output_path(args), document=document)
             print(f"wrote {args.save}")
             return
-        _write_or_print(render_output(render_config, context.user, module_results, output_format, document=document), args)
+        _write_or_print(render_output(render_config, user, module_results, output_format, document=document), args)
 
     if args.watch:
         if args.watch < 1:

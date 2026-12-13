@@ -9,7 +9,7 @@ TOP_FLAGS = [
     "--save", "--no-avatar", "--margin", "--color", "--no-color", "--theme",
     "--avatar-style", "--avatar-color", "--avatar-renderer", "--graphics-info", "--watch", "--refresh",
     "--offline", "--version", "--help", "--presentation", "--details", "--visual-preset",
-    "--fields", "--style",
+    "--fields", "--style", "--share", "--startup",
 ]
 FORMAT_VALUES = ["ansi", "plain", "json", "svg", "card", "png"]
 
@@ -243,6 +243,8 @@ complete -c gitfetch -l mode -x -a "{modes}" -d "Profile mode"
 complete -c gitfetch -l config -F -d "Path to config.toml"
 complete -c gitfetch -l style -F -d "Portable appearance file"
 complete -c gitfetch -l fields -a "{fields}" -d "ASCII artwork from local Git history"
+complete -c gitfetch -l startup -d "Read a cached profile quietly"
+complete -c gitfetch -l share -d "Show only public profile aggregates"
 complete -c gitfetch -l set -x -d "Override KEY=VALUE"
 complete -c gitfetch -l format -x -a "{formats}" -d "Output format"
 complete -c gitfetch -l save -F -d "Write output to file"

@@ -1101,7 +1101,8 @@ class GiteaClient(BaseProviderClient):
             "archived": bool(raw.get("archived")),
             "fork": bool(raw.get("fork")),
             "is_template": bool(raw.get("template")),
-            "private": bool(raw.get("private") or raw.get("internal")) if "private" in raw else None,
+            "private": (True if raw.get("internal") else raw.get("private")
+                        if isinstance(raw.get("private"), bool) else None),
             "has_issues": bool(raw.get("has_issues", False)),
             "topics": raw.get("topics") or [],
             "default_branch": raw.get("default_branch") or "main",
@@ -1533,7 +1534,7 @@ class BitbucketClient(BaseProviderClient):
             "archived": False,
             "fork": bool(raw.get("parent")),
             "is_template": False,
-            "private": bool(raw.get("is_private")) if "is_private" in raw else None,
+            "private": raw.get("is_private") if isinstance(raw.get("is_private"), bool) else None,
             "has_issues": bool(raw.get("has_issues", False)),
             "topics": [],
             "default_branch": (raw.get("mainbranch") or {}).get("name") or "main",

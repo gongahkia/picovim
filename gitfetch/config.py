@@ -105,6 +105,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "enabled": True,
         "ttl_seconds": 1800,
     },
+    "startup": {"refresh": "manual"},
     "artwork": {"fields": "type-map", "repository": ""},
     "display": {
         "avatar": True,
@@ -622,6 +623,8 @@ def normalize_config(config: dict[str, Any]) -> None:
         raise ConfigError(f"modules.personal.fields must select unique entries from: {', '.join(PERSONAL_FIELDS)}")
     if modules["contributions"].get("style", "blocks") not in GRAPH_STYLES:
         raise ConfigError("modules.contributions.style must be blocks, dots or braille")
+    if config.get("startup", {}).get("refresh", "manual") not in {"manual", "background"}:
+        raise ConfigError("startup.refresh must be manual or background")
     languages_config = modules["languages"]
     for key, minimum in (("limit", 1), ("workers", 1), ("max_repos", 0)):
         value = languages_config.get(key)

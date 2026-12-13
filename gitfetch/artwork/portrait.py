@@ -1,7 +1,8 @@
 """Cell-based portraits from provider photos and local Git history."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
+from pathlib import Path
 from typing import Any
 
 from PIL import Image, ImageDraw
@@ -9,7 +10,7 @@ from wcwidth import iter_graphemes
 
 from gitfetch.artwork.fields import draw
 from gitfetch.artwork.grid import Grid, glyph_shapes
-from gitfetch.artwork.history import read_history
+from gitfetch.artwork.history import Field, Growth, HistoryError, read_history
 from gitfetch.artwork.palette import RGB, Palette, palette, photo_theme, rgb
 from gitfetch.design import DEFAULT_CARD, MONO_BACKGROUND, MONO_TEXT, PALETTES, EditorPalette, uses_photo_theme
 from gitfetch.export_fonts import font
@@ -109,10 +110,43 @@ def photo_cells(image: Image.Image, columns: int, display: dict[str, Any], color
     return Portrait(grid, (background, *inks))
 
 
+def _source(config: dict[str, Any], repository: str) -> Field:
+    binding = config.get("_field_cache")
+    if not binding:
+        return read_history(repository)
+    cache, profile, startup = binding
+    try:
+        checkout = Path(repository).expanduser().absolute()
+    except (OSError, RuntimeError) as exc:
+        raise HistoryError("Cannot open the checkout.") from exc
+    key = f"fields-v1:{profile}:{checkout}"
+    if startup:
+        rows = cache.get(key, allow_expired=True)
+        if not isinstance(rows, list) or not 65 <= len(rows) <= 320:
+            raise HistoryError("No cached Fields portrait.")
+        records = []
+        for row in rows:
+            if (not isinstance(row, list) or len(row) != 8 or not all(type(v) is int and -1 <= v < 2**63 for v in row)
+                    or not 0 <= row[0] < 64 or not 0 <= row[3] <= 64 or row[4] not in (-1, 0, 1)
+                    or min(row[1], row[2], *row[5:]) < 0):
+                raise HistoryError("Invalid cached Fields portrait.")
+            records.append(Growth(*row))
+        return Field(records[:64], records[64:], 0)
+    source = read_history(repository)
+    # The largest canopy uses 64 × 32 / 8 tips. Cache only numeric growth
+    # records, so another terminal size or design can reuse the same checkout.
+    tips = sorted(source.files, key=lambda f: -f.visits)[:256]
+    try:
+        cache.set(key, [astuple(item) for item in source.board + tips])
+    except OSError:
+        pass
+    return source
+
+
 def make_portrait(config: dict[str, Any], reference: str | None, width: int, mode: str) -> Portrait:
     settings = config.get("artwork", {})
     display = config["display"]
-    source = read_history(settings.get("repository", ""))
+    source = _source(config, settings.get("repository", ""))
     grid = draw(source, settings.get("fields", "type-map"), width)
     if mode == "none" or display.get("theme") == "mono":
         return Portrait(grid, ())
