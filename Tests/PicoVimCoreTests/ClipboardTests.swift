@@ -17,6 +17,7 @@ private final class MemoryBoard: Clipboard {
     }
 }
 
+@Suite(.serialized)
 struct ClipboardTests {
     private let content = """
         vim.api.nvim_buf_set_lines(0,0,-1,false,{'h界llo', 'second'})
@@ -260,7 +261,7 @@ struct ClipboardTests {
                 #expect(try await editor.lua("return vim.api.nvim_buf_get_name(0)") == .string(""))
                 try await editor.shutdown()
             } catch {
-                try? await editor.shutdown(discardChanges: true)
+                try? await editor.discardFixture()
                 throw error
             }
         }

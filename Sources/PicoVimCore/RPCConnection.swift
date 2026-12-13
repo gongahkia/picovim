@@ -14,6 +14,7 @@ final class RPCConnection: @unchecked Sendable {
     }
 
     private let queue = DispatchQueue(label: "picovim.rpc")
+    private let collected = DispatchGroup()
     private let child: EmbeddedProcess
     private let timeout: TimeInterval
     private let timer: DispatchSourceTimer
@@ -61,18 +62,16 @@ final class RPCConnection: @unchecked Sendable {
     static func start(executable: URL, environment: [String: String], directory: URL?, timeout: TimeInterval)
         async throws -> RPCConnection
     {
+        let child = try EmbeddedProcess(executable: executable, environment: environment, directory: directory)
+        let connection = try RPCConnection(child: child, timeout: timeout)
         // Process.run is synchronous. Keep it and its Foundation run loop off
         // the cooperative pool, with no dedicated thread left behind at idle.
         try await withCheckedThrowingContinuation { continuation in
             Thread.detachNewThread {
-                continuation.resume(
-                    with: Result {
-                        let child = try EmbeddedProcess(
-                            executable: executable, environment: environment, directory: directory)
-                        return try RPCConnection(child: child, timeout: timeout)
-                    })
+                continuation.resume(with: Result { try connection.run() })
             }
         }
+        return connection
     }
 
     private init(child: EmbeddedProcess, timeout: TimeInterval) throws {
@@ -82,15 +81,25 @@ final class RPCConnection: @unchecked Sendable {
         timer = DispatchSource.makeTimerSource(queue: queue)
         timer.setEventHandler { [weak self] in self?.expireRequests() }
         timer.activate()
+    }
+
+    private func run() throws {
         try queue.sync {
-            child.process.terminationHandler = { [weak self] process in
+            collected.enter()
+            child.process.terminationHandler = { [weak self, collected] process in
                 #if os(Linux)
                     EmbeddedProcess.releaseRunLoop(of: process)
                 #endif
+                collected.leave()
                 guard let self else { return }
                 self.queue.async { self.didExit() }
             }
-            try child.run()
+            do {
+                try child.run()
+            } catch {
+                collected.leave()
+                throw error
+            }
             for handle in [child.channel, child.diagnostics] {
                 let source = DispatchSource.makeReadSource(fileDescriptor: handle.fileDescriptor, queue: queue)
                 source.setEventHandler { [weak self] in self?.read(handle) }
@@ -116,8 +125,30 @@ final class RPCConnection: @unchecked Sendable {
         try await call("nvim_ui_attach", [.int(width), .int(height), capabilities.attachOptions])
     }
 
-    func abortStartup() {
+    func abort() {
         queue.sync { finish(.closed) }
+    }
+
+    // Wait away from the RPC queue so cancellation handlers can close the
+    // descriptors and Foundation can finish collecting the process.
+    func abortAndCollect(disposable: Bool) async {
+        await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .utility).async { [self] in
+                abort()
+                if disposable, collected.wait(timeout: .now() + .milliseconds(250)) == .timedOut {
+                    // Only the disposable test/probe path can escalate a
+                    // failed :qall!. Never use this on an application close.
+                    queue.sync {
+                        let process = child.process
+                        if process.isRunning && process.processIdentifier > 1 {
+                            _ = kill(process.processIdentifier, SIGKILL)
+                        }
+                    }
+                }
+                _ = collected.wait(timeout: .now() + .seconds(2))
+                done.resume()
+            }
+        }
     }
 
     @discardableResult

@@ -23,6 +23,7 @@ func nextWorkspace(
     }
 }
 
+@Suite(.serialized)
 struct WorkspaceTests {
     @Test func nativeTabOrderFollowsPluginMoveWithoutCommandLineOrAutocmd() async throws {
         try await withSmoke { editor in

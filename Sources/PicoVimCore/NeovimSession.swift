@@ -32,7 +32,7 @@ public final class NeovimSession: Sendable {
             try await rpc.attach(capabilities, width: width, height: height)
             return NeovimSession(rpc: rpc, capabilities: capabilities)
         } catch {
-            rpc.abortStartup()
+            await rpc.abortAndCollect(disposable: false)
             throw error
         }
     }
@@ -132,5 +132,16 @@ public final class NeovimSession: Sendable {
         // :silent (without !) keeps RPC errors and normal quit protections.
         let quit = "if getchar(1) | throw 'Neovim still has queued input. Try closing again.' | endif | silent qall"
         try await rpc.call("nvim_command", [.string(discardChanges ? "qall!" : quit)], quitting: true)
+    }
+
+    /// Only for automatically created profiles in tests and probes. Preserve
+    /// the original error if a prompt or plugin blocks an explicit discard.
+    package func discardFixture() async throws {
+        do {
+            try await shutdown(discardChanges: true)
+        } catch {
+            await rpc.abortAndCollect(disposable: true)
+            throw error
+        }
     }
 }

@@ -21,7 +21,32 @@ extension Frame {
     }
 }
 
+@Suite(.serialized)
 struct NeovimIntegrationTests {
+    @Test func concurrentSessionLaunchesKeepMappingsAndExitIndependent() async throws {
+        let pids = try await withThrowingTaskGroup(of: Int32.self) { group in
+            for index in 1...4 {
+                group.addTask {
+                    let label = "Profile \(index)"
+                    let config = "vim.keymap.set('n','<F4>','i\(label)<Esc>')"
+                    return try await withEditor(config: config) { editor in
+                        _ = try await nextMatch(in: editor.frames, "attached \(label)")
+                        try await editor.input("<F4>")
+                        _ = try await nextMatch(in: editor.frames, "mapping \(label)") { $0.contains(label) }
+                        #expect(try await editor.lua("return vim.fn.getline(1)") == .string(label))
+                        let pid = try await editor.lua("return vim.fn.getpid()").number
+                        return try #require(Int32(exactly: pid))
+                    }
+                }
+            }
+            var pids = Set<Int32>()
+            for try await pid in group { pids.insert(pid) }
+            return pids
+        }
+        #expect(pids.count == 4)
+        for pid in pids { #expect(kill(pid, 0) == -1 && errno == ESRCH) }
+    }
+
     @Test func normalConfigSeesAttachedUIAndMappedInputChangesBufferAndCursor() async throws {
         let config = """
             local ui = vim.api.nvim_list_uis()[1]

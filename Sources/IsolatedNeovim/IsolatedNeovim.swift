@@ -86,14 +86,15 @@ package func withProfile<T>(config: String = "", _ body: (Profile) async throws 
 package func withEditor<T>(config: String = "", _ body: (NeovimSession) async throws -> T) async throws -> T {
     try await withProfile(config: config) { profile in
         let editor = try await profile.launch()
+        let result: T
         do {
-            let result = try await body(editor)
-            try await editor.shutdown(discardChanges: true)
-            return result
+            result = try await body(editor)
         } catch {
-            try? await editor.shutdown(discardChanges: true)
+            try? await editor.discardFixture()
             throw error
         }
+        try await editor.discardFixture()
+        return result
     }
 }
 

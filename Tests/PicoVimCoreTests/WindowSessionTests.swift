@@ -5,6 +5,9 @@ import Testing
 
 @testable import PicoVimCore
 
+// Limit simultaneous process launches under instrumentation. Other suites
+// still run concurrently and each session keeps its real asynchronous I/O.
+@Suite(.serialized)
 @MainActor
 struct WindowSessionTests {
     private let initial = GridSize(columns: 80, rows: 24)
@@ -62,7 +65,7 @@ struct WindowSessionTests {
             try #require(window.input("<Esc>:qall!<CR>"))
             #expect(try await finished(events) == nil)
         } catch {
-            try? await editor.shutdown(discardChanges: true)
+            try? await editor.discardFixture()
             throw error
         }
     }
