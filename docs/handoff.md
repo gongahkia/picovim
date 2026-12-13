@@ -1,60 +1,54 @@
-# M2 handoff · 12 December 2026
+# M2B handoff · 13 December 2026
 
-**M2A is verified on Linux. M2B is implemented and awaiting a Mac.** No access to macOS, Xcode or an Apple SDK in this session. No Mac tests or hosted CI jobs ran. The next step is [Mac verification](testing.md#mac-verification) before M3.
+**Native acceptance is pending.** This review ran on Omarchy Linux without access to a Mac, Xcode or an Apple SDK. Hosted CI was not run. M0–M1 and the Linux-verified M2A remain in place. Finish the [Mac checklist](testing.md#manual-acceptance) before starting M3.
 
-## What changed
+## Transfer to a Mac
 
-- M0–M1 established the independent [architecture](architecture.md), Swift MessagePack-RPC client, ordered `ext_linegrid` reducer, shared-buffer and tabpage queries, shutdown and the original probe. The starting revision was `129eb94` and its 26 Linux tests passed before M2.
-- [Core](../Sources/PicoVimCore) now reads mode styles, cursor visibility, highlight revisions, font options and focus capability. Launch supports absolute `PICOVIM_NVIM` and Mac Homebrew discovery. Process creation stays on the launch thread. Exit draining tracks live sources without querying a closed descriptor.
-- [Presentation](../Sources/PicoVimPresentation) owns geometry, the resolved palette, run traversal and a main-actor window session. It shares flushed frames, rejects stale ones and coalesces viewport changes. Normal quit drains accepted input and honors refusal, including during startup.
-- The [app](../Sources/PicoVimApp) and [renderer](../Sources/PicoVimMac) add one AppKit window, menus, a flipped Core Text and Core Graphics view, focus, basic prompt keys and native error sheets. [Package.swift](../Package.swift) gates these targets and [three bitmap tests](../Tests/PicoVimMacTests/RendererTests.swift) to macOS.
-- [IsolatedNeovim](../Sources/IsolatedNeovim) moves the former test profile helper into a shared target. The [probe](../Sources/PicoVimProbe) runs the same ten-step demo as the app and adds presentation workloads. [Portable tests](../Tests/PicoVimCoreTests) exercise both fixtures and live embedded editors.
+Use the working-source snapshot based on `9a9afd93eb9f68ab0d0f32442dd81343b8ecb14e` plus the local stabilization changes. The base commit alone and an older remote checkout both omit work. The archive includes 52 files, including the Mac targets, bitmap tests, Lua demo, [transport fixture](../Tests/Fixtures/rpc-peer.sh) and [workflow](../.github/workflows/macos.yml). It has no Git history, dependencies, profiles or build caches.
 
-### File inventory
-
-| Location | Changes |
-| --- | --- |
-| Root and `docs/` | Updated `Package.swift`, `README.md`, `AGENTS.md` and all seven living documents. |
-| `Sources/PicoVimCore/` | Updated `Capabilities.swift`, `LineGrid.swift`, `NeovimSession.swift` and `RPCConnection.swift`. |
-| `Sources/PicoVimPresentation/` | Added `GridGeometry.swift`, `Screen.swift` and `WindowSession.swift`. |
-| `Sources/PicoVimApp/` and `Sources/PicoVimMac/` | Added `Application.swift`, `EditorView.swift`, `EditorWindowController.swift`, `GridFont.swift` and `GridRenderer.swift`. |
-| `Sources/IsolatedNeovim/` and `Sources/PicoVimProbe/` | Moved `IsolatedNeovim.swift` from `Tests/Support/`, added `Demo.lua`, `Demo.swift` and `PresentationWorkload.swift`, updated `main.swift`. |
-| `Tests/PicoVimCoreTests/` and `Tests/PicoVimMacTests/` | Added `PresentationTests.swift`, `LivePresentationTests.swift`, `WindowSessionTests.swift` and `RendererTests.swift`. |
-| `Scripts/` and `.github/workflows/` | Updated `measure-linux`. Added `verify-linux`, `verify-macos` and `macos.yml`. |
-
-## Reproduce on Linux
-
-Use the [prerequisites](testing.md#prerequisites). Omit the first two commands with Swift 6 already installed. This checkout has the additional Neovim releases below. Without them, run `./Scripts/verify-linux` alone.
+Copy the `PicoVim-M2B-20261213` folder from Linux Downloads to Mac Downloads. Keep the archive and its `.sha256` file together. Check the digest against the handoff message. Extract into a new directory with full Xcode and Homebrew installed.
 
 ```sh
-./Scripts/bootstrap-swift
-source .toolchain/env.sh
-PICOVIM_NVIM=/usr/bin/nvim ./Scripts/verify-linux "$PWD"/.toolchain/nvim-{0.10.4,0.11.7,0.13.0}/bin/nvim
-.build/debug/picovim-probe --demo
-./Scripts/measure-linux --presentation
-./Scripts/measure-linux
+cd "$HOME/Downloads/PicoVim-M2B-20261213"
+shasum -a 256 -c picovim-m2b-20261213.tar.gz.sha256 &&
+  mkdir source && tar -xzf picovim-m2b-20261213.tar.gz -C source &&
+  cd source/picovim-m2b-20261213
 ```
 
-## Verification
+Stop on any error. In the extracted source directory run the [Mac verification procedure](testing.md#mac-verification), including `./Scripts/verify-macos` and `swift run picovim --demo`. Press Space through all ten stages and once more to reset.
 
-Omarchy 4.6.1, x86_64 Linux 7.3.6-17-omarchy, Swift 6.4.3, msgpack-c 7.0.2. The default editor was Neovim 0.12.6. [Testing](testing.md) lists the individual checks.
+## Stabilization
+
+- [Transport](../Sources/PicoVimCore/RPCConnection.swift) handles idle and busy disconnects and reconciles broken pipes and resets with child exit. An extended ThreadSanitizer run exposed delayed process collection, first as a lingering PID and then as a lost exit code. The transport now allows one bounded interval after requesting termination for the real status. Six further 0.11.7 sanitizer runs passed, with all 24 fixture PIDs reaped.
+- [Window lifecycle](../Sources/PicoVimPresentation/WindowSession.swift) lets prompt input proceed independently of deferred focus and resize. Rejected input aborts close. Hit-enter, more and confirmation dialogs return control to the editor.
+- In a slow startup callback, all four Neovim versions could quit before processing accepted keystrokes. The [normal quit command](../Sources/PicoVimCore/NeovimSession.swift) now peeks at queued input and refuses to quit until it clears. All four versions preserved the queued edit through repeated Close, recovery, save and exit in the portable window harness.
+- The [Mac controller](../Sources/PicoVimApp/EditorWindowController.swift) cancels pending application termination for a prompt and restores first responder. The [bitmap smoke test](../Tests/PicoVimMacTests/RendererTests.swift) now reuses a surface through the full live demo at both scales. The [Mac script](../Scripts/verify-macos) requires all three native tests in debug and release. These changes still require Xcode.
+- Parallel execution exposed `ETXTBSY` for generated executables. The fixed peer now runs from the test source tree. Loading a second SwiftPM resource bundle reproduced a 104-byte Foundation leak under ASan. Using the fixture directly removed that allocation path. Leak detection stays enabled.
+- A later 0.13.0 ASan run passed its assertions but reported 32 bytes in `Process.waitUntilExit()`. A standalone Linux Foundation experiment reproduced this in 4/135 runs. Waiting for the [cleanup worker](decisions.md#compatibility-findings) to finish yielded 0/135 reports with the same workloads. All 12 additional ASan suites on 0.13.0 passed. Darwin retains its original callback.
+
+## Linux verification
+
+Omarchy 4.6.1, Linux 7.3.6-17-omarchy x86_64, Swift and SwiftPM 6.4.3, msgpack-c 7.0.2. The original baseline passed 50/50. Use the [Linux setup](testing.md#linux-verification) for dependencies. The extra Neovim installations are external to the archive.
+
+```sh
+source .toolchain/env.sh
+PICOVIM_NVIM=/usr/bin/nvim ./Scripts/verify-linux "$PWD"/.toolchain/nvim-{0.10.4,0.11.7,0.13.0}/bin/nvim
+```
 
 | Check | Result |
 | --- | --- |
-| Debug on Neovim 0.10.4, 0.11.7, 0.12.6 and 0.13.0 (API 12–15) | 50/50 in 8 suites per version. Original probe and ten demo steps passed on all four. |
-| 15 independent debug repeats, 0.12.6 | 750/750 |
-| Release, AddressSanitizer with leak detection, ThreadSanitizer, 0.12.6 | 50/50 each. No project tests skipped. |
-| Clean source copy | Both builds and demos passed, 50/50 full suite, 8/8 filtered Neovim integration suite. All four release workloads completed. |
-| Strict Swift formatting, warnings-as-errors builds, README Swift examples | Passed |
-| Apple target syntax and manifest | Parsed arm64 and x86_64 macOS 13 source branches. Inspected the Mac graph by enabling its manifest branch in a temporary copy. No Apple framework type-check or link. |
-| [Mac verification script](../Scripts/verify-macos) and [local workflow](../.github/workflows/macos.yml) | Shell syntax, Linux refusal and actionlint passed. Mac execution pending. |
+| Neovim 0.10.4, 0.11.7, 0.12.6, 0.13.0 (API 12–15) | Debug, release, AddressSanitizer with leak detection and ThreadSanitizer each passed 58/58 in 8 suites on every version. 928/928 across the [full matrix](testing.md#linux-verification). No portable tests skipped. |
+| Debug and release probes | All four versions passed the mapped-key probe and 10/10 embedded demo stages in both builds. |
+| 0.12.6 repeats | 15 independent runs, 870/870 |
+| Invalid executable overrides | Probe and demo rejected absent files, relative paths, directories and empty overrides. All eight returned status 1 with no residual profiles. |
+| Concurrent keyboard quit and Close | 40 ordinary and 40 chunked requests on each version. No false alerts in 320 sessions after the fix. |
+| Format, warnings-as-errors, shell syntax and ShellCheck, workflow actionlint | Passed on Linux. The Mac script rejected Linux. With stand-in commands it detected a missing renderer test, a failing suite, a failed demo and an invalid executable. |
+| Apple branches | Parsed arm64 and x86_64 macOS 13 syntax. Checked the conditional nine-target manifest in a temporary copy. Apple type checking stopped at the missing standard library. |
+| Release workloads | Two [Linux runs](performance.md#stabilization-check--13-december-2026), each with 21 launches, four grids, a 10 MB file and 20,000 scrolls. All prior grid checksums matched. One run experienced swap. |
+| Source transfer | Verified SHA-256 and all 52 file contents and modes. Rebuilt from a clean extraction with an external toolchain, an empty home and no repository caches. |
 
-[Linux measurements](performance.md) separate RPC-to-flush from portable preparation. First-flush timing varied with load. Two paired trials disagreed on the direction of the startup difference. The mapped key-to-flush median was slightly higher for M2 in both. No Mac drawing cost, visible latency, multi-hour stability or performance budget has been established.
+## Remaining gates
 
-## Continue on a Mac
+Check Apple SDK type checking and linking, Homebrew architecture and library paths, Darwin socket flags, termination callbacks and AppKit's deferred quit response. Exercise real startup failures, edited buffers, resizing and child cleanup. Inspect Retina and external-display typography, cursor contrast, decorations and the float disappearing. Record the [native release baseline](performance.md#mac-acceptance-plan). Linux flushes establish neither drawing time nor visible latency.
 
-1. Install full Xcode with Swift 6 and run `brew install neovim msgpack pkgconf`, then `./Scripts/verify-macos`. Check Darwin socket setup, child signals and termination, the system library search path and all three offscreen tests. The macOS 13 floor is provisional.
-2. Run `swift run picovim --demo`. Advance with Space. Follow the [manual checklist](testing.md#manual-acceptance) at both scales, then run `swift run picovim` with a representative configuration. Test normal close, refused quit and unexpected exit.
-3. After that gate, begin [M3](roadmap.md). Input currently covers basic ASCII, prompt responses and saving. Full keyboard translation, IME, pointer and clipboard handling are deferred. Cursor blinking, richer font options, native tabs, Metal and packaging remain open. Keep Neovim's composed UI available.
-
-The [file-tab policy](product.md#closing-a-visual-file-tab) remains a proposal for M4. The owner deferred the project license. Keep it unset.
+Keep the composed `ext_linegrid` interface. After acceptance, limit M3 to native input routing, IME, pointer, clipboard and focus behavior. Keep editing, mappings and mode state in Neovim. Native tab strips, Metal and packaging remain later work. The owner deferred license selection.
