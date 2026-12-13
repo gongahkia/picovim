@@ -123,8 +123,11 @@ public final class NeovimSession: Sendable {
 
     /// A refused quit throws the original Neovim error and leaves the session open.
     public func shutdown(discardChanges: Bool = false) async throws {
+        // A nested event loop can run :qall before handling accepted input.
+        // Peek without consuming any keys in the same command as the quit.
         // Older Neovim versions can block on hit-enter before returning E37.
         // :silent (without !) keeps RPC errors and normal quit protections.
-        try await rpc.call("nvim_command", [.string(discardChanges ? "qall!" : "silent qall")], quitting: true)
+        let quit = "if getchar(1) | throw 'Neovim still has queued input. Try closing again.' | endif | silent qall"
+        try await rpc.call("nvim_command", [.string(discardChanges ? "qall!" : quit)], quitting: true)
     }
 }

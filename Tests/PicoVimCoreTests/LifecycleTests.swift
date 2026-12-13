@@ -163,6 +163,33 @@ struct LifecycleTests {
         }
     }
 
+    @Test func quitCannotOvertakeAcceptedInputDuringSlowStartup() async throws {
+        // This nested event loop services RPCs before interpreting queued keys.
+        let config = """
+            vim.g.slow_init = true
+            vim.wait(4000, function() return vim.g.resume_init end, 10)
+            vim.g.slow_init = false
+            """
+        try await withEditor(config: config) { editor in
+            let waiting = try await editor.rpc.call("nvim_get_var", [.string("slow_init")])
+            try #require(waiting == .bool(true))
+            try await editor.input("iStill queued<Esc>")
+            do {
+                try await editor.shutdown()
+                Issue.record("quit discarded accepted keys before Neovim could apply them")
+                return
+            } catch NeovimError.rpc(let method, _, let message) {
+                #expect(method == "nvim_command")
+                #expect(message.contains("queued input"))
+            }
+            try await editor.rpc.call("nvim_set_var", [.string("resume_init"), .bool(true)])
+            _ = try await nextMatch(in: editor.frames, "edit after startup") {
+                $0.rows[0].map(\.text).joined().hasPrefix("Still queued")
+            }
+            #expect(try await editor.state().listedBuffers.first?.modified == true)
+        }
+    }
+
     @Test func lateResponsesDoNotSatisfyOtherRequests() async throws {
         try await withProfile { profile in
             let editor = try await profile.launch(timeout: 1)
