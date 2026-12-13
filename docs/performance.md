@@ -93,7 +93,22 @@ Each arrow compares 10 and 200 scrolls after the same 250 ms pause. These short 
 
 In a second run at load 6.93, preparation medians in the same size order were 0.0332, 0.0830, 0.1736 and 0.2842 ms. The corresponding anonymous probe PSS changes were +4, 0, 0 and +128 KiB. Each grid produced the same checksum as in the first run.
 
+### Stabilization check · 13 December 2026
+
+Two runs of the stabilized Linux release used the same i7-1355U, Swift 6.4.3, msgpack-c 7.0.2 and Neovim 0.12.6. Each had one initial launch and 20 subsequent launches. Timings below are median / p95 in ms, except for the single file open in each run.
+
+| One-minute load | First flush | Input acknowledgement | Key to flush | 10 MB file | Last 18,000 scrolls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 11.69 | 22.349 / 44.064 | 22.534 / 44.466 | 1.649 / 8.749 | 52.773 | 0.461 / 1.522 |
+| 12.00 | 12.751 / 15.352 | 12.841 / 15.449 | 0.695 / 0.947 | 35.822 | 0.347 / 0.751 |
+
+The first run ended with 12,952 KiB of tree `SwapPss`, making its resident figures unreliable for retention analysis. The repeat had no observed swap. Idle probe and tree PSS were 19,551 and 27,729 KiB, with zero measured CPU ticks in 10.003 seconds. Tree PSS rose from 43,180 to 43,937 KiB between the 2,000 and 20,000 checkpoints.
+
+Both presentation runs (loads 11.77 and 11.09) matched all four previous checksums. At 80×24 through 320×100 the second run's preparation medians were 0.0470, 0.1183, 0.2394 and 0.3875 ms. Resize to flush was the longest repeated grid operation at every size. At 320×100 it took 5.6608 ms, compared with 1.2343 ms for scroll to flush and 0.0887 ms to rebuild the palette. Flush intervals include Neovim, RPC and reduction. They cannot isolate a drawing bottleneck. Shared host load and cache variability preclude a speedup or regression claim.
+
 ## Mac acceptance plan
+
+No native measurements are available. After [Mac verification](testing.md#mac-verification), run `"$(swift build -c release --show-bin-path)/picovim" --demo` outside SwiftPM. Record the app and its descendants in Instruments. Use physical footprint for Mac memory and keep the Linux PSS series separate. Distinguish time spent preparing the screen, returning from `GridRenderer.draw`, submitting the window frame and actual display. A Neovim flush is earlier than any of those drawing milestones.
 
 | Metric | Method on a real Mac |
 | --- | --- |
