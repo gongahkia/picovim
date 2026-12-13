@@ -79,6 +79,7 @@ vim.keymap.set('n', '<C-n>', '<Cmd>bnext<CR>')
 vim.keymap.set('n', [[<C-\>]], '<Cmd>SmokeTerminal<CR>')
 api.nvim_create_autocmd('VimEnter', {
   once = true,
+  nested = true,
   callback = function()
     vim.cmd('edit left/input.lua')
     vim.cmd('vsplit right/input.lua')

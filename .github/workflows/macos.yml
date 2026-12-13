@@ -15,6 +15,7 @@ jobs:
     timeout-minutes: 20
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
+      PICOVIM_VERIFY_PLUGINS: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,7 +31,7 @@ jobs:
           brew --version
           brew install neovim msgpack pkgconf
           brew list --versions neovim msgpack pkgconf
-      - name: Verify debug and release builds, probes and bitmap rendering
+      - name: Verify builds, live window, native input, rendering and pinned plugins
         shell: bash
         run: |
           set -o pipefail
