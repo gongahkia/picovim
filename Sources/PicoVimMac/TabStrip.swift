@@ -1,0 +1,239 @@
+import AppKit
+import PicoVimCore
+import PicoVimPresentation
+
+@MainActor
+final class TabStrip: NSView {
+    var submit: (WorkspaceAction) -> Void = { _ in }
+    private var projection: WorkspaceProjection?
+    private var viewport = TabViewport()
+    private var slots: [TabButton] = []
+    private var scroll: CGFloat = 0
+    private lazy var previous = tool("chevron.left", "Previous tabs", #selector(back))
+    private lazy var next = tool("chevron.right", "Next tabs", #selector(forward))
+    private lazy var create = tool("plus", "New Workspace", #selector(newWorkspace))
+
+    override var isFlipped: Bool { true }
+
+    private func tool(_ symbol: String, _ label: String, _ action: Selector) -> NSButton {
+        let button = NSButton(
+            image: NSImage(systemSymbolName: symbol, accessibilityDescription: label) ?? NSImage(),
+            target: self, action: action)
+        button.isBordered = false
+        button.controlSize = .small
+        button.toolTip = label
+        button.contentTintColor = .secondaryLabelColor
+        addSubview(button)
+        return button
+    }
+
+    func update(_ projection: WorkspaceProjection?) {
+        self.projection = projection
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        (window?.backgroundColor ?? .windowBackgroundColor).setFill()
+        bounds.fill()
+        NSColor.labelColor.withAlphaComponent(0.045).setFill()
+        bounds.fill()
+        NSColor.separatorColor.setFill()
+        CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
+    }
+
+    override func layout() {
+        super.layout()
+        guard let projection else {
+            for item in slots { item.removeFromSuperview() }
+            slots.removeAll()
+            return
+        }
+        let active = projection.tabs.firstIndex { $0.id == projection.active.id }
+        let available = max(0, bounds.width - 30)
+        viewport.update(count: projection.tabs.count, selected: active, available: available)
+        create.frame = CGRect(x: available, y: 0, width: 30, height: bounds.height)
+        previous.frame = CGRect(x: available - 44, y: 0, width: 22, height: bounds.height)
+        next.frame = CGRect(x: available - 22, y: 0, width: 22, height: bounds.height)
+        previous.isHidden = !viewport.overflow
+        next.isHidden = !viewport.overflow
+        previous.isEnabled = viewport.canScrollLeft
+        next.isEnabled = viewport.canScrollRight
+
+        while slots.count > viewport.visible.count { slots.removeLast().removeFromSuperview() }
+        for (position, index) in viewport.visible.enumerated() {
+            if position == slots.count {
+                let item = TabButton(frame: .zero)
+                item.submit = { [weak self] action in self?.submit(action) }
+                addSubview(item)
+                slots.append(item)
+            }
+            let item = slots[position]
+            let left = (CGFloat(position) * viewport.width).rounded()
+            let right = (CGFloat(position + 1) * viewport.width).rounded()
+            item.frame = CGRect(x: left, y: 0, width: right - left, height: bounds.height)
+            let tab = projection.tabs[index]
+            item.configure(
+                title: tab.title, detail: "Workspace \(index+1) · \(tab.title)",
+                active: active == index, modified: tab.modified,
+                select: .select(tab.id), close: .close(tab.id),
+                restriction: projection.tabs.count > 1 ? nil : "Use Close Window for the last workspace.")
+        }
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard viewport.overflow else { return }
+        if event.phase.contains(.began) { scroll = 0 }
+        let delta =
+            abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) ? event.scrollingDeltaX : event.scrollingDeltaY
+        scroll -= event.hasPreciseScrollingDeltas ? delta / 48 : delta
+        guard abs(scroll) >= 1 else { return }
+        viewport.scroll(Int(min(16, max(-16, scroll))))
+        scroll.formTruncatingRemainder(dividingBy: 1)
+        needsLayout = true
+    }
+
+    @objc private func back() {
+        viewport.scroll(-1)
+        needsLayout = true
+    }
+    @objc private func forward() {
+        viewport.scroll(1)
+        needsLayout = true
+    }
+    @objc private func newWorkspace() { submit(.create) }
+}
+
+/// NSButton supplies tracking and pressed state. Close stays a separate
+/// accessible control. A context menu keeps the handles captured when opened.
+@MainActor
+private final class TabButton: NSButton {
+    var submit: (WorkspaceAction) -> Void = { _ in }
+    private var selection: WorkspaceAction?
+    private var deletion: WorkspaceAction?
+    private var restriction: String?
+    private var active = false
+    private var hovered = false
+    private let closeButton = NSButton()
+    private var tracking: NSTrackingArea?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        target = self
+        action = #selector(choose)
+        isBordered = false
+        setButtonType(.momentaryChange)
+        closeButton.isBordered = false
+        closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close")
+        closeButton.controlSize = .small
+        closeButton.contentTintColor = .secondaryLabelColor
+        closeButton.target = self
+        closeButton.action = #selector(closeTab)
+        addSubview(closeButton)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { return nil }
+
+    func configure(
+        title: String, detail: String, active: Bool, modified: Bool,
+        select: WorkspaceAction, close: WorkspaceAction, restriction: String?
+    ) {
+        self.title = (modified ? "• " : "") + title
+        setAccessibilityLabel(detail + (modified ? " · Modified" : ""))
+        toolTip = detail
+        self.active = active
+        self.selection = select
+        deletion = close
+        self.restriction = restriction
+        closeButton.isEnabled = restriction == nil
+        closeButton.toolTip = restriction ?? "Close"
+        closeButton.frame = CGRect(x: bounds.width - 23, y: (bounds.height - 18) / 2, width: 18, height: 18)
+        updateHover()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self, userInfo: nil)
+        tracking = area
+        addTrackingArea(area)
+    }
+
+    private func updateHover() {
+        closeButton.isHidden = !(active || hovered) || bounds.width < 64
+        needsDisplay = true
+    }
+    override func mouseEntered(with event: NSEvent) {
+        hovered = true
+        updateHover()
+    }
+    override func mouseExited(with event: NSEvent) {
+        hovered = false
+        updateHover()
+    }
+    override func otherMouseUp(with event: NSEvent) { if event.buttonNumber == 2 { closeTab() } }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if active {
+            (window?.backgroundColor ?? .windowBackgroundColor).setFill()
+            bounds.fill()
+        }
+        if isHighlighted || hovered {
+            NSColor.labelColor.withAlphaComponent(isHighlighted ? 0.13 : 0.055).setFill()
+            bounds.fill()
+        }
+        NSColor.separatorColor.setFill()
+        CGRect(x: bounds.maxX - 1, y: 5, width: 1, height: max(0, bounds.height - 10)).fill()
+        if active {
+            NSColor.controlAccentColor.setFill()
+            CGRect(x: 0, y: isFlipped ? bounds.height - 2 : 0, width: bounds.width, height: 2).fill()
+        }
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingMiddle
+        let label = NSAttributedString(
+            string: title,
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 12, weight: active ? .medium : .regular),
+                .foregroundColor: active ? NSColor.labelColor : NSColor.secondaryLabelColor,
+                .paragraphStyle: paragraph,
+            ])
+        let height = ceil(label.size().height)
+        label.draw(
+            in: CGRect(x: 10, y: floor((bounds.height - height) / 2), width: max(0, bounds.width - 35), height: height))
+    }
+
+    @objc private func choose() { if let selection { submit(selection) } }
+    @objc private func closeTab() {
+        guard restriction == nil, let deletion else {
+            NSSound.beep()
+            return
+        }
+        submit(deletion)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        func item(_ title: String, _ action: WorkspaceAction, enabled: Bool = true) {
+            let entry = menu.addItem(withTitle: title, action: #selector(invoke(_:)), keyEquivalent: "")
+            entry.target = self
+            entry.representedObject = action
+            entry.isEnabled = enabled
+        }
+        if case .select(let tab) = selection {
+            item("New Workspace", .create)
+            item("Move Left", .move(tab, left: true))
+            item("Move Right", .move(tab, left: false))
+            menu.addItem(.separator())
+        }
+        if let deletion { item(restriction ?? "Close Workspace", deletion, enabled: restriction == nil) }
+        return menu
+    }
+
+    @objc private func invoke(_ item: NSMenuItem) {
+        if let action = item.representedObject as? WorkspaceAction { submit(action) }
+    }
+}

@@ -28,6 +28,10 @@ extension NeovimSession {
         try await rpc.call("nvim_exec_lua", [.string(Self.observeWorkspace), .array([.int(capabilities.channel)])])
     }
 
+    package func setNativeTabline(_ enabled: Bool) async throws {
+        try await rpc.call("nvim_ui_set_option", [.string("ext_tabline"), .bool(enabled)])
+    }
+
     package func workspace(at revision: UInt64) async throws -> EditorState? {
         let snapshot = try await state()
         guard await rpc.workspaceIsCurrent(revision) else { return nil }

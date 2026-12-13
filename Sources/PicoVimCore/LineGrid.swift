@@ -37,6 +37,7 @@ public struct Frame: Sendable, Equatable {
     public fileprivate(set) var cursorStyle = CursorStyle.block
     public fileprivate(set) var cursorHidden = false
     package fileprivate(set) var mouseEnabled = false
+    package fileprivate(set) var externalTabline = false
     public fileprivate(set) var mode = ""
     public fileprivate(set) var guiFont = ""
     public fileprivate(set) var lineSpace = 0
@@ -166,6 +167,7 @@ struct LineGrid {
             switch args[0] {
             case .string("guifont"): frame.guiFont = try args[1].text
             case .string("linespace"): frame.lineSpace = try args[1].number
+            case .string("ext_tabline"): frame.externalTabline = try args[1].flag
             case .string("ext_linegrid") where args[1] != .bool(true):
                 throw NeovimError.incompatible("ext_linegrid was disabled")
             default: break

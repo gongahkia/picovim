@@ -60,7 +60,7 @@ Use `TabMoved` when available, with a `CmdlineLeave` fallback for `:tabmove`. On
 | Capability | What PicoVim must handle |
 | --- | --- |
 | `ext_linegrid`, active | Apply ordered screen updates. Neovim composes splits, messages, tabline and floats into grid 1. |
-| `ext_tabline`, deferred | Present a replacement tabline from `tabline_update`. Current tab and buffer data do not identify the selected buffer in every split. Preserve a fallback for custom tablines. |
+| `ext_tabline`, opt-in | Enable after attachment for `--tabs` or the smoke workspace. The native strip reserves 30 points above the grid. A custom `tabline` hands presentation back to Neovim. Each transition changes the viewport because an option toggle alone can leave the old tab row in place. `tabline_update` lacks per-window selections, so both tab levels use the same state query. |
 | `ext_multigrid`, deferred | Position window grids with `win_pos`, handle hide, close and destroy separately, compose `win_float_pos` with anchors and version-dependent ordering, place messages and route input. Explicit per-grid resizing transfers ongoing size management to the UI until reset. |
 | External cmdline, messages or popup menu, deferred | Each externalized component needs its own faithful presentation and interaction. Leave these inside Neovim for M2. |
 
