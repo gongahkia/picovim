@@ -128,6 +128,9 @@ struct RendererTests {
                 let underline = geometry.rect(row: 3, column: second, width: 9)
                 let special = screen.palette[first.rows[3][second].highlight].special
                 #expect(try bitmap.count(special, in: underline) >= Int(underline.width * scale))
+                if ProcessInfo.processInfo.environment["PICOVIM_MEASURE_RENDERER"] == "1" {
+                    measureDrawing(screen, renderer: renderer, bitmap: bitmap)
+                }
                 try await redrawDemo(editor, renderer: renderer, bitmap: bitmap, first: screen, panel: second)
             }
             try await editor.shutdown()
@@ -135,6 +138,23 @@ struct RendererTests {
             try? await editor.shutdown(discardChanges: true)
             throw error
         }
+    }
+
+    // Report a warm bitmap workload separately from the concurrently running
+    // suite. This context never submits to a compositor or a display.
+    private func measureDrawing(_ screen: Screen, renderer: GridRenderer, bitmap: Bitmap) {
+        var samples: [Double] = []
+        for _ in 0..<100 {
+            let start = ContinuousClock.now
+            renderer.draw(screen, in: bitmap.context, bounds: bitmap.bounds, focused: true)
+            bitmap.context.flush()
+            let elapsed = start.duration(to: .now).components
+            samples.append(Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15)
+        }
+        samples.sort()
+        let median = (samples[49] + samples[50]) / 2
+        print(
+            "Bitmap draw 112x32 @\(Int(bitmap.scale))x, 100 samples, median \(median) ms, p95 \(samples[94]) ms")
     }
 
     // Reuse the same backing store through all ten stages and the return to

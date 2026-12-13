@@ -97,4 +97,10 @@ PY
         grep -q 'PinnedPluginTests passed' "$log" || { echo "Missing pinned plugin tests" >&2; exit 1; }
         PICOVIM_PLUGIN_UI=composed swift test -c "$configuration" --skip-build --filter PinnedPluginTests
     fi
+    if [[ $configuration == release ]]; then
+        echo "Release workload, portable input and workspace projection"
+        "$bin/picovim-probe" --interaction
+        echo "Release workload, offscreen Core Text drawing"
+        PICOVIM_MEASURE_RENDERER=1 swift test -c release --skip-build --filter liveNeovimBitmapSmoke
+    fi
 done
