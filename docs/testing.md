@@ -51,6 +51,8 @@ The same [Lua demo](../Sources/IsolatedNeovim/Demo.lua) drives the window and th
 
 ## Linux verification
 
+The offline suite exercises the built-in Lua Tree-sitter parser, completion, command-line mappings and Neovim's LSP client. The [test peer](../Tests/Fixtures/lsp-peer.py) requires Python 3, speaks stdio only and returns hover text for the disposable file it received through `didOpen`. The test checks attachment, the rendered hover and its dismissal. Run this subset with `swift test --filter PluginSurfaceTests`.
+
 [`verify-linux`](../Scripts/verify-linux) runs strict formatting, debug builds, the suite and both probes, 15 independent full repeats, release builds and tests, then both sanitizers. Extra absolute paths add debug matrix entries. Each installation needs its matching runtime. On this checkout, the extra [Neovim releases](https://github.com/neovim/neovim/releases) are unpacked under the ignored `.toolchain` directory. The bootstrap installs Swift only.
 
 ```sh
