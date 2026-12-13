@@ -8,7 +8,7 @@ import PicoVimPresentation
 @MainActor
 final class ApplicationSmoke {
     private enum Stage: String {
-        case ready, resize, second, back, focus, select, edit, refuse, save, failed
+        case ready, resize, second, back, focus, select, edit, refuseClose, refuseQuit, save, failed
     }
 
     private var stage: Stage = .ready
@@ -20,7 +20,6 @@ final class ApplicationSmoke {
     private let board: NSPasteboard
     private let tabs: Bool
     private let files: Bool
-    var requestClose: () -> Void = {}
 
     init(root: URL, board: NSPasteboard, tabs: Bool, files: Bool) {
         self.root = root
@@ -74,7 +73,7 @@ final class ApplicationSmoke {
                 fail("Unexpected private pasteboard contents", view)
                 return
             }
-            advance(.refuse, view)
+            advance(.refuseClose, view)
         default: break
         }
     }
@@ -98,7 +97,11 @@ final class ApplicationSmoke {
             case .focus: self.clickRightSplit(view)
             case .select: self.keys("<C-w>hgg0vl", view)
             case .edit: self.edit(view)
-            case .refuse: self.requestClose()
+            case .refuseClose: self.command(.close, in: view)
+            case .refuseQuit: self.command(.quit, in: view)
+            case .save:
+                guard self.command(.save, in: view) else { return }
+                self.command(.quit, in: view)
             default: break
             }
         }
@@ -138,12 +141,12 @@ final class ApplicationSmoke {
             fail("Could not construct AppKit key", view)
             return
         }
-        menu(.copy, view)
+        guard command(.copy, in: view) else { return }
         keys("<Esc>", view)
         view.keyDown(with: key)
         view.setMarkedText("ka", selectedRange: Composition.unspecified, replacementRange: Composition.unspecified)
         view.insertText(" 界<Esc>", replacementRange: Composition.unspecified)
-        menu(.paste, view)
+        guard command(.paste, in: view) else { return }
         keys("jk<F6>", view)
     }
 
@@ -151,10 +154,29 @@ final class ApplicationSmoke {
         if !view.sendInput(keys) { fail("Input was refused", view) }
     }
 
-    private func menu(_ shortcut: Shortcut, _ view: EditorView) {
-        let item = NSMenuItem()
-        item.representedObject = shortcut.rawValue
-        view.menuCommand(item)
+    // Route through the installed main menu and the window's responder chain.
+    // Queue Close and Quit on the app's own event loop so a deferred terminate
+    // can run its modal loop without nesting inside a main-queue callback.
+    @discardableResult
+    private func command(_ shortcut: Shortcut, in view: EditorView) -> Bool {
+        let codes: [Shortcut: UInt16] = [.copy: 8, .paste: 9, .save: 1, .close: 13, .quit: 12]
+        guard let code = codes[shortcut], let window = view.window, window.firstResponder === view,
+            let event = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, characters: shortcut.rawValue, charactersIgnoringModifiers: shortcut.rawValue,
+                isARepeat: false, keyCode: code)
+        else {
+            fail("Missing responder or event for Command-\(shortcut.rawValue)", view)
+            return false
+        }
+        if shortcut == .close || shortcut == .quit {
+            NSApp.postEvent(event, atStart: false)
+        } else if NSApp.mainMenu?.performKeyEquivalent(with: event) != true {
+            fail("No menu command for Command-\(shortcut.rawValue)", view)
+            return false
+        }
+        return true
     }
 
     func handled(_ event: WindowSession.Event, in view: EditorView) -> Bool {
@@ -163,16 +185,19 @@ final class ApplicationSmoke {
             if firstScreen == nil { firstScreen = .now }
             return false
         case .closeRefused(let error):
-            guard stage == .refuse, case NeovimError.rpc(_, _, let reason) = error,
+            guard stage == .refuseClose || stage == .refuseQuit, case NeovimError.rpc(_, _, let reason) = error,
                 reason.contains("E37") || reason.contains("E162")
             else {
                 fail("Unexpected close refusal: \(error)", view)
                 return true
             }
-            stage = .save
-            log("Native smoke preserved unsaved text")
-            menu(.save, view)
-            requestClose()
+            if stage == .refuseClose {
+                log("Native smoke preserved unsaved text on Close")
+                advance(.refuseQuit, view)
+            } else {
+                log("Native smoke preserved unsaved text on Quit")
+                advance(.save, view)
+            }
         case .operationFailed(let error): fail(String(describing: error), view)
         case .closeRequiresInput: fail("Unexpected prompt", view)
         case .finished(let error):

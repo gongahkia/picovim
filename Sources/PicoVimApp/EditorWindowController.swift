@@ -56,7 +56,6 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                 guard let self else { return }
                 check.drew(screen, in: self.editorView)
             }
-            check.requestClose = { [weak self] in self?.requestClose() }
         }
     }
 
@@ -106,16 +105,18 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func handle(_ event: WindowSession.Event) {
+        switch event {
+        case .closeRefused, .closeRequiresInput: closeCompleted(false)
+        default: break
+        }
         if let smoke, smoke.handled(event, in: editorView) { return }
         switch event {
         case .display(let screen): editorView.display(screen)
         case .operationFailed(let error):
             alert("Neovim could not complete the request", details: String(describing: error))
         case .closeRequiresInput:
-            closeCompleted(false)
             window?.makeFirstResponder(editorView)
         case .closeRefused(let error):
-            closeCompleted(false)
             alert(
                 "Neovim is still open",
                 details: "\(error)\n\nReturn to the editor, save any changes with :write and try closing again.")

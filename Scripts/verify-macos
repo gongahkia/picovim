@@ -37,6 +37,9 @@ if [[ ${PICOVIM_VERIFY_PLUGINS:-0} == 1 ]]; then
     export PICOVIM_PLUGIN_ROOT="$scratch/plugins"
     ./Scripts/verify-plugins --prepare-only "$PICOVIM_PLUGIN_ROOT"
 fi
+if [[ -n ${PICOVIM_PLUGIN_ROOT:-} ]]; then
+    export PICOVIM_PLUGIN_UI=native
+fi
 for configuration in debug release; do
     echo "Building and testing $configuration"
     swift build -c "$configuration" -j 2 -Xswiftc -warnings-as-errors
@@ -51,6 +54,7 @@ for configuration in debug release; do
     # Exercise all three presentation policies with a private pasteboard.
     python3 - "$bin/picovim" <<'PY'
 import os, re, signal, subprocess, sys
+os.environ["PICOVIM_COMMAND_KEYS"] = "native"
 for mode in ("--tabs", "--workspaces", "--no-tabs"):
     print(f"Launching native smoke {mode}", flush=True)
     app = subprocess.Popen([sys.argv[1], "--smoke-test", mode], stdout=subprocess.PIPE,
@@ -68,7 +72,9 @@ for mode in ("--tabs", "--workspaces", "--no-tabs"):
         sys.exit("Native smoke exceeded 45 seconds")
     print(output, end="")
     child = re.search(r"^Smoke child (\d+) (.+)$", output, re.MULTILINE)
-    if app.returncode or "PicoVim native smoke passed" not in output or not child:
+    required = ("Native smoke preserved unsaved text on Close",
+                "Native smoke preserved unsaved text on Quit", "PicoVim native smoke passed")
+    if app.returncode or not all(message in output for message in required) or not child:
         sys.exit(f"Native smoke failed (app status {app.returncode})")
     if os.path.exists(child[2]):
         sys.exit("Smoke profile was not removed")
