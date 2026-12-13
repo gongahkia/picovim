@@ -88,6 +88,12 @@ struct LivePresentationTests {
                 func style(_ row: Int, _ col: Int) -> Style { screen.palette[frame.rows[row][col].highlight] }
                 let overlay = frame.rows.contains { $0.map(\.text).joined().contains("Neovim floating window") }
                 #expect(overlay == (step == 8))
+                // The bitmap test samples the float's trailing padding, clear
+                // of glyphs both before and after the overlay is dismissed.
+                if (7...9).contains(step) {
+                    #expect(frame.rows[4][31].text == " ")
+                    #expect((style(4, 31).background != screen.palette.normal.background) == (step == 8))
+                }
                 #expect(screen.cursor != nil)
                 switch step {
                 case 1:
