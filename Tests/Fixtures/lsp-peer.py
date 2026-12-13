@@ -1,0 +1,43 @@
+"""Disposable stdio test peer for Neovim's built-in LSP client."""
+import json
+import sys
+
+
+def send(message):
+    data = json.dumps(dict(jsonrpc="2.0", **message)).encode("utf-8")
+    sys.stdout.buffer.write(f"Content-Length: {len(data)}\r\n\r\n".encode("ascii") + data)
+    sys.stdout.buffer.flush()
+
+
+def main():
+    opened = None
+    while True:
+        fields = {}
+        while True:
+            line = sys.stdin.buffer.readline()
+            if not line:
+                return
+            if not line.strip():
+                break
+            key, _, value = line.partition(b":")
+            fields[key.lower()] = value.strip()
+        message = json.loads(sys.stdin.buffer.read(int(fields[b"content-length"])))
+        method = message.get("method")
+        if method == "exit":
+            return
+        if method == "textDocument/didOpen":
+            opened = message["params"]["textDocument"]
+        if "id" not in message or not method:
+            continue
+        result = None
+        if method == "initialize":
+            result = {"capabilities": {"textDocumentSync": 1, "hoverProvider": True}}
+        elif method == "textDocument/hover" and opened:
+            params = message["params"]
+            if params["textDocument"]["uri"] == opened["uri"] and "greeting" in opened["text"]:
+                result = {"contents": {"kind": "plaintext", "value": "Hover from PicoVim fixture"}}
+        send({"id": message["id"], "result": result})
+
+
+if __name__ == "__main__":
+    main()

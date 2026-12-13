@@ -14,7 +14,8 @@
 | M4A · implemented | Handle-based snapshots, event-driven synchronization, tabpage operations and protected file close. | Linux on four versions, including stale actions and autocommands during close |
 | M4B · implemented | Opt-in native workspace controls, overflow and contextual operations. Custom tabline fallback. | Linux verified tabline transitions and state. Mac controls need desktop review. |
 | M4C · implemented, opt-in | Native horizontal file strips, per-split selection, safe close, mixed layout geometry and fallback. | Linux geometry and real split tests. Verify native chrome, overlays and hit targets on desktop. |
-| M5 | Plugin compatibility, float positioning, overlays, messages, command line and completion. Test real configurations with fallback modes. | Linux for protocol fixtures, Mac for interaction and visual parity |
+| M5A · implemented | Composed plugin surfaces, LSP hover, Tree-sitter highlighting, completion visibility and command-line mapping fixtures. | Linux on four versions. Mac visual parity pending. |
+| M5B | Exercise pinned third-party plugins in disposable profiles. | Record interaction separately from load and appearance. |
 | M6 | Measure responsiveness and memory on 8 GB hardware, tune typography and colors, evaluate Metal and set budgets from evidence. | Mac, Instruments and equivalent baseline sessions |
 | M7 | Finder and CLI opening, preferences, packaged-app executable discovery, signing, notarization, recovery and daily-driver trials. | Mac, Xcode, clean installation and upgrade tests |
 | M8 | Evaluate opt-in native plugin integrations after V1. Preserve original behavior and a way back to the standard UI. | Per-integration Linux and Mac checks |
