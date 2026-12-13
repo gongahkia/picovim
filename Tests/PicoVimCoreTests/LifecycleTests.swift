@@ -147,6 +147,14 @@ struct LifecycleTests {
             let rpc = try await RPCConnection.start(
                 executable: peer, environment: environment, directory: root, timeout: 0.5)
             defer { rpc.abort() }
+            // The disconnect deadline measures RPC behavior. Starting the
+            // shell and its reader can itself exceed 500 ms on a busy runner.
+            let request = root.appendingPathComponent("request.bin")
+            try await withTimeout(.seconds(2), "disconnect peer readiness") {
+                while !FileManager.default.fileExists(atPath: request.path) {
+                    try await Task.sleep(for: .milliseconds(5))
+                }
+            }
             let failure = NeovimError.transport("Neovim closed its RPC channel without exiting")
             if replyBeforeDisconnect {
                 #expect(try await rpc.call("nvim_eval", [.string("1")]) == .int(1))
@@ -156,6 +164,10 @@ struct LifecycleTests {
             await #expect(throws: failure) { try await nextMatch(in: rpc.frames, "frame stream closed") }
             await #expect(throws: failure) { try await nextMatch(in: rpc.bufferEvents, "buffer stream closed") }
             await #expect(throws: failure) { try await rpc.call("nvim_input", [.string("a")]) }
+            let method = replyBeforeDisconnect ? "nvim_eval" : "nvim_get_api_info"
+            let arguments: [Value] = replyBeforeDisconnect ? [.string("1")] : []
+            let sent = try Value.array([.int(0), .int(1), .string(method), .array(arguments)]).encoded()
+            #expect(try Data(contentsOf: request) == sent)
         }
     }
 
