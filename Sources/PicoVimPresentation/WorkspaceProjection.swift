@@ -17,18 +17,34 @@ package struct WorkspaceProjection: Sendable {
         package let modified: Bool
     }
 
-    package init?(_ state: EditorState) {
+    // Prepare large collections away from the window's actor and check the
+    // revision after both the RPC and label construction have finished.
+    static func read(
+        _ editor: NeovimSession, at revision: UInt64, reusing previous: Self? = nil
+    ) async throws -> Self? {
+        let state = try await editor.state()
+        guard !Task.isCancelled, let result = Self(state, reusing: previous),
+            await editor.workspaceIsCurrent(revision)
+        else { return nil }
+        return result
+    }
+
+    package init?(_ state: EditorState, reusing previous: Self? = nil) {
         guard let active = state.tabpages.first(where: { $0.id == state.currentTabpage }) else { return nil }
         self.active = active
         self.state = state
         files = state.listedBuffers
-        fileIndex = Dictionary(
-            files.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
-        let titles = Self.labels(state.buffers)
-        self.titles = titles
+        if let previous, previous.state.buffers == state.buffers {
+            fileIndex = previous.fileIndex
+            titles = previous.titles
+        } else {
+            fileIndex = Dictionary(
+                files.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
+            titles = Self.labels(state.buffers)
+        }
         let modified = Set(state.buffers.lazy.filter(\.modified).map(\.id))
         var visible: [BufferID: [WindowID]] = [:]
-        tabs = state.tabpages.enumerated().map { offset, tab in
+        tabs = state.tabpages.enumerated().map { [titles] offset, tab in
             for window in tab.windows { visible[window.buffer, default: []].append(window.id) }
             let buffer = tab.windows.first { $0.id == tab.currentWindow }?.buffer
             return Tab(
@@ -56,7 +72,13 @@ package struct WorkspaceProjection: Sendable {
             if buffer.kind == "terminal" {
                 result[buffer.id] = "Terminal \(buffer.id.rawValue)"
             } else if let name = buffer.name.split(separator: "/").last {
-                names[String(name), default: []].append(buffer)
+                // :file may leave an unlisted alternate under the original
+                // path. Only names in the shared file strip can collide.
+                if buffer.listed {
+                    names[String(name), default: []].append(buffer)
+                } else {
+                    result[buffer.id] = String(name)
+                }
             } else {
                 result[buffer.id] = "[No Name] \(buffer.id.rawValue)"
             }

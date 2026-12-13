@@ -32,10 +32,8 @@ extension NeovimSession {
         try await rpc.call("nvim_ui_set_option", [.string("ext_tabline"), .bool(enabled)])
     }
 
-    package func workspace(at revision: UInt64) async throws -> EditorState? {
-        let snapshot = try await state()
-        guard await rpc.workspaceIsCurrent(revision) else { return nil }
-        return snapshot
+    package func workspaceIsCurrent(_ revision: UInt64) async -> Bool {
+        await rpc.workspaceIsCurrent(revision)
     }
 
     package func perform(_ action: WorkspaceAction) async throws {
