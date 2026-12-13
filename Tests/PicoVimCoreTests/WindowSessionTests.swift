@@ -92,6 +92,54 @@ struct WindowSessionTests {
         #expect(queue.begin() == initial)
     }
 
+    @Test func tablinePluginCanTakeAndReturnTheViewportAtRuntime() async throws {
+        let profile = try Profile.smoke()
+        defer { withExtendedLifetime(profile) {} }
+        let (window, events) = fixture()
+        // Mirror the host's layout response to the strip appearing or leaving.
+        window.onWorkspace = { [weak window] model in
+            window?.resize(to: GridSize(columns: 100, rows: model == nil ? 32 : 30))
+        }
+        window.start { _ in try await profile.launch(width: 100, height: 32) }
+        for _ in 0..<3 {
+            _ = try await displayed(events) {
+                $0.frame.externalTabline && $0.frame.height == 30 && $0.frame.contains("PicoVim input")
+            }
+            try #require(window.input(":SmokeTabline<CR>"))
+            _ = try await displayed(events) {
+                !$0.frame.externalTabline && $0.frame.height == 32 && $0.frame.contains("CUSTOM TABS")
+            }
+            try #require(window.input(":SmokeTabline<CR>"))
+        }
+        _ = try await displayed(events) {
+            $0.frame.externalTabline && $0.frame.height == 30 && !$0.frame.contains("CUSTOM TABS")
+        }
+        window.close()
+        #expect(try await finished(events) == nil)
+    }
+
+    @Test func startupPromptDoesNotBlockNativeWorkspaceObservationOrOrderedKeys() async throws {
+        let profile = try Profile(
+            config: """
+                local answer = vim.fn.input('Input needed: ')
+                vim.api.nvim_buf_set_name(0, answer)
+                vim.cmd('tab split')
+                """)
+        defer { withExtendedLifetime(profile) {} }
+        let (window, events) = fixture()
+        let (models, sink) = AsyncThrowingStream<WorkspaceProjection, Error>.makeStream(
+            bufferingPolicy: .bufferingNewest(1))
+        window.onWorkspace = { if let model = $0 { sink.yield(model) } }
+        window.start { _ in try await profile.launch() }
+        _ = try await displayed(events) { $0.frame.contains("Input needed:") }
+        try #require(window.input("hello.txt<CR>"))
+        _ = try await nextMatch(in: models, "workspace after startup prompt") {
+            $0.tabs.count == 2 && $0.tabs.allSatisfy { $0.title == "hello.txt" }
+        }
+        window.close()
+        #expect(try await finished(events) == nil)
+    }
+
     @Test func resizeDuringStartupAndRapidChangesReachFinalViewport() async throws {
         let profile = try Profile()
         defer { withExtendedLifetime(profile) {} }
