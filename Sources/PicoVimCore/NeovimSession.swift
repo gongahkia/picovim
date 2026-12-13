@@ -66,6 +66,15 @@ public final class NeovimSession: Sendable {
         }
     }
 
+    /// Hit-enter, more and confirmation prompts can block deferred commands.
+    /// The fast mode query distinguishes them even when the cursor style is shared.
+    package func awaitingPromptInput() async throws -> Bool {
+        guard case .map(let info) = try await rpc.call("nvim_get_mode"), case .string(let mode) = info["mode"] else {
+            throw NeovimError.malformed("missing current mode")
+        }
+        return mode == "r" || mode == "rm" || mode == "r?"
+    }
+
     public func state() async throws -> EditorState {
         try await EditorState(rpc.call("nvim_exec_lua", [.string(EditorState.query), .array([])]))
     }

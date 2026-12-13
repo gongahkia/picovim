@@ -78,6 +78,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         case .display(let screen): editorView.display(screen)
         case .operationFailed(let error):
             alert("Neovim could not complete the request", details: String(describing: error))
+        case .closeRequiresInput:
+            closeCompleted(false)
+            window?.makeFirstResponder(editorView)
         case .closeRefused(let error):
             closeCompleted(false)
             alert(
