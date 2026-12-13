@@ -1,4 +1,5 @@
 import AppKit
+import PicoVimMac
 import PicoVimPresentation
 
 @main

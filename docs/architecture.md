@@ -1,6 +1,6 @@
 # Architecture
 
-`PicoVimCore` owns the embedded connection and screen reducer. `PicoVimPresentation` projects completed frames for the probe, tests and Mac app. Only `PicoVimMac` (drawing) and `PicoVimApp` (window and lifecycle) need Apple UI frameworks. `IsolatedNeovim` supplies private profiles for tests, probes and the opt-in demo. Neovim owns all editable state.
+`PicoVimCore` owns the embedded connection and screen reducer. `PicoVimPresentation` projects completed frames and routes input. Only `PicoVimMac` (editor surface, input adapters and drawing) and `PicoVimApp` (window and lifecycle) need Apple UI frameworks. `IsolatedNeovim` supplies private profiles for tests, probes and the opt-in demo. Neovim owns all editable state.
 
 ## Startup and transport
 
@@ -36,6 +36,8 @@ Only viewport or metric changes submit sizes. A queue holds one in-flight `nvim_
 ## Commands and state
 
 `KeyboardAdapter` uses physical codes only for editing keys. `KeyStroke` keeps layout-produced Shift/Option text, named keys, Control and Command chords, and application shortcuts distinct. Only committed text escapes literal `<` as `<LT>`. Key repeat enters the same ordered path. A single worker coalesces wakeups, never payloads.
+
+Printable input uses AppKit's [text input client](https://developer.apple.com/documentation/appkit/nstextinputclient). Its virtual document covers the marked text only. Selection and query ranges use UTF-16, expand to grapheme boundaries and reject unsafe replacements. The underlined overlay and candidate rect follow the grid cursor. `insertText` or `unmarkText` commits once. Escape cancels composition locally. Arbitrary reconversion of earlier buffer text is unsupported because the composed screen has no general mapping to editable buffer offsets.
 
 `nvim_input` reports bytes queued. Large bursts are split at UTF-8 and key notation boundaries. Retain unconsumed bytes, give Neovim a turn between chunks, and report a persistent stall or impossible count. Observe the matching redraw or buffer change instead of treating the RPC reply as a visible edit.
 
