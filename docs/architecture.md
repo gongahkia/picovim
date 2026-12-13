@@ -35,7 +35,9 @@ Only viewport or metric changes submit sizes. A queue holds one in-flight `nvim_
 
 ## Commands and state
 
-`nvim_input` accepts key notation and reports bytes queued. Large bursts are split on UTF-8 boundaries, retaining unconsumed bytes. A deferred query between chunks gives Neovim time to consume input. Observe the matching redraw or buffer change instead of treating the RPC reply as a visible edit.
+`KeyboardAdapter` uses physical codes only for editing keys. `KeyStroke` keeps layout-produced Shift/Option text, named keys, Control and Command chords, and application shortcuts distinct. Only committed text escapes literal `<` as `<LT>`. Key repeat enters the same ordered path. A single worker coalesces wakeups, never payloads.
+
+`nvim_input` reports bytes queued. Large bursts are split at UTF-8 and key notation boundaries. Retain unconsumed bytes, give Neovim a turn between chunks, and report a persistent stall or impossible count. Observe the matching redraw or buffer change instead of treating the RPC reply as a visible edit.
 
 `state()` runs one fixed, read-only Lua query over Neovim's public APIs. It enumerates all buffers, filters `buflisted` for the shared collection, and records each tabpage's windows, positions, sizes, buffer IDs and focus. Neovim retains ownership of these relationships. Use `nvim_win_set_buf` and `nvim_set_current_tabpage` to change selection. Autocommands can change the result. Refresh after an action.
 

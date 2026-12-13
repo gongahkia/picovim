@@ -84,30 +84,15 @@ final class EditorView: NSView {
         }
     }
 
-    // Enough for hit-enter prompts, simple answers and :write. Full keyboard
-    // translation and NSTextInputClient are intentionally left to M3.
     override func keyDown(with event: NSEvent) {
-        let flags = event.modifierFlags
-        guard !flags.contains(.command), !flags.contains(.option), let characters = event.characters else {
+        switch KeyboardAdapter.stroke(event).route() {
+        case .text(let text):
+            if demo && text != " " { return }
+            if !text.isEmpty && !sendInput(KeyRoute.literal(text)) { NSSound.beep() }
+        case .notation(let keys):
+            if !demo && !sendInput(keys) { NSSound.beep() }
+        case .shortcut, .system:
             super.keyDown(with: event)
-            return
         }
-        let keys: String
-        switch characters {
-        case " ": keys = "<Space>"
-        case "\r", "\n": keys = "<CR>"
-        case "\u{3}": keys = flags.contains(.control) ? "<C-c>" : "<CR>"
-        case "\u{1b}": keys = "<Esc>"
-        case "\u{7f}", "\u{8}": keys = "<BS>"
-        case "<": keys = "<LT>"
-        default:
-            guard characters.utf8.count == 1, let first = characters.utf8.first, (33...126).contains(first) else {
-                super.keyDown(with: event)
-                return
-            }
-            keys = characters
-        }
-        if demo && keys != "<Space>" { return }
-        if !sendInput(keys) { NSSound.beep() }
     }
 }
