@@ -73,6 +73,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func requestClose() {
+        guard editorView.commitComposition() else {
+            closeCompleted(false)
+            return
+        }
         session.close()
     }
 

@@ -27,6 +27,7 @@ final class GridFont {
     }
 
     private let faces: [Face]
+    let base: NSFont
     private let advance: CGFloat
     private var lines: [Key: CTLine] = [:]
     private var glyphs: [CGGlyph] = []
@@ -37,7 +38,8 @@ final class GridFont {
     }()
 
     init(option: String) {
-        let font = Self.select(option) as CTFont
+        base = Self.select(option)
+        let font = base as CTFont
         let face = Face(font)
         let variants: [CTFontSymbolicTraits] = [.traitBold, .traitItalic, [.traitBold, .traitItalic]]
         faces =

@@ -1,10 +1,44 @@
 import AppKit
-import PicoVimMac
 import PicoVimPresentation
 import Testing
 
+@testable import PicoVimMac
+
 @MainActor
 struct InputAdapterTests {
+    @Test func textInputClientCommitsExactlyOnceAndCancelsLocally() {
+        _ = NSApplication.shared
+        let view = EditorView(demo: false, scale: 2)
+        var sent: [String] = []
+        view.sendInput = {
+            sent.append($0)
+            return true
+        }
+        let none = Composition.unspecified
+        view.setMarkedText("かな", selectedRange: NSRange(location: 2, length: 0), replacementRange: none)
+        #expect(view.hasMarkedText())
+        #expect(view.markedRange() == NSRange(location: 0, length: 2))
+        let updated = NSAttributedString(string: "仮名")
+        view.setMarkedText(updated, selectedRange: NSRange(location: 0, length: 2), replacementRange: none)
+        var actual = none
+        let contents = view.attributedSubstring(forProposedRange: view.selectedRange(), actualRange: &actual)
+        #expect(contents?.string == "仮名")
+        #expect(actual == view.markedRange())
+        let box = view.firstRect(forCharacterRange: actual, actualRange: nil)
+        #expect(box.width > 0 && box.height > 0)
+        #expect(sent.isEmpty)
+        view.insertText("仮名<Esc>", replacementRange: none)
+        view.unmarkText()
+        #expect(sent == ["仮名<LT>Esc>"])
+        view.setMarkedText("discard", selectedRange: none, replacementRange: none)
+        view.cancelOperation(nil)
+        #expect(!view.hasMarkedText())
+        #expect(sent.count == 1)
+        view.setMarkedText("한글", selectedRange: none, replacementRange: none)
+        view.unmarkText()
+        #expect(sent == ["仮名<LT>Esc>", "한글"])
+    }
+
     @Test func privatePasteboardRoundTripsLiteralText() {
         let storage = NSPasteboard.withUniqueName()
         defer { storage.releaseGlobally() }

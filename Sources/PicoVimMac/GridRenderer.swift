@@ -6,6 +6,7 @@ import PicoVimPresentation
 @MainActor
 package final class GridRenderer {
     private var font: GridFont
+    var compositionFont: NSFont { font.base }
     private var option = ""
     private var lineSpace = 0
     private var colors: [Int: CGColor] = [:]
