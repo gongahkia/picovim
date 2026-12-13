@@ -117,7 +117,7 @@ package struct KeyStroke: Sendable {
         switch base {
         case " ": name = "Space"
         case "<": name = "LT"
-        case ">": name = "gt"
+        case ">": name = "Char-62"
         case "\\": name = "Bslash"
         case "|": name = "Bar"
         default:

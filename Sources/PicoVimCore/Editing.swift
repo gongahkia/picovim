@@ -58,7 +58,9 @@ extension NeovimSession {
         end
         assert(safe and not cmdline and mode ~= 'nt', 'Return to the editor first')
         if op == 'selectAll' then
-          api.nvim_command('silent normal! ' .. string.char(27) .. 'ggVG')
+          -- :normal restores Insert on return from a nested RPC. Queue an
+          -- unmapped selection in Neovim's own input loop instead.
+          api.nvim_feedkeys(string.char(27) .. 'ggVG', 'n', false)
         elseif op == 'open' then
           api.nvim_cmd({cmd='edit', args={arg}, mods={silent=true}, magic={file=false,bar=false}}, {})
         elseif op == 'enew' then
