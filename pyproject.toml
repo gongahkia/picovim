@@ -8,8 +8,13 @@ version = "3.0.0rc1"
 description = "Neofetch-style CLI profiles for GitHub, GitLab, Bitbucket, Gitea, Forgejo and Codeberg"
 readme = "README.md"
 requires-python = ">=3.11"
-license = "MIT AND LicenseRef-DejaVu"
-license-files = ["LICENSE", "gitfetch/assets/fonts/LICENSE-DejaVu.txt", "gitfetch/assets/language-icons/LICENSE-devicon.txt"]
+license = "MIT AND LicenseRef-DejaVu AND OFL-1.1"
+license-files = [
+    "gitfetch/assets/fonts/LICENSE-DejaVu.txt",
+    "gitfetch/assets/fonts/LICENSE-JetBrainsMono.txt",
+    "gitfetch/assets/language-icons/LICENSE-devicon.txt",
+    "gitfetch/assets/themes/LICENSE-Tinted.txt",
+]
 dependencies = [
     "requests>=2.34.2,<3.0.0",
     "urllib3>=2.8.0,<3.0.0",
@@ -51,4 +56,4 @@ gitfetch = "gitfetch.main:main"
 include = ["gitfetch*"]
 
 [tool.setuptools.package-data]
-gitfetch = ["assets/language-icons/*.png", "assets/language-icons/LICENSE-devicon.txt", "assets/fonts/*.ttf", "assets/fonts/LICENSE-DejaVu.txt"]
+gitfetch = ["assets/language-icons/*.png", "assets/language-icons/LICENSE-devicon.txt", "assets/fonts/*.ttf", "assets/fonts/LICENSE-*.txt", "assets/themes/*.txt"]
