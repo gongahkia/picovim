@@ -15,6 +15,7 @@ package final class EditorView: NSView {
     package var viewportChanged: (GridSize) -> Void = { _ in }
     package var sendInput: (String) -> Bool = { _ in false }
     package var sendAction: (EditorAction) -> Bool = { _ in false }
+    package var didDraw: ((Screen) -> Void)?
     package var nativeShortcuts = true
 
     package init(demo: Bool, scale: CGFloat) {
@@ -87,6 +88,7 @@ package final class EditorView: NSView {
         if let screen {
             renderer.draw(screen, in: context, bounds: bounds, focused: window?.isKeyWindow == true)
             if hasMarkedText() { drawComposition() }
+            didDraw?(screen)
         } else {
             NSColor.textBackgroundColor.setFill()
             bounds.fill()

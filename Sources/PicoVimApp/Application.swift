@@ -2,6 +2,13 @@ import AppKit
 import PicoVimMac
 import PicoVimPresentation
 
+enum LaunchMode: String {
+    case normal = ""
+    case demo = "--demo"
+    case smoke = "--smoke"
+    case verify = "--smoke-test"
+}
+
 @main
 @MainActor
 struct PicoVim {
@@ -29,15 +36,16 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         do {
             let arguments = Array(CommandLine.arguments.dropFirst())
-            guard arguments.isEmpty || arguments == ["--demo"] else {
+            guard arguments.count <= 1, let mode = LaunchMode(rawValue: arguments.first ?? "") else {
                 let alert = NSAlert()
                 alert.messageText = "Unknown PicoVim arguments"
-                alert.informativeText = "Run picovim for your configuration or picovim --demo for an isolated session."
+                alert.informativeText =
+                    "Run picovim for your configuration, --smoke for isolated editing or --demo for rendering."
                 alert.runModal()
                 NSApp.terminate(nil)
                 return
             }
-            let controller = try EditorWindowController(demo: arguments == ["--demo"], nativeShortcuts: nativeShortcuts)
+            let controller = try EditorWindowController(mode: mode, nativeShortcuts: nativeShortcuts)
             editor = controller
             controller.closeCompleted = { [weak self] allow in
                 guard let self else { return }
@@ -50,8 +58,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             controller.start()
         } catch {
+            if CommandLine.arguments.contains("--smoke-test") {
+                FileHandle.standardError.write(Data("Could not start smoke test: \(error)\n".utf8))
+                exit(1)
+            }
             let alert = NSAlert(error: error)
-            alert.messageText = "Could not prepare the isolated demo"
+            alert.messageText = "Could not prepare the isolated session"
             alert.runModal()
             NSApp.terminate(nil)
         }

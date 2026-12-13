@@ -19,7 +19,7 @@ Run `:vsplit` and change a line. Both views of the file should update. Switch wo
 - A [Swift](https://www.swift.org/) core sends input over [MessagePack-RPC](https://neovim.io/doc/user/api/) and assembles the screen Neovim sends back.
 - One AppKit view draws Neovim's grid with Core Text and Core Graphics.
 
-**PicoVim is at M2.** The presentation layer and live demo are tested on Linux. The Mac app is implemented and [awaiting its first Mac build and visual checks](docs/testing.md#mac-verification).
+**PicoVim is in development.** Linux and hosted macOS runs exercise the embedded editor. [Desktop acceptance](docs/testing.md#mac-verification) is still open.
 
 ## What it does
 
@@ -54,7 +54,9 @@ Timings vary. They measure when Swift receives a complete frame. Try `.build/deb
 
 With Xcode and Swift 6 installed, run `brew install neovim msgpack pkgconf` and [`./Scripts/verify-macos`](Scripts/verify-macos). Then run `swift run picovim --demo` and press **Space** to advance the scene.
 
-`swift run picovim` loads your usual Neovim configuration. Set `PICOVIM_NVIM` to an absolute executable path to override discovery. Input is limited to basic prompt keys and ASCII commands such as `:write`. Full keyboard, mouse and input method support are [planned for M3](docs/roadmap.md).
+`swift run picovim --smoke` opens a disposable workspace for typing, mouse, clipboard and input method checks. Try **F6** for a floating window, **Space t** to change colours and `gt` to switch workspaces.
+
+`swift run picovim` loads your usual Neovim configuration. Set `PICOVIM_NVIM` to an absolute executable path to override discovery. Set `PICOVIM_COMMAND_KEYS=neovim` to give your mappings priority over the [Mac shortcuts](docs/product.md#mac-commands).
 
 ### Linux (Omarchy, x86_64)
 

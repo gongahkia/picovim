@@ -10,7 +10,7 @@
 | M3B · implemented | Ordered clipboard and menu actions, non-forced Save and Close, Command passthrough. | Linux on four versions, private Mac pasteboard test, manual menu checks pending |
 | M3C · implemented | Mouse buttons, drag, modifiers, repeated clicks, horizontal and vertical wheels, precision scrolling and momentum. | Linux on four versions. Physical trackpad sensitivity and event routing require a Mac. |
 | M3D · implemented | Provisional overlay, composition-local UTF-16 ranges, candidate positioning and single-commit text input. | Portable ranges and real Neovim commits on Linux. Verify dead keys, selection and candidate windows with physical Mac input sources. |
-| M3E | Configuration compatibility and isolated interactive smoke. | Linux fixtures, Mac app smoke and interactive checks |
+| M3E · implemented | Interactive disposable workspace, startup prompts, representative mappings, theme and UI changes, terminal and unattended window check. | Linux fixtures on all four versions. Desktop checks remain open. |
 | M4 | Native workspace tabs, per-split shared file strips, safe close, focus, split resize and Neovim tabline fallback. Prototype multigrid only if needed. | Linux for state and protocol, Mac for chrome and interaction |
 | M5 | Plugin compatibility, float positioning, overlays, messages, command line and completion. Test real configurations with fallback modes. | Linux for protocol fixtures, Mac for interaction and visual parity |
 | M6 | Measure responsiveness and memory on 8 GB hardware, tune typography and colors, evaluate Metal and set budgets from evidence. | Mac, Instruments and equivalent baseline sessions |

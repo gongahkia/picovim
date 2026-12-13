@@ -46,8 +46,16 @@ package final class Profile: Sendable {
     deinit { try? FileManager.default.removeItem(at: root) }
 
     package static func demo() throws -> Profile {
-        guard let url = Bundle.module.url(forResource: "Demo", withExtension: "lua") else {
-            throw NeovimError.transport("Demo.lua is missing from the SwiftPM resource bundle")
+        try fixture("Demo")
+    }
+
+    package static func smoke() throws -> Profile {
+        try fixture("Smoke")
+    }
+
+    private static func fixture(_ name: String) throws -> Profile {
+        guard let url = Bundle.module.url(forResource: name, withExtension: "lua") else {
+            throw NeovimError.transport("\(name).lua is missing from the SwiftPM resource bundle")
         }
         return try Profile(config: String(contentsOf: url, encoding: .utf8))
     }
