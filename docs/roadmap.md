@@ -7,7 +7,8 @@
 | M2A · verified | Portable geometry, highlight resolution, text runs, cursor modes, frame ordering, bounded resize and window lifecycle. Shared embedded demo and performance sampler. | Linux, four Neovim versions |
 | M2B · desktop acceptance open | Both builds, renderer and ten-stage protocol tests pass on [hosted macOS](https://github.com/gongahkia/picovim/actions/runs/49050795239). Verify live scenes, modal close, cleanup and performance on a physical Mac alongside M3–M5. | Xcode 16.4, Swift 6.1.2, Neovim 0.12.7 |
 | M3A · implemented | Layout-aware keyboard routing, notation escaping, ordered bursts, mapping and close tests. | Linux on four Neovim versions. Real keyboard layouts require Mac acceptance. |
-| M3B–E | Clipboard, native shortcuts, mouse, trackpad, IME and configuration compatibility. | Portable fixtures and native input tests, then real Mac input sources and hardware |
+| M3B · implemented | Ordered clipboard and menu actions, non-forced Save and Close, Command passthrough. | Linux on four versions, private Mac pasteboard test, manual menu checks pending |
+| M3C–E | Mouse, trackpad, IME and configuration compatibility. | Portable fixtures and native input tests, then real Mac input sources and hardware |
 | M4 | Native workspace tabs, per-split shared file strips, safe close, focus, split resize and Neovim tabline fallback. Prototype multigrid only if needed. | Linux for state and protocol, Mac for chrome and interaction |
 | M5 | Plugin compatibility, float positioning, overlays, messages, command line and completion. Test real configurations with fallback modes. | Linux for protocol fixtures, Mac for interaction and visual parity |
 | M6 | Measure responsiveness and memory on 8 GB hardware, tune typography and colors, evaluate Metal and set budgets from evidence. | Mac, Instruments and equivalent baseline sessions |

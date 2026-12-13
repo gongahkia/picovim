@@ -5,11 +5,11 @@ import Testing
 @testable import PicoVimCore
 
 extension NeovimSession {
-    fileprivate func command(_ command: String) async throws {
+    func command(_ command: String) async throws {
         try await rpc.call("nvim_command", [.string(command)])
     }
 
-    fileprivate func lua(_ code: String) async throws -> Value {
+    func lua(_ code: String) async throws -> Value {
         try await rpc.call("nvim_exec_lua", [.string(code), .array([])])
     }
 }

@@ -10,6 +10,8 @@ final class EditorView: NSView {
     private var background: Int?
     var viewportChanged: (GridSize) -> Void = { _ in }
     var sendInput: (String) -> Bool = { _ in false }
+    var sendAction: (EditorAction) -> Bool = { _ in false }
+    var nativeShortcuts = true
 
     init(demo: Bool, scale: CGFloat) {
         let renderer = GridRenderer(scale: scale)
@@ -84,14 +86,67 @@ final class EditorView: NSView {
         }
     }
 
+    @objc func menuCommand(_ sender: NSMenuItem) {
+        guard let key = sender.representedObject as? String, let action = Shortcut(rawValue: key) else { return }
+        perform(action)
+    }
+
+    private func perform(_ shortcut: Shortcut) {
+        if shortcut == .quit {
+            NSApp.terminate(nil)
+            return
+        }
+        if shortcut == .close {
+            window?.performClose(nil)
+            return
+        }
+        guard !demo else {
+            NSSound.beep()
+            return
+        }
+        let action: EditorAction
+        switch shortcut {
+        case .copy: action = .copy
+        case .cut: action = .cut
+        case .paste: action = .paste
+        case .undo: action = .edit(.undo)
+        case .redo: action = .edit(.redo)
+        case .selectAll: action = .edit(.selectAll)
+        case .save: action = .edit(.save)
+        case .new: action = .edit(.new)
+        case .open:
+            guard let window else { return }
+            let panel = NSOpenPanel()
+            panel.canChooseDirectories = false
+            panel.allowsMultipleSelection = false
+            panel.beginSheetModal(for: window) { [weak self] response in
+                guard let self, response == .OK, let path = panel.url?.path else { return }
+                if !self.sendAction(.edit(.open(path))) { NSSound.beep() }
+            }
+            return
+        case .quit, .close: return
+        }
+        if !sendAction(action) { NSSound.beep() }
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard !demo, window?.firstResponder === self, event.type == .keyDown,
+            event.modifierFlags.contains(.command),
+            case .notation(let keys) = KeyboardAdapter.stroke(event).route(nativeShortcuts: nativeShortcuts)
+        else { return super.performKeyEquivalent(with: event) }
+        if !sendInput(keys) { NSSound.beep() }
+        return true
+    }
+
     override func keyDown(with event: NSEvent) {
-        switch KeyboardAdapter.stroke(event).route() {
+        switch KeyboardAdapter.stroke(event).route(nativeShortcuts: nativeShortcuts) {
         case .text(let text):
             if demo && text != " " { return }
             if !text.isEmpty && !sendInput(KeyRoute.literal(text)) { NSSound.beep() }
         case .notation(let keys):
             if !demo && !sendInput(keys) { NSSound.beep() }
-        case .shortcut, .system:
+        case .shortcut(let action): perform(action)
+        case .system:
             super.keyDown(with: event)
         }
     }

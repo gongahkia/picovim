@@ -5,6 +5,15 @@ import Testing
 
 @MainActor
 struct InputAdapterTests {
+    @Test func privatePasteboardRoundTripsLiteralText() {
+        let storage = NSPasteboard.withUniqueName()
+        defer { storage.releaseGlobally() }
+        let clipboard = Pasteboard(storage)
+        let text = "ł界🙂\n<Esc>"
+        #expect(clipboard.write(text))
+        #expect(clipboard.read() == text)
+    }
+
     @Test func mapsAppKitKeysWithoutReinterpretingPrintableText() throws {
         func stroke(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws -> KeyStroke {
             let event = try #require(

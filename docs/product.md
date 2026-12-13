@@ -10,6 +10,21 @@ PicoVim is a native macOS client for people who already use Neovim. The target m
 
 These follow Neovim's [window and buffer model](https://neovim.io/doc/user/windows/) and [tabpage model](https://neovim.io/doc/user/tabpage/). M1 exercises the relationships. M2 presents Neovim's composed grid in a single window. The native strips belong to M4.
 
+## Mac commands
+
+Set `PICOVIM_COMMAND_KEYS=neovim` before launching to send Command chords to mappings such as `<D-s>`. Menu items remain available. System-reserved shortcuts depend on macOS.
+
+| Command | Editor behavior |
+| --- | --- |
+| ⌘C / ⌘X | Copy or cut a Visual or Select selection. Copy keeps the selection. Cutting read-only text is refused. |
+| ⌘V | Paste plain text through Neovim in Normal, Visual, Select, Insert, Replace, command-line or terminal mode. Empty clipboard does nothing. Neovim decides how to handle multiline command input. |
+| ⌘A | Select the entire buffer linewise. |
+| ⌘Z / ⇧⌘Z | Use Neovim undo and redo. |
+| ⌘S / ⌘N / ⌘O | Write the current file, open an empty buffer or edit the picked file in the current split. Use `:write filename` to name a new buffer. |
+| ⌘W / ⌘Q | Close the window or request app termination through the same protected quit path, including during startup. |
+
+Return to an editing mode before using file, selection or history commands from a terminal or prompt. Read-only buffers reject native changes. Neovim commands and the user's own mappings remain available.
+
 ## Closing a visual file tab
 
 The proposed V1 action is **Close File**, a global removal of a clean listed file buffer. It must preserve the split layout.

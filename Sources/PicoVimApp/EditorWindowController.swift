@@ -1,6 +1,7 @@
 import AppKit
 import IsolatedNeovim
 import PicoVimCore
+import PicoVimMac
 import PicoVimPresentation
 
 @MainActor
@@ -11,11 +12,11 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     var closeCompleted: (Bool) -> Void = { _ in }
     var finished: Bool { session.phase == .finished }
 
-    init(demo: Bool) throws {
+    init(demo: Bool, nativeShortcuts: Bool) throws {
         if demo { demoProfile = try Profile.demo() }
         let view = EditorView(demo: demo, scale: NSScreen.main?.backingScaleFactor ?? 1)
         editorView = view
-        session = WindowSession(size: view.gridSize)
+        session = WindowSession(size: view.gridSize, clipboard: Pasteboard())
         let window = NSWindow(
             contentRect: view.bounds, styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered, defer: false)
@@ -29,6 +30,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         window.center()
         view.viewportChanged = { [weak session] size in session?.resize(to: size) }
         view.sendInput = { [weak session] keys in session?.input(keys) ?? false }
+        view.nativeShortcuts = nativeShortcuts
+        view.sendAction = { [weak session] action in session?.submit(action) ?? false }
         session.onEvent = { [weak self] in self?.handle($0) }
     }
 
