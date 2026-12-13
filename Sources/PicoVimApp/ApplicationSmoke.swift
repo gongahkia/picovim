@@ -13,6 +13,9 @@ final class ApplicationSmoke {
 
     private var stage: Stage = .ready
     private var initialWidth = 0
+    private let start = ContinuousClock.now
+    private var firstScreen: ContinuousClock.Instant?
+    private var firstDraw: ContinuousClock.Instant?
     private let root: URL
     private let board: NSPasteboard
     private let tabs: Bool
@@ -27,6 +30,7 @@ final class ApplicationSmoke {
     }
 
     func drew(_ screen: Screen, in view: EditorView) {
+        if firstDraw == nil { firstDraw = .now }
         let frame = screen.frame
         func visible(_ text: String) -> Bool {
             frame.rows.contains { $0.map(\.text).joined().contains(text) }
@@ -39,6 +43,13 @@ final class ApplicationSmoke {
         switch stage {
         case .ready where settled(2) && visible("PicoVim input") && visible("Other split"):
             initialWidth = frame.width
+            if let firstScreen, let firstDraw {
+                func ms(_ end: ContinuousClock.Instant) -> Double {
+                    let time = start.duration(to: end).components
+                    return Double(time.seconds) * 1000 + Double(time.attoseconds) / 1e15
+                }
+                log("Smoke start to screen \(ms(firstScreen)) ms, draw \(ms(firstDraw)) ms, settled \(ms(.now)) ms")
+            }
             guard
                 let pid = try? String(contentsOf: root.appendingPathComponent(".smoke-pid"), encoding: .utf8)
                     .trimmingCharacters(in: .whitespacesAndNewlines), Int32(pid) != nil
@@ -148,7 +159,9 @@ final class ApplicationSmoke {
 
     func handled(_ event: WindowSession.Event, in view: EditorView) -> Bool {
         switch event {
-        case .display: return false
+        case .display:
+            if firstScreen == nil { firstScreen = .now }
+            return false
         case .closeRefused(let error):
             guard stage == .refuse, case NeovimError.rpc(_, _, let reason) = error,
                 reason.contains("E37") || reason.contains("E162")
