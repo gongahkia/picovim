@@ -43,8 +43,8 @@ Use `swift format -i -r Package.swift Sources Tests` to apply `.swift-format`. F
 
 - Codec, RPC, capability and grid tests cover fragmented and adjacent messages, typed handles, corrupt input, bounds, partial redraws, grouped events, highlight inheritance, Unicode, scrolling and flush boundaries.
 - Real integrations check keymaps, cursor and buffer notifications, split-local changes, shared edits visible in both screen regions, tabpage layouts, plugin floats, resize, large RPC transfers and a 10,000-line file.
-- Lifecycle checks include startup prompts, refused quit, RPC errors, concurrent and late responses, unexpected status and signal exits, bounded diagnostics and a deliberately unresponsive temporary executable. That fixture tests handshake timeout only.
-- Presentation tests cover scale and geometry bounds, palette replacement, Unicode runs, cursor styles, transparency, stale frames and coalesced resizes. The window tests close during startup, recover modified buffers, drain queued input, observe focus events and check temporary directory cleanup.
+- Lifecycle checks include bad Lua, startup prompts, refused quit, late responses, signal and status exits and bounded diagnostics. A `vim.wait` barrier in startup verifies that Close cannot overtake queued input. A [test-only shell peer](../Tests/Fixtures/rpc-peer.sh) exercises stalled handshakes, idle and busy disconnects, and exit with unread input. Keep it executable in the source tree. Tests check the peer PID disappears.
+- Presentation tests cover geometry, palette replacement, Unicode runs, cursor styles, transparency, stale frames and coalesced resizes. Window tests cover focus during modal input, repeated close during startup and resize, `'confirm'` cancellation, input rejection, saving after refusal, concurrent keyboard quit and profile cleanup.
 - Frame assertions wait for an observable condition with a deadline. They never assume that an input acknowledgement means a redraw has happened. Temporary edits may be discarded only within the isolated harness.
 
 The same [Lua demo](../Sources/IsolatedNeovim/Demo.lua) drives the window and the probe. Space advances from source to cursor movement, a saved edit, a highlight change, scrolling, a buffer switch, split resize, float, dismissal and daylight colors. One more Space restores the initial scene. The probe advances automatically using the status line and cursor as synchronization points.
@@ -71,26 +71,65 @@ swift test -j 2 --disable-xctest --scratch-path .build/tsan --sanitize thread
 
 All project tests use Swift Testing. The sanitizer runs omit the empty XCTest runner, which reported allocations in XCTest itself on this Linux toolchain. Keep leak detection enabled. See [performance](performance.md) for the release sampler and [handoff](handoff.md) for recorded outcomes.
 
-## Mac verification
-
-**Awaiting a real Mac.** The package declares macOS 13. The [local Actions workflow](../.github/workflows/macos.yml) targets a macOS 15 runner. A passing newer runner alone would leave the deployment floor untested.
+For the full M2B matrix, follow `verify-linux` with the release probes and reuse the freshly built release and sanitizer suites against each additional installation. Run from the Linux checkout with the same Swift toolchain.
 
 ```sh
+(
+  set -eu
+  export ASAN_OPTIONS=detect_leaks=1
+  for editor in /usr/bin/nvim "$PWD"/.toolchain/nvim-{0.10.4,0.11.7,0.13.0}/bin/nvim; do
+    export PICOVIM_NVIM="$editor"
+    .build/release/picovim-probe
+    .build/release/picovim-probe --demo
+    if [ "$editor" = /usr/bin/nvim ]; then continue; fi
+    swift test -c release --disable-xctest --skip-build
+    swift test --disable-xctest --scratch-path .build/asan --sanitize address --skip-build
+    swift test --disable-xctest --scratch-path .build/tsan --sanitize thread --skip-build
+  done
+)
+```
+
+## Mac verification
+
+**Awaiting a real Mac.** The package declares macOS 13. The [local Actions workflow](../.github/workflows/macos.yml) targets macOS 15. The deployment floor needs its own test. Start from the [verified transfer](handoff.md#transfer-to-a-mac), install full Xcode with Swift 6 and finish its first launch. Use the native Homebrew installation for the machine.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 brew install neovim msgpack pkgconf
 export PKG_CONFIG_PATH="$(brew --prefix msgpack)/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 ./Scripts/verify-macos
 swift run picovim --demo
-swift run picovim
 ```
 
-[`verify-macos`](../Scripts/verify-macos) checks Xcode, Swift, Neovim and `msgpack-c`, builds debug and release, runs both probes and the full suite, then explicitly checks the live bitmap smoke test. [Renderer tests](../Tests/PicoVimMacTests/RendererTests.swift) draw into sRGB bitmaps at 1× and 2×. They check clear and clip regions, glyph coverage, underline color, active and inactive cursors, bar geometry, old cursor erasure and a line-spacing change. No screenshots or fixed font outlines are required.
+[`verify-macos`](../Scripts/verify-macos) reports the OS, architecture, RAM, toolchain, editor, SDK, [MessagePack](https://formulae.brew.sh/formula/msgpack) flags and linked libraries. For debug and release it builds with Swift warnings as errors, checks the app executable, runs both probes and the full suite, and requires all three [bitmap tests](../Tests/PicoVimMacTests/RendererTests.swift) to pass. The live test draws ten scenes and a reset on one surface at each of 1× and 2×. Other checks cover clipping, bar geometry, cursor erasure and line spacing. Capture the output and inspect the actual window separately.
+
+For a local Neovim matrix, run the script once per installation with `PICOVIM_NVIM=/absolute/path/to/nvim`. To test a missing executable, run `PICOVIM_NVIM=/missing/picovim/nvim swift run picovim --demo`. To exercise startup errors and refusal without loading personal settings, run this after verification. The temporary path is printed for checking saved files.
+
+```sh
+(
+  set -eu
+  app="$(swift build -c release --show-bin-path)/picovim"
+  work=$(mktemp -d /tmp/picovim-check.XXXXXX)
+  echo "$work"
+  cd "$work"
+  mkdir -p config/nvim
+  printf '%s\n' 'vim.o.confirm = true' "vim.cmd('sleep 1')" "error('disposable startup error')" > config/nvim/init.lua
+  env -i PATH="$PATH" HOME="$work" TMPDIR="$work" LANG=en_US.UTF-8 \
+    XDG_CONFIG_HOME="$work/config" XDG_DATA_HOME="$work/data" XDG_STATE_HOME="$work/state" \
+    XDG_CONFIG_DIRS="$work/etc" XDG_DATA_DIRS="$work/share" XDG_CACHE_HOME="$work/cache" \
+    XDG_RUNTIME_DIR="$work" "$app"
+)
+```
+
+After verifying the disposable save, remove only that temporary directory. A separate `swift run picovim` checks normal configuration loading. Keep fault injection and destructive tests out of that session.
 
 ### Manual acceptance
 
-- [ ] Launch the demo, then a normal session. Check first responder, title bar, menus, a startup prompt and the actual loaded user configuration. Try an invalid `PICOVIM_NVIM` and check for an actionable error.
+- [ ] Check launch, first frame, title bar, menus, activation, focus, minimize/restore, full screen and repeated launches. Check the missing executable error and normal configuration loading separately.
 - [ ] Inspect both displays or scales. Verify ASCII columns, punctuation, combining accents, CJK continuations, emoji, installed Nerd Font symbols, trailing spaces, long lines and adjacent highlights without drift.
 - [ ] Check normal, insert and replace cursor shapes, the inactive outline, syntax colors, bold, italic, reverse, underline, curl and strike. Try a live `:set guifont=Menlo:h16`.
-- [ ] Advance all ten scenes and loop. Check split edges and status lines, the changed buffer, appearance and dismissal of the float, dark and light backgrounds and matching window chrome.
+- [ ] Advance all ten scenes with Space and loop. Check scrolling, split edges, status lines, the changed buffer, appearance and dismissal of the float, dark and light backgrounds and matching window chrome. Try `:split` in the disposable session too.
 - [ ] Resize rapidly, shrink and grow again, then move between backing scales. Verify the final grid fits, with no stale strips or repeated resize requests while stationary.
-- [ ] In a disposable normal session type `iKeep me`, Escape, then Close and Quit. Confirm refusal keeps the edit. Save to a fresh temporary path with `:write`, retry and verify the file and clean exit.
-- [ ] Close during launch and after normal use. In a fresh demo identify only its child with `pgrep -P <picovim-pid> -x nvim`. Kill **that disposable child only** and verify the error sheet. Check recorded child PIDs are gone after each exit and the demo profile is removed.
+- [ ] In the disposable session, close during startup and again at hit-enter. Check that Return works during focus and resize. Type `iKeep me`, Escape, then Close and Quit. Cancel Neovim's prompt with Escape. Try `:set noconfirm`, close while resizing, verify refusal preserves the edit, `:write kept.txt`, retry and inspect the file.
+- [ ] In a clean disposable buffer run `:sleep 5`. Type `iQueued` and Escape, then immediately Close. If input is still queued, expect a refusal. Return to the editor, confirm the edit arrived, save it and retry.
+- [ ] Check `:qall`, Close and Quit, including repeated requests. In a fresh demo identify only its child with `pgrep -P <picovim-pid> -x nvim`. Terminate **that disposable child only** and verify the error sheet. Check recorded child PIDs are gone after each exit and the demo profile is removed.
