@@ -1,8 +1,10 @@
 import copy
 import json
 import os
+import re
 import tempfile
 import tomllib
+from datetime import date, time
 from pathlib import Path
 from typing import Any
 
@@ -697,19 +699,21 @@ def _coerce_value(value: str) -> Any:
 
 def write_config(path: Path, config: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    try:
-        path.parent.chmod(0o700)
-    except OSError:
-        pass
+    # A custom --config may be in a shared project directory.
+    if path.parent == config_dir():
+        try:
+            path.parent.chmod(0o700)
+        except OSError:
+            pass
     temporary_path: str | None = None
     try:
         with tempfile.NamedTemporaryFile(
             "w", encoding="utf-8", dir=path.parent, prefix=f".{path.name}.", delete=False
         ) as temporary:
+            temporary_path = temporary.name
             temporary.write(to_toml(config).rstrip() + "\n")
             temporary.flush()
             os.fsync(temporary.fileno())
-            temporary_path = temporary.name
         os.chmod(temporary_path, 0o600)
         os.replace(temporary_path, path)
     finally:
@@ -726,6 +730,10 @@ def to_toml(config: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _toml_key(key: str) -> str:
+    return key if re.fullmatch(r"[A-Za-z0-9_-]+", key) else _format_toml_value(key)
+
+
 def _write_table(lines: list[str], prefix: list[str], data: dict[str, Any]) -> None:
     scalars = {k: v for k, v in data.items() if not isinstance(v, dict)}
     tables = {k: v for k, v in data.items() if isinstance(v, dict)}
@@ -733,9 +741,9 @@ def _write_table(lines: list[str], prefix: list[str], data: dict[str, Any]) -> N
     if prefix:
         if lines and lines[-1] != "":
             lines.append("")
-        lines.append(f"[{'.'.join(prefix)}]")
+        lines.append(f"[{'.'.join(map(_toml_key, prefix))}]")
     for key, value in scalars.items():
-        lines.append(f"{key} = {_format_toml_value(value)}")
+        lines.append(f"{_toml_key(key)} = {_format_toml_value(value)}")
     for key, value in tables.items():
         _write_table(lines, prefix + [key], value)
 
@@ -743,11 +751,14 @@ def _write_table(lines: list[str], prefix: list[str], data: dict[str, Any]) -> N
 def _format_toml_value(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
-    if isinstance(value, int):
+    if isinstance(value, (int, float)):
         return str(value)
+    if isinstance(value, (date, time)):
+        return value.isoformat()
     if value is None:
         return '""'
     if isinstance(value, list):
         return "[" + ", ".join(_format_toml_value(item) for item in value) + "]"
-    escaped = str(value).replace("\\", "\\\\").replace('"', '\\"')
-    return f'"{escaped}"'
+    if isinstance(value, dict):
+        return "{" + ", ".join(f"{_toml_key(k)} = {_format_toml_value(v)}" for k, v in value.items()) + "}"
+    return json.dumps(str(value), ensure_ascii=False).replace("\x7f", "\\u007f")
