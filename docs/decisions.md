@@ -17,7 +17,7 @@
 
 - Neovim 0.12.6 can send a zero-repeat trailing space. Treat this as an empty run and reject negative repeats.
 - In the 0.11.7 and 0.12.6 tests, filling the input queue completely caused later calls to accept zero bytes even after a delay. Bound bursts, let Neovim consume each chunk and advance by its reported byte count. Use the dedicated paste API when M3 adds clipboard paste.
-- On Swift 6.4.3 for Linux, the termination handler alone left Foundation process objects retained. A short-lived launch thread and an exit-time `waitUntilExit()` released the retained state in the sanitizer tests. Recheck on toolchain changes.
+- On Swift 6.4.3 for Linux, [Foundation](https://github.com/swiftlang/swift-corelibs-foundation/blob/swift-6.4.3-RELEASE/Sources/Foundation/Process.swift#L1073-L1106) releases its run loop source in `waitUntilExit()`. Running it directly in the detached exit callback intermittently left a 32-byte weak reference allocation at program exit, also reproduced with `/usr/bin/true` alone. Join a short-lived Linux worker for this cleanup before notifying the RPC queue. This costs one extra thread at exit only. Use the direct call if thread creation fails. Recheck this workaround on toolchain changes.
 
 ## M2
 
