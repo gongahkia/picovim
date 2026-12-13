@@ -14,15 +14,19 @@ Serving you [snapshots](#support) of your [Git Provider](https://git-scm.com/) [
 ## Screenshots
 
 <div align="center">
-    <img src="assets/1.png" width="33%">
-    <img src="assets/2.png" width="33%">
-    <img src="assets/3.png" width="33%">
+    <img src="assets/1.png" width="720" alt="Gabriel Ong Zhe Mian’s GitHub profile with his photo in Nord">
 </div>
 
 <div align="center">
-    <img src="assets/4.png" width="33%">
-    <img src="assets/5.png" width="33%">
-    <img src="assets/6.png" width="33%">
+    <img src="assets/2.png" width="32%" alt="@gongahkia in colored ASCII">
+    <img src="assets/3.png" width="32%" alt="@gongahkia in half-blocks">
+    <img src="assets/4.png" width="32%" alt="@gongahkia in Braille">
+</div>
+
+<div align="center">
+    <img src="assets/5.png" width="32%" alt="@gongahkia with a Nord type map in the terminal">
+    <img src="assets/6.png" width="32%" alt="@gongahkia with a radial canopy in Rosé Pine Dawn">
+    <img src="assets/fields.png" width="32%" alt="@gongahkia with a type map in colors sampled from his photo">
 </div>
 
 ## Usage
@@ -47,6 +51,17 @@ $ gitfetch config wizard
 $ gitfetch # uses saved username
 $ gitfetch --user octocat # specify username
 $ gitfetch --no-avatar # stats only, no ASCII art
+
+$ gitfetch --avatar-renderer auto # show your photo on supported terminals, fall back to text
+$ gitfetch --avatar-style ascii # ascii (default), halfblock or braille
+$ gitfetch --avatar-style braille --format card --save portrait.svg # use text on a card
+$ gitfetch --fields # draw ASCII art from local Git history
+$ gitfetch --fields radial-canopy --theme rose-pine-dawn # choose a design and theme
+$ gitfetch themes # list available themes
+$ gitfetch --theme photo # match the whole profile to your picture
+$ gitfetch --watch 5 # refresh and fit the terminal every 5 seconds
+$ gitfetch --startup --offline # show the cached public profile at shell startup
+$ gitfetch --share --format png --save public.png # export a limited public profile
 
 $ gitfetch --provider gitlab --user gitlab-org # render a GitLab user or namespace
 $ gitfetch --provider bitbucket --user atlassian # render a Bitbucket workspace
@@ -82,6 +97,9 @@ $ gitfetch --format png --save profile-card.png --user octocat # shareable PNG c
 ```console
 $ gitfetch config init --preset compact
 $ gitfetch config init --preset full --force
+$ gitfetch config export-style --save look.toml
+$ gitfetch --style look.toml # try a style for one run
+$ gitfetch config import-style look.toml
 $ gitfetch --config ./gitfetch.toml --user octocat
 $ gitfetch --provider gitlab --base-url https://gitlab.example.com/api/v4 --user alice
 $ gitfetch --provider gitea --base-url https://git.example.com/api/v1 --user alice
@@ -92,6 +110,9 @@ Or override any dotted config value for one run.
 
 ```console
 $ gitfetch --set display.avatar=false
+$ gitfetch --set display.avatar_source=profile # switch from Fields to your picture
+$ gitfetch --set display.layout=stack # use the compact card header
+$ gitfetch --set display.export_avatar_style=ascii # cards use the original photo by default
 $ gitfetch --set profile.provider=gitlab
 $ gitfetch --set providers.gitlab.base_url=https://gitlab.example.com/api/v4
 $ gitfetch --set providers.forgejo.base_url=https://forgejo.example.com/api/v1
