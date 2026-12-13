@@ -1,4 +1,5 @@
 import AppKit
+import PicoVimCore
 import PicoVimMac
 import PicoVimPresentation
 
@@ -8,6 +9,8 @@ final class EditorView: NSView {
     private let demo: Bool
     private var screen: Screen?
     private var background: Int?
+    private var dragging: MouseInput.Button?
+    private var scroll = ScrollAccumulator()
     var viewportChanged: (GridSize) -> Void = { _ in }
     var sendInput: (String) -> Bool = { _ in false }
     var sendAction: (EditorAction) -> Bool = { _ in false }
@@ -31,6 +34,10 @@ final class EditorView: NSView {
 
     func display(_ next: Screen) {
         screen = next
+        if !next.frame.mouseEnabled {
+            dragging = nil
+            scroll = ScrollAccumulator()
+        }
         let rgb = next.palette.normal.background
         if background != rgb {
             background = rgb
@@ -83,6 +90,62 @@ final class EditorView: NSView {
                 attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.secondaryLabelColor])
             let size = label.size()
             label.draw(at: NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2))
+        }
+    }
+
+    @discardableResult
+    private func pointer(_ action: MouseInput.Action, _ event: NSEvent) -> Bool {
+        guard !demo, let frame = screen?.frame, frame.mouseEnabled else { return false }
+        let point = convert(event.locationInWindow, from: nil)
+        guard
+            let input = renderer.geometry.mouse(
+                action, at: point, columns: frame.width, rows: frame.height,
+                modifiers: KeyboardAdapter.modifiers(event.modifierFlags))
+        else { return false }
+        guard sendAction(.mouse(input)) else {
+            NSSound.beep()
+            return false
+        }
+        return true
+    }
+
+    private func press(_ button: MouseInput.Button, _ event: NSEvent) {
+        window?.makeFirstResponder(self)
+        // Send every physical click. Neovim uses 'mousetime' to detect repeats.
+        if pointer(.press(button), event) { dragging = button }
+    }
+
+    private func drag(_ button: MouseInput.Button, _ event: NSEvent) {
+        if dragging == button { pointer(.drag(button), event) }
+    }
+
+    private func release(_ button: MouseInput.Button, _ event: NSEvent) {
+        guard dragging == button else { return }
+        dragging = nil
+        pointer(.release(button), event)
+    }
+
+    override func mouseDown(with event: NSEvent) { press(.left, event) }
+    override func mouseDragged(with event: NSEvent) { drag(.left, event) }
+    override func mouseUp(with event: NSEvent) { release(.left, event) }
+    override func rightMouseDown(with event: NSEvent) { press(.right, event) }
+    override func rightMouseDragged(with event: NSEvent) { drag(.right, event) }
+    override func rightMouseUp(with event: NSEvent) { release(.right, event) }
+    override func otherMouseDown(with event: NSEvent) { if event.buttonNumber == 2 { press(.middle, event) } }
+    override func otherMouseDragged(with event: NSEvent) { if event.buttonNumber == 2 { drag(.middle, event) } }
+    override func otherMouseUp(with event: NSEvent) { if event.buttonNumber == 2 { release(.middle, event) } }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard !demo, screen?.frame.mouseEnabled == true else { return }
+        if event.phase.contains(.cancelled) {
+            scroll = ScrollAccumulator()
+            return
+        }
+        let steps = scroll.steps(
+            x: event.scrollingDeltaX, y: event.scrollingDeltaY, precise: event.hasPreciseScrollingDeltas,
+            cell: renderer.geometry.cell, began: event.phase.contains(.began))
+        for step in steps {
+            if !pointer(.wheel(step), event) { break }
         }
     }
 

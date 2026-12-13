@@ -7,7 +7,7 @@ public struct Capabilities: Sendable {
     let supportsFocus: Bool
 
     static let requiredMethods: Set<String> = [
-        "nvim_set_client_info", "nvim_ui_attach", "nvim_ui_try_resize", "nvim_input",
+        "nvim_set_client_info", "nvim_ui_attach", "nvim_ui_try_resize", "nvim_input", "nvim_input_mouse", "nvim_paste",
         "nvim_command", "nvim_get_mode", "nvim_exec_lua", "nvim_list_bufs", "nvim_buf_get_name",
         "nvim_buf_get_lines", "nvim_buf_attach", "nvim_buf_detach", "nvim_win_get_buf",
         "nvim_win_set_buf", "nvim_win_get_position", "nvim_win_get_width", "nvim_win_get_height",

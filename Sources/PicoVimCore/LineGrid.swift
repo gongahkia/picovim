@@ -36,6 +36,7 @@ public struct Frame: Sendable, Equatable {
     public fileprivate(set) var cursor: Cursor?
     public fileprivate(set) var cursorStyle = CursorStyle.block
     public fileprivate(set) var cursorHidden = false
+    package fileprivate(set) var mouseEnabled = false
     public fileprivate(set) var mode = ""
     public fileprivate(set) var guiFont = ""
     public fileprivate(set) var lineSpace = 0
@@ -157,6 +158,9 @@ struct LineGrid {
         case "busy_start", "busy_stop":
             _ = try tuple.elements()
             frame.cursorHidden = name == "busy_start"
+        case "mouse_on", "mouse_off":
+            _ = try tuple.elements()
+            frame.mouseEnabled = name == "mouse_on"
         case "option_set":
             let args = try tuple.elements(2)
             switch args[0] {
