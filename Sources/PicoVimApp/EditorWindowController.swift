@@ -22,7 +22,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         let view = EditorView(demo: demo, scale: NSScreen.main?.backingScaleFactor ?? 1)
         editorView = view
-        session = WindowSession(size: view.gridSize, clipboard: Pasteboard())
+        let privateBoard = mode == .verify ? NSPasteboard.withUniqueName() : nil
+        session = WindowSession(size: view.gridSize, clipboard: Pasteboard(privateBoard ?? .general))
         let window = NSWindow(
             contentRect: view.bounds, styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered, defer: false)
@@ -48,8 +49,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             session.onWorkspace = { [weak host] model in host?.update(model) }
         }
         session.onEvent = { [weak self] in self?.handle($0) }
-        if mode == .verify, let isolatedProfile {
-            let check = ApplicationSmoke(root: isolatedProfile.root)
+        if let privateBoard, let isolatedProfile {
+            let check = ApplicationSmoke(root: isolatedProfile.root, board: privateBoard, tabs: tabs, files: files)
             smoke = check
             view.didDraw = { [weak self] screen in
                 guard let self else { return }

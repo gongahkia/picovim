@@ -1,5 +1,6 @@
 -- Private, interactive profile. All files live under the disposable working directory.
 local api = vim.api
+vim.fn.writefile({tostring(vim.fn.getpid())}, '.smoke-pid')
 vim.g.mapleader = ' '
 vim.o.mouse = 'a'
 vim.o.hidden = true

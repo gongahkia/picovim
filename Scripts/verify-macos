@@ -48,28 +48,44 @@ for configuration in debug release; do
     xcrun otool -L "$bin/picovim"
     "$bin/picovim-probe"
     "$bin/picovim-probe" --demo
-    # Launch the actual NSApplication, render, edit, recover a refused close,
-    # save and quit. A missing success marker also fails a premature clean exit.
+    # Exercise all three presentation policies with a private pasteboard.
     python3 - "$bin/picovim" <<'PY'
-import os, signal, subprocess, sys
-app = subprocess.Popen([sys.argv[1], "--smoke-test"], stdout=subprocess.PIPE,
-                       stderr=subprocess.STDOUT, text=True, start_new_session=True)
-try:
-    output, _ = app.communicate(timeout=45)
-except subprocess.TimeoutExpired:
-    os.killpg(app.pid, signal.SIGTERM)
-    output, _ = app.communicate(timeout=10)
-    print(output)
-    sys.exit("Native smoke exceeded 45 seconds")
-print(output, end="")
-if app.returncode or "PicoVim native smoke passed" not in output:
-    sys.exit(f"Native smoke failed (app status {app.returncode})")
+import os, re, signal, subprocess, sys
+for mode in ("--tabs", "--workspaces", "--no-tabs"):
+    print(f"Launching native smoke {mode}", flush=True)
+    app = subprocess.Popen([sys.argv[1], "--smoke-test", mode], stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True, start_new_session=True)
+    try:
+        output, _ = app.communicate(timeout=45)
+    except subprocess.TimeoutExpired:
+        os.killpg(app.pid, signal.SIGTERM)
+        try:
+            output, _ = app.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            os.killpg(app.pid, signal.SIGKILL)
+            output, _ = app.communicate(timeout=10)
+        print(output)
+        sys.exit("Native smoke exceeded 45 seconds")
+    print(output, end="")
+    child = re.search(r"^Smoke child (\d+) (.+)$", output, re.MULTILINE)
+    if app.returncode or "PicoVim native smoke passed" not in output or not child:
+        sys.exit(f"Native smoke failed (app status {app.returncode})")
+    if os.path.exists(child[2]):
+        sys.exit("Smoke profile was not removed")
+    try:
+        os.kill(int(child[1]), 0)
+    except ProcessLookupError:
+        pass
+    else:
+        sys.exit("Smoke child is still running")
+    print("Verified smoke profile and child cleanup")
 PY
     swift test -c "$configuration" -j 2 -Xswiftc -warnings-as-errors 2>&1 | tee "$log"
     # A missing platform target can otherwise leave a green portable suite.
     for test in liveNeovimBitmapSmoke barsUseBackingPixelsAndOldCursorRegionsAreCleared \
         drawingHonorsTheClipAndClearsAnOldLargerGrid mapsAppKitKeysWithoutReinterpretingPrintableText \
         privatePasteboardRoundTripsLiteralText textInputClientCommitsExactlyOnceAndCancelsLocally \
+        forwardedCommandCommitsMarkedTextBeforeTheChord \
         nativeWorkspaceSelectionUsesHandlesAndReservesHeight fileButtonsChangeOnlyTheirOwnSplit \
         fileHeadersLeaveNativeGridTextAndCursorUncovered; do
         if ! grep -q "$test.*passed" "$log"; then
