@@ -4,7 +4,7 @@ import PicoVimCore
 import PicoVimPresentation
 
 @MainActor
-package final class EditorView: NSView, NSTextInputClient {
+package final class EditorView: NSView {
     private let renderer: GridRenderer
     private let demo: Bool
     private var screen: Screen?
@@ -28,9 +28,9 @@ package final class EditorView: NSView, NSTextInputClient {
     @available(*, unavailable)
     package required init?(coder: NSCoder) { return nil }
 
-    override var isFlipped: Bool { true }
-    override var isOpaque: Bool { true }
-    override var acceptsFirstResponder: Bool { true }
+    package override var isFlipped: Bool { true }
+    package override var isOpaque: Bool { true }
+    package override var acceptsFirstResponder: Bool { true }
     package var gridSize: GridSize { renderer.geometry.grid(for: bounds.size) }
 
     package func display(_ next: Screen) {
@@ -66,23 +66,23 @@ package final class EditorView: NSView, NSTextInputClient {
         }
     }
 
-    override func viewDidMoveToWindow() {
+    package override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         updateMetrics()
     }
 
-    override func viewDidChangeBackingProperties() {
+    package override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         updateMetrics()
     }
 
-    override func setFrameSize(_ newSize: NSSize) {
+    package override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         viewportChanged(gridSize)
         needsDisplay = true
     }
 
-    override func draw(_ dirtyRect: NSRect) {
+    package override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         if let screen {
             renderer.draw(screen, in: context, bounds: bounds, focused: window?.isKeyWindow == true)
@@ -131,17 +131,17 @@ package final class EditorView: NSView, NSTextInputClient {
         pointer(.release(button), event)
     }
 
-    override func mouseDown(with event: NSEvent) { press(.left, event) }
-    override func mouseDragged(with event: NSEvent) { drag(.left, event) }
-    override func mouseUp(with event: NSEvent) { release(.left, event) }
-    override func rightMouseDown(with event: NSEvent) { press(.right, event) }
-    override func rightMouseDragged(with event: NSEvent) { drag(.right, event) }
-    override func rightMouseUp(with event: NSEvent) { release(.right, event) }
-    override func otherMouseDown(with event: NSEvent) { if event.buttonNumber == 2 { press(.middle, event) } }
-    override func otherMouseDragged(with event: NSEvent) { if event.buttonNumber == 2 { drag(.middle, event) } }
-    override func otherMouseUp(with event: NSEvent) { if event.buttonNumber == 2 { release(.middle, event) } }
+    package override func mouseDown(with event: NSEvent) { press(.left, event) }
+    package override func mouseDragged(with event: NSEvent) { drag(.left, event) }
+    package override func mouseUp(with event: NSEvent) { release(.left, event) }
+    package override func rightMouseDown(with event: NSEvent) { press(.right, event) }
+    package override func rightMouseDragged(with event: NSEvent) { drag(.right, event) }
+    package override func rightMouseUp(with event: NSEvent) { release(.right, event) }
+    package override func otherMouseDown(with event: NSEvent) { if event.buttonNumber == 2 { press(.middle, event) } }
+    package override func otherMouseDragged(with event: NSEvent) { if event.buttonNumber == 2 { drag(.middle, event) } }
+    package override func otherMouseUp(with event: NSEvent) { if event.buttonNumber == 2 { release(.middle, event) } }
 
-    override func scrollWheel(with event: NSEvent) {
+    package override func scrollWheel(with event: NSEvent) {
         guard !demo, screen?.frame.mouseEnabled == true else { return }
         if event.phase.contains(.cancelled) {
             scroll = ScrollAccumulator()
@@ -199,7 +199,7 @@ package final class EditorView: NSView, NSTextInputClient {
         if !sendAction(action) { NSSound.beep() }
     }
 
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    package override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard !demo, window?.firstResponder === self, event.type == .keyDown,
             event.modifierFlags.contains(.command),
             case .notation(let keys) = KeyboardAdapter.stroke(event).route(nativeShortcuts: nativeShortcuts)
@@ -208,7 +208,7 @@ package final class EditorView: NSView, NSTextInputClient {
         return true
     }
 
-    override func keyDown(with event: NSEvent) {
+    package override func keyDown(with event: NSEvent) {
         let stroke = KeyboardAdapter.stroke(event)
         if hasMarkedText() {
             if stroke.key == .escape { cancelOperation(nil) } else { interpretKeyEvents([event]) }
@@ -231,7 +231,7 @@ package final class EditorView: NSView, NSTextInputClient {
         }
     }
 
-    override func cancelOperation(_ sender: Any?) {
+    package override func cancelOperation(_ sender: Any?) {
         if hasMarkedText() {
             composition.cancel()
             inputContext?.discardMarkedText()
@@ -254,7 +254,9 @@ package final class EditorView: NSView, NSTextInputClient {
     }
 }
 
-extension EditorView {
+// The Xcode 16 SDK imports this Objective-C protocol without actor annotations.
+// Keep the view isolated and use dynamic isolation checks at this boundary.
+extension EditorView: @preconcurrency NSTextInputClient {
     package func hasMarkedText() -> Bool { !composition.text.isEmpty }
     package func markedRange() -> NSRange { composition.marked }
     package func selectedRange() -> NSRange { composition.selection }
