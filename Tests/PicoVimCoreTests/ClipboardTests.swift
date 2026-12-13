@@ -63,6 +63,32 @@ struct ClipboardTests {
         }
     }
 
+    @Test func oversizedSelectionIsRefusedWithoutClosingTheSession() async throws {
+        try await withEditor { editor in
+            _ = try await editor.lua(
+                """
+                local lines, row = {}, string.rep("x", 1024)
+                for i = 1, 16385 do lines[i] = row end
+                vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+                """)
+            let board = await MainActor.run { MemoryBoard() }
+            await MainActor.run { board.content = "keep" }
+            try await editor.input("ggVG")
+            do {
+                try await EditorAction.cut.perform(on: editor, clipboard: board)
+                Issue.record("Oversized selection unexpectedly removed")
+            } catch NeovimError.rpc(_, _, let message) {
+                #expect(message.contains("Selection exceeds"))
+            }
+            #expect(await board.content == "keep")
+            #expect(try await editor.lua("return vim.bo.modified and vim.fn.line('$')") == .int(16385))
+            try await editor.input("<Esc>gg0")
+            _ = try await nextMatch(in: editor.frames, "recovered selection") {
+                $0.mode == "normal" && $0.cursor?.row == 0 && $0.rows[0][0].text == "x"
+            }
+        }
+    }
+
     @Test func failedOrStaleCutDoesNotDeleteAnything() async throws {
         try await withEditor(config: content) { editor in
             let board = await MainActor.run { MemoryBoard() }

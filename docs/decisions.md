@@ -39,6 +39,7 @@ The Mac renderer handles common `guifont` names and point sizes. Full option esc
 
 - Share the bounded input worker across keys, clipboard and pointer actions. Use Neovim's own paste, selection and mouse APIs. Leave the user's clipboard provider and registers under Neovim's control. Explicit Command passthrough is available for conflicts.
 - Select All feeds an unmapped Escape and `ggVG` through Neovim's input loop. In Insert mode a nested `:normal!` restored Insert when the RPC returned, leaving Copy without a selection. Command punctuation uses Neovim key names, including `Char-62` for `>`. Neovim parsed `<D-gt>` as text.
+- Copy and Cut reject selections above 15 MiB in Neovim, leaving room for metadata inside the decoder's 16 MiB incoming message limit. An oversized response otherwise terminated the connection. Paste sends outbound data and keeps its separate 32 MiB limit.
 - The Xcode 16 SDK exposes `NSTextInputClient` as a nonisolated Objective-C protocol. The editor view stays on the main actor with dynamic checks at just that conformance. Moving it into the Mac library lets native tests exercise the production callbacks directly.
 - Keep the interactive fixture separate from the Space-driven demo. It covers the configuration patterns found during read-only inspection, including Space mappings, split-right, hidden buffers, Ctrl-P, Ctrl-N and terminal entry. These standalone mappings exercise routing. Actual plugin interaction requires separate tests.
 
