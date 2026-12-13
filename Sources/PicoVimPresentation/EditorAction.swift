@@ -8,6 +8,7 @@ package protocol Clipboard: AnyObject {
 
 package enum EditorAction: Sendable {
     case keys(String)
+    case mouse(MouseInput)
     case copy, cut, paste
     case edit(EditCommand)
 
@@ -17,11 +18,15 @@ package enum EditorAction: Sendable {
             try await editor.input(notation)
             return
         }
+        if case .mouse(let event) = self {
+            try await editor.mouse(event)
+            return
+        }
         guard try await !editor.awaitingPromptInput() else {
             throw NeovimError.incompatible("Answer Neovim's prompt before using this command")
         }
         switch self {
-        case .keys: break
+        case .keys, .mouse: break
         case .copy, .cut:
             let cutting: Bool
             if case .cut = self { cutting = true } else { cutting = false }
@@ -46,6 +51,12 @@ struct ActionQueue {
     var isEmpty: Bool { pending.isEmpty }
 
     mutating func append(_ action: EditorAction) -> Bool {
+        if case .mouse(let next) = action, case .drag = next.action, case .mouse(let last) = pending.last,
+            next.action == last.action, next.modifiers == last.modifiers
+        {
+            pending[pending.count - 1] = action
+            return true
+        }
         if case .keys(let keys) = action {
             guard keys.utf8.count <= 4096 - bytes else { return false }
             if case .keys(var previous) = pending.last {
