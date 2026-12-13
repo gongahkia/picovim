@@ -24,6 +24,26 @@ func nextWorkspace(
 }
 
 struct WorkspaceTests {
+    @Test func tablineCanBeExternalizedAfterStartupAndRestoredWithoutOptionWrites() async throws {
+        try await withSmoke { editor in
+            let original = try await editor.lua("return {vim.o.tabline,vim.o.showtabline,vim.o.winbar}")
+            try await editor.setNativeTabline(true)
+            // Only an actual change in viewport dimensions relays out the tab row.
+            try await editor.resize(width: 112, height: 30)
+            _ = try await nextMatch(in: editor.frames, "external tabline") { $0.externalTabline && $0.height == 30 }
+            #expect(try await editor.lua("return {vim.o.tabline,vim.o.showtabline,vim.o.winbar}") == original)
+            #expect(try await editor.state().tabpages[0].windows[0].row == 0)
+            try await editor.command("SmokeTabline")
+            #expect(try await editor.state().customTabline)
+            try await editor.setNativeTabline(false)
+            try await editor.resize(width: 112, height: 32)
+            _ = try await nextMatch(in: editor.frames, "restored plugin tabline") {
+                !$0.externalTabline && $0.contains("CUSTOM TABS")
+            }
+            #expect(try await editor.state().tabpages[0].windows[0].row == 1)
+        }
+    }
+
     @Test func keyboardChangesInvalidateByHandleAndSupersedeStaleQueries() async throws {
         try await withSmoke { editor in
             try await editor.watchWorkspace()

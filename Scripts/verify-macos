@@ -64,7 +64,8 @@ PY
     # A missing platform target can otherwise leave a green portable suite.
     for test in liveNeovimBitmapSmoke barsUseBackingPixelsAndOldCursorRegionsAreCleared \
         drawingHonorsTheClipAndClearsAnOldLargerGrid mapsAppKitKeysWithoutReinterpretingPrintableText \
-        privatePasteboardRoundTripsLiteralText textInputClientCommitsExactlyOnceAndCancelsLocally; do
+        privatePasteboardRoundTripsLiteralText textInputClientCommitsExactlyOnceAndCancelsLocally \
+        nativeWorkspaceSelectionUsesHandlesAndReservesHeight; do
         if ! grep -q "$test.*passed" "$log"; then
             echo "Missing passing $configuration native test: $test" >&2
             exit 1

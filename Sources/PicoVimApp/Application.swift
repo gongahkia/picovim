@@ -35,17 +35,19 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.activate(ignoringOtherApps: true)
         }
         do {
-            let arguments = Array(CommandLine.arguments.dropFirst())
+            let flags = Array(CommandLine.arguments.dropFirst())
+            let arguments = flags.filter { $0 != "--tabs" && $0 != "--no-tabs" }
             guard arguments.count <= 1, let mode = LaunchMode(rawValue: arguments.first ?? "") else {
                 let alert = NSAlert()
                 alert.messageText = "Unknown PicoVim arguments"
                 alert.informativeText =
-                    "Run picovim for your configuration, --smoke for isolated editing or --demo for rendering."
+                    "Run picovim [--smoke | --demo] [--tabs | --no-tabs]."
                 alert.runModal()
                 NSApp.terminate(nil)
                 return
             }
-            let controller = try EditorWindowController(mode: mode, nativeShortcuts: nativeShortcuts)
+            let tabs = mode != .demo && !flags.contains("--no-tabs") && (flags.contains("--tabs") || mode != .normal)
+            let controller = try EditorWindowController(mode: mode, nativeShortcuts: nativeShortcuts, tabs: tabs)
             editor = controller
             controller.closeCompleted = { [weak self] allow in
                 guard let self else { return }

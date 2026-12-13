@@ -41,7 +41,7 @@ package final class WindowSession {
 
     package private(set) var phase: Phase = .idle
     package var onEvent: (Event) -> Void = { _ in }
-    package var onWorkspace: ((WorkspaceProjection) -> Void)?
+    package var onWorkspace: ((WorkspaceProjection?) -> Void)?
     private var editor: NeovimSession?
     private var screen: Screen?
     private var sizes: ResizeQueue
@@ -107,7 +107,7 @@ package final class WindowSession {
 
     private func attached(_ editor: NeovimSession) {
         self.editor = editor
-        if onWorkspace != nil { observeWorkspace(editor) }
+        if onWorkspace != nil && editor.capabilities.uiOptions.contains("ext_tabline") { observeWorkspace(editor) }
         inputTask = Task { [weak self, wake] in
             for await _ in wake {
                 guard !Task.isCancelled, let self else { return }
@@ -133,13 +133,20 @@ package final class WindowSession {
                     // An attachment behind a startup prompt is still queued.
                     // Keep listening for its initial notification.
                 }
+                var external = false
                 for await revision in editor.workspaceChanges {
                     guard !Task.isCancelled else { return }
                     do {
                         guard let state = try await editor.workspace(at: revision), !Task.isCancelled,
                             let projection = WorkspaceProjection(state)
                         else { continue }
-                        self?.onWorkspace?(projection)
+                        let requested = !state.customTabline
+                        if requested != external {
+                            try await editor.setNativeTabline(requested)
+                            external = requested
+                            guard !Task.isCancelled else { return }
+                        }
+                        self?.onWorkspace?(external ? projection : nil)
                     } catch {
                         await self?.reportUIFailure(error)
                     }

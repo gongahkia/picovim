@@ -34,6 +34,12 @@ package final class EditorView: NSView {
     package override var acceptsFirstResponder: Bool { true }
     package var gridSize: GridSize { renderer.geometry.grid(for: bounds.size) }
 
+    func workspaceAction(_ action: WorkspaceAction) {
+        guard commitComposition() else { return }
+        window?.makeFirstResponder(self)
+        if !sendAction(.workspace(action)) { NSSound.beep() }
+    }
+
     package func display(_ next: Screen) {
         let moved = screen?.frame.cursor != next.frame.cursor
         screen = next

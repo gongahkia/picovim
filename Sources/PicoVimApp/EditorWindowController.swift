@@ -13,7 +13,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     var closeCompleted: (Bool) -> Void = { _ in }
     var finished: Bool { session.phase == .finished }
 
-    init(mode: LaunchMode, nativeShortcuts: Bool) throws {
+    init(mode: LaunchMode, nativeShortcuts: Bool, tabs: Bool) throws {
         let demo = mode == .demo
         switch mode {
         case .normal: break
@@ -36,13 +36,17 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             }
         window.titlebarAppearsTransparent = true
         window.contentMinSize = NSSize(width: 400, height: 180)
-        window.contentView = view
+        let host = EditorHost(editor: view)
+        window.contentView = host
         window.delegate = self
         window.center()
         view.viewportChanged = { [weak session] size in session?.resize(to: size) }
         view.sendInput = { [weak session] keys in session?.input(keys) ?? false }
         view.nativeShortcuts = nativeShortcuts
         view.sendAction = { [weak session] action in session?.submit(action) ?? false }
+        if tabs {
+            session.onWorkspace = { [weak host] model in host?.update(model) }
+        }
         session.onEvent = { [weak self] in self?.handle($0) }
         if mode == .verify, let isolatedProfile {
             let check = ApplicationSmoke(root: isolatedProfile.root)
