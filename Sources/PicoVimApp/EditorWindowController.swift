@@ -13,7 +13,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     var closeCompleted: (Bool) -> Void = { _ in }
     var finished: Bool { session.phase == .finished }
 
-    init(mode: LaunchMode, nativeShortcuts: Bool, tabs: Bool) throws {
+    init(mode: LaunchMode, nativeShortcuts: Bool, tabs: Bool, files: Bool) throws {
         let demo = mode == .demo
         switch mode {
         case .normal: break
@@ -36,7 +36,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             }
         window.titlebarAppearsTransparent = true
         window.contentMinSize = NSSize(width: 400, height: 180)
-        let host = EditorHost(editor: view)
+        let host = EditorHost(editor: view, fileTabs: files)
         window.contentView = host
         window.delegate = self
         window.center()

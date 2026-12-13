@@ -41,6 +41,12 @@ The Mac renderer handles common `guifont` names and point sizes. Full option esc
 - The Xcode 16 SDK exposes `NSTextInputClient` as a nonisolated Objective-C protocol. The editor view stays on the main actor with dynamic checks at just that conformance. Moving it into the Mac library lets native tests exercise the production callbacks directly.
 - Keep the interactive fixture separate from the Space-driven demo. It covers the configuration patterns found during read-only inspection, including Space mappings, split-right, hidden buffers, Ctrl-P, Ctrl-N and terminal entry. These standalone mappings exercise routing. Actual plugin interaction requires separate tests.
 
+## M4
+
+- Keep native tabs opt-in. Dynamic `ext_tabline` plus a real viewport resize removes the duplicate tab row. A flag change or same-size resize alone left the previous row visible in a real embedded session. Respect a custom `tabline` instead of replacing it.
+- Use physical space between sections of grid 1. This leaves all original cells visible without writing the user's `winbar`. The tradeoff is some blank space in mixed splits and temporary fallback around overlays. Full multigrid would transfer independent grid lifetimes, float anchors, message placement, z-order and input hit testing to PicoVim. Defer that cost unless desktop testing demonstrates a need.
+- Prefer narrow AppKit controls over a view per buffer. Labels use real handles and parent names for collisions. Close is independently validated in the editor even if the menu was built before a save, rename or switch.
+
 ## Design research
 
 - [Nvmm](https://github.com/sfsam/Nvmm) illustrates native presentation, a helper CLI and buffer-oriented workflows. Preserve distinct workspace and file controls in PicoVim.

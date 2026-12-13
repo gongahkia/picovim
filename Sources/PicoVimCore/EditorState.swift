@@ -43,6 +43,7 @@ public struct EditorState: Sendable, Equatable {
     public let buffers: [Buffer]
     public var listedBuffers: [Buffer] { buffers.filter(\.listed) }
     package let customTabline: Bool
+    package let popupVisible: Bool
     package let columns: Int
     package let rows: Int
 
@@ -67,11 +68,13 @@ public struct EditorState: Sendable, Equatable {
           end
           tabs[#tabs + 1] = { t, api.nvim_tabpage_get_win(t), windows }
         end
-        return { api.nvim_get_current_tabpage(), tabs, buffers, vim.o.tabline ~= '', vim.o.columns, vim.o.lines }
+        return { api.nvim_get_current_tabpage(), tabs, buffers, vim.o.tabline ~= '', vim.o.columns, vim.o.lines,
+                 vim.fn.pumvisible() == 1 }
         """
 
     init(_ response: Value) throws {
-        let state = try response.elements(6)
+        let state = try response.elements(7)
+        popupVisible = try state[6].flag
         currentTabpage = try .init(rawValue: state[0].number)
         customTabline = try state[3].flag
         columns = try state[4].number

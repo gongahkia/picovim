@@ -43,7 +43,9 @@ package final class GridRenderer {
     /// Accepts a flipped (top-left origin) context in points. The caller's clip
     /// may be smaller than the view. Clear the entire exposed area, including
     /// edges vacated by an old grid during a live resize.
-    package func draw(_ screen: Screen, in context: CGContext, bounds: CGRect, focused: Bool) {
+    package func draw(
+        _ screen: Screen, in context: CGContext, bounds: CGRect, focused: Bool, layout: FileStripLayout? = nil
+    ) {
         let matrix = context.textMatrix
         let position = context.textPosition
         context.saveGState()
@@ -57,6 +59,23 @@ package final class GridRenderer {
         context.setFillColor(color(background))
         context.fill(bounds)
 
+        guard let layout, !layout.slices.isEmpty else {
+            drawGrid(screen, in: context, focused: focused)
+            return
+        }
+        for slice in layout.slices {
+            if let clear = slice.clear { context.fill(clear) }
+            guard slice.destination.intersects(context.boundingBoxOfClipPath) else { continue }
+            context.saveGState()
+            context.clip(to: slice.destination)
+            context.translateBy(x: 0, y: slice.offset)
+            drawGrid(screen, in: context, focused: focused)
+            context.restoreGState()
+        }
+    }
+
+    private func drawGrid(_ screen: Screen, in context: CGContext, focused: Bool) {
+        let background = screen.palette.normal.background
         let frame = screen.frame
         let clip = context.boundingBoxOfClipPath
         for row in frame.rows.indices {

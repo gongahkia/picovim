@@ -12,6 +12,9 @@ package final class EditorView: NSView {
     private var dragging: MouseInput.Button?
     private var scroll = ScrollAccumulator()
     private var composition = Composition()
+    private var workspace: WorkspaceProjection?
+    private var strips: [WindowID: TabStrip] = [:]
+    private var fileLayout = FileStripLayout()
     package var viewportChanged: (GridSize) -> Void = { _ in }
     package var sendInput: (String) -> Bool = { _ in false }
     package var sendAction: (EditorAction) -> Bool = { _ in false }
@@ -32,7 +35,44 @@ package final class EditorView: NSView {
     package override var isFlipped: Bool { true }
     package override var isOpaque: Bool { true }
     package override var acceptsFirstResponder: Bool { true }
-    package var gridSize: GridSize { renderer.geometry.grid(for: bounds.size) }
+    package var gridSize: GridSize {
+        renderer.geometry.grid(for: CGSize(width: bounds.width, height: bounds.height - fileLayout.reserved))
+    }
+
+    func updateFiles(_ projection: WorkspaceProjection?) {
+        workspace = projection
+        layoutFiles()
+    }
+
+    private func layoutFiles() {
+        let old = fileLayout.reserved
+        if let workspace, let frame = screen?.frame {
+            fileLayout = FileStripLayout(
+                workspace, geometry: renderer.geometry, viewport: bounds.size,
+                columns: frame.width, rows: frame.height, transient: frame.mode.hasPrefix("cmdline"))
+        } else {
+            fileLayout = FileStripLayout()
+        }
+        let visible = Set(fileLayout.headers.map { $0.window.id })
+        for id in strips.keys where !visible.contains(id) { strips.removeValue(forKey: id)?.removeFromSuperview() }
+        for header in fileLayout.headers {
+            let id = header.window.id
+            let strip: TabStrip
+            if let existing = strips[id] {
+                strip = existing
+            } else {
+                strip = TabStrip()
+                strip.submit = { [weak self] in self?.workspaceAction($0) }
+                addSubview(strip)
+                strips[id] = strip
+            }
+            strip.frame = header.rect
+            strip.update(workspace, split: header.window)
+        }
+        if old != fileLayout.reserved { viewportChanged(gridSize) }
+        if hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
+        needsDisplay = true
+    }
 
     func workspaceAction(_ action: WorkspaceAction) {
         guard commitComposition() else { return }
@@ -42,6 +82,9 @@ package final class EditorView: NSView {
 
     package func display(_ next: Screen) {
         let moved = screen?.frame.cursor != next.frame.cursor
+        let reflow =
+            screen?.frame.width != next.frame.width || screen?.frame.height != next.frame.height
+            || screen?.frame.mode.hasPrefix("cmdline") != next.frame.mode.hasPrefix("cmdline")
         screen = next
         if !next.frame.mouseEnabled {
             dragging = nil
@@ -56,8 +99,10 @@ package final class EditorView: NSView {
             let dark = 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.5
             window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             window?.backgroundColor = NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
+            for strip in strips.values { strip.needsDisplay = true }
         }
         updateMetrics()
+        if reflow && workspace != nil { layoutFiles() }
         if moved && hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
         needsDisplay = true
     }
@@ -67,6 +112,7 @@ package final class EditorView: NSView {
         let old = renderer.geometry
         renderer.configure(frame: screen?.frame, scale: window.backingScaleFactor)
         if renderer.geometry != old {
+            if workspace != nil { layoutFiles() }
             if hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
             viewportChanged(gridSize)
             needsDisplay = true
@@ -85,6 +131,7 @@ package final class EditorView: NSView {
 
     package override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
+        if workspace != nil { layoutFiles() }
         viewportChanged(gridSize)
         needsDisplay = true
     }
@@ -92,7 +139,7 @@ package final class EditorView: NSView {
     package override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         if let screen {
-            renderer.draw(screen, in: context, bounds: bounds, focused: window?.isKeyWindow == true)
+            renderer.draw(screen, in: context, bounds: bounds, focused: window?.isKeyWindow == true, layout: fileLayout)
             if hasMarkedText() { drawComposition() }
             didDraw?(screen)
         } else {
@@ -109,7 +156,13 @@ package final class EditorView: NSView {
     @discardableResult
     private func pointer(_ action: MouseInput.Action, _ event: NSEvent) -> Bool {
         guard !demo, let frame = screen?.frame, frame.mouseEnabled else { return false }
-        let point = convert(event.locationInWindow, from: nil)
+        let dragging: Bool
+        switch action {
+        case .drag, .release: dragging = true
+        case .press, .wheel: dragging = false
+        }
+        guard let point = fileLayout.gridPoint(convert(event.locationInWindow, from: nil), dragging: dragging)
+        else { return false }
         guard
             let input = renderer.geometry.mouse(
                 action, at: point, columns: frame.width, rows: frame.height,
@@ -350,6 +403,7 @@ extension EditorView: @preconcurrency NSTextInputClient {
     private func anchor(for string: NSAttributedString) -> CGRect {
         let cursor = screen?.frame.cursor
         var rect = renderer.geometry.rect(row: cursor?.row ?? 0, column: cursor?.column ?? 0)
+        rect.origin = fileLayout.displayPoint(rect.origin)
         rect.size.width = max(rect.width, string.size().width.rounded(.up))
         rect.origin.x = max(0, min(rect.minX, bounds.maxX - rect.width))
         rect.origin.y = max(0, min(rect.minY, bounds.maxY - rect.height))

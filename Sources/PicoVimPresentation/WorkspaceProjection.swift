@@ -6,6 +6,7 @@ package struct WorkspaceProjection: Sendable {
     package let state: EditorState
     package let tabs: [Tab]
     package let files: [EditorState.Buffer]
+    package let fileIndex: [BufferID: Int]
     package let active: EditorState.Tabpage
     private let titles: [BufferID: String]
     private let displays: [BufferID: [WindowID]]
@@ -21,6 +22,8 @@ package struct WorkspaceProjection: Sendable {
         self.active = active
         self.state = state
         files = state.listedBuffers
+        fileIndex = Dictionary(
+            files.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
         let titles = Self.labels(state.buffers)
         self.titles = titles
         let modified = Set(state.buffers.lazy.filter(\.modified).map(\.id))

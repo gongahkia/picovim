@@ -13,7 +13,7 @@
 | M3E · implemented | Interactive disposable workspace, startup prompts, representative mappings, theme and UI changes, terminal and unattended window check. | Linux fixtures on all four versions. Desktop checks remain open. |
 | M4A · implemented | Handle-based snapshots, event-driven synchronization, tabpage operations and protected file close. | Linux on four versions, including stale actions and autocommands during close |
 | M4B · implemented | Opt-in native workspace controls, overflow and contextual operations. Custom tabline fallback. | Linux verified tabline transitions and state. Mac controls need desktop review. |
-| M4C | Per-split shared file strips. Keep Neovim's composited fallback. | Mac for chrome and interaction |
+| M4C · implemented, opt-in | Native horizontal file strips, per-split selection, safe close, mixed layout geometry and fallback. | Linux geometry and real split tests. Verify native chrome, overlays and hit targets on desktop. |
 | M5 | Plugin compatibility, float positioning, overlays, messages, command line and completion. Test real configurations with fallback modes. | Linux for protocol fixtures, Mac for interaction and visual parity |
 | M6 | Measure responsiveness and memory on 8 GB hardware, tune typography and colors, evaluate Metal and set budgets from evidence. | Mac, Instruments and equivalent baseline sessions |
 | M7 | Finder and CLI opening, preferences, packaged-app executable discovery, signing, notarization, recovery and daily-driver trials. | Mac, Xcode, clean installation and upgrade tests |

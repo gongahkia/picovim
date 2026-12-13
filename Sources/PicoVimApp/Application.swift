@@ -36,18 +36,22 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         do {
             let flags = Array(CommandLine.arguments.dropFirst())
-            let arguments = flags.filter { $0 != "--tabs" && $0 != "--no-tabs" }
+            let arguments = flags.filter { !["--tabs", "--workspaces", "--no-tabs"].contains($0) }
             guard arguments.count <= 1, let mode = LaunchMode(rawValue: arguments.first ?? "") else {
                 let alert = NSAlert()
                 alert.messageText = "Unknown PicoVim arguments"
                 alert.informativeText =
-                    "Run picovim [--smoke | --demo] [--tabs | --no-tabs]."
+                    "Run picovim [--smoke | --demo] [--tabs | --workspaces | --no-tabs]."
                 alert.runModal()
                 NSApp.terminate(nil)
                 return
             }
-            let tabs = mode != .demo && !flags.contains("--no-tabs") && (flags.contains("--tabs") || mode != .normal)
-            let controller = try EditorWindowController(mode: mode, nativeShortcuts: nativeShortcuts, tabs: tabs)
+            let tabs =
+                mode != .demo && !flags.contains("--no-tabs")
+                && (flags.contains("--tabs") || flags.contains("--workspaces") || mode != .normal)
+            let controller = try EditorWindowController(
+                mode: mode, nativeShortcuts: nativeShortcuts, tabs: tabs,
+                files: tabs && !flags.contains("--workspaces"))
             editor = controller
             controller.closeCompleted = { [weak self] allow in
                 guard let self else { return }

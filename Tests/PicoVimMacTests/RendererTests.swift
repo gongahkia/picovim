@@ -49,6 +49,52 @@ private struct Bitmap {
 
 @MainActor
 struct RendererTests {
+    @Test func fileHeadersLeaveNativeGridTextAndCursorUncovered() async throws {
+        let profile = try Profile.smoke()
+        defer { withExtendedLifetime(profile) {} }
+        let editor = try await profile.launch(width: 112, height: 32)
+        do {
+            _ = try await nextMatch(in: editor.frames, "smoke profile") {
+                $0.rows.contains { $0.map(\.text).joined().contains("Other split") }
+            }
+            try await editor.setNativeTabline(true)
+            try await editor.resize(width: 112, height: 30)
+            try await editor.input(":SmokeHorizontal<CR>")
+            let frame = try await nextMatch(in: editor.frames, "nested layout") {
+                $0.height == 30 && $0.rows.filter { $0.map(\.text).joined().contains("PicoVim input") }.count == 2
+            }
+            let model = try #require(WorkspaceProjection(try await editor.state()))
+            let screen = try #require(Screen(frame))
+            let cursor = try #require(screen.cursor)
+            for scale: CGFloat in [1, 2] {
+                let renderer = GridRenderer(scale: scale)
+                renderer.configure(frame: frame, scale: scale)
+                let g = renderer.geometry
+                var size = g.viewport(for: GridSize(columns: 112, rows: 30))
+                size.height += 50
+                let layout = FileStripLayout(model, geometry: g, viewport: size, columns: 112, rows: 30)
+                try #require(layout.headers.count == 3)
+                let bitmap = try Bitmap(size: size, scale: scale)
+                renderer.draw(screen, in: bitmap.context, bounds: bitmap.bounds, focused: true, layout: layout)
+                for header in layout.headers {
+                    let rect = header.rect
+                    let background = screen.palette.normal.background
+                    #expect(try bitmap.count(background, in: rect) == Int(rect.width * rect.height * scale * scale))
+                    let content = CGRect(x: rect.minX, y: rect.maxY, width: rect.width, height: g.cell.height)
+                    #expect(
+                        try bitmap.count(background, in: content) < Int(content.width * content.height * scale * scale))
+                }
+                var box = g.cursorRect(cursor)
+                box.origin = layout.displayPoint(box.origin)
+                #expect(try bitmap.count(cursor.background, in: box) > 0)
+            }
+            try await editor.shutdown()
+        } catch {
+            try? await editor.shutdown(discardChanges: true)
+            throw error
+        }
+    }
+
     @Test func liveNeovimBitmapSmoke() async throws {
         let profile = try Profile.demo()
         defer { withExtendedLifetime(profile) {} }
