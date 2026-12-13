@@ -1,6 +1,8 @@
 name: macOS
 
 on:
+  push:
+    branches: [development/macos-integration]
   pull_request:
   workflow_dispatch:
 
@@ -11,14 +13,33 @@ jobs:
   build-and-test:
     runs-on: macos-15
     timeout-minutes: 20
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Identify the selected Xcode and Swift toolchain
+        run: |
+          xcode-select -p
+          xcodebuild -version
+          xcrun --find swift
+          swift --version
       - name: Install and report native dependencies
         run: |
           brew --version
           brew install neovim msgpack pkgconf
           brew list --versions neovim msgpack pkgconf
       - name: Verify debug and release builds, probes and bitmap rendering
-        run: ./Scripts/verify-macos
+        shell: bash
+        run: |
+          set -o pipefail
+          ./Scripts/verify-macos 2>&1 | tee "$RUNNER_TEMP/picovim-macos.log"
+      - name: Preserve verification diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-verification
+          path: ${{ runner.temp }}/picovim-macos.log
+          retention-days: 7
+          if-no-files-found: warn
