@@ -30,8 +30,13 @@ echo "Neovim executable: $editor"
 pkg-config --modversion msgpack-c
 pkg-config --cflags --libs msgpack-c
 
-log=$(mktemp "${TMPDIR:-/tmp}/picovim-verify.XXXXXX")
-trap 'rm -f "$log"' EXIT
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/picovim-verify.XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+log="$scratch/test.log"
+if [[ ${PICOVIM_VERIFY_PLUGINS:-0} == 1 ]]; then
+    export PICOVIM_PLUGIN_ROOT="$scratch/plugins"
+    ./Scripts/verify-plugins --prepare-only "$PICOVIM_PLUGIN_ROOT"
+fi
 for configuration in debug release; do
     echo "Building and testing $configuration"
     swift build -c "$configuration" -j 2 -Xswiftc -warnings-as-errors
@@ -72,4 +77,8 @@ PY
             exit 1
         fi
     done
+    if [[ -n ${PICOVIM_PLUGIN_ROOT:-} ]]; then
+        grep -q 'PinnedPluginTests passed' "$log" || { echo "Missing pinned plugin tests" >&2; exit 1; }
+        PICOVIM_PLUGIN_UI=composed swift test -c "$configuration" --skip-build --filter PinnedPluginTests
+    fi
 done

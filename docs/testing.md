@@ -49,6 +49,25 @@ Use `swift format -i -r Package.swift Sources Tests` to apply `.swift-format`. F
 
 The same [Lua demo](../Sources/IsolatedNeovim/Demo.lua) drives the window and the probe. Space advances from source to cursor movement, a saved edit, a highlight change, scrolling, a buffer switch, split resize, float, dismissal and daylight colors. One more Space restores the initial scene. The probe advances automatically using the status line and cursor as synchronization points.
 
+## Plugin compatibility
+
+The ordinary suite stays offline. Run `./Scripts/verify-plugins` with Git, Python 3, Swift and network access to fetch [locked commits](../Tests/Fixtures/plugins.lock) into a disposable directory. On Mac, `PICOVIM_VERIFY_PLUGINS=1 ./Scripts/verify-macos` adds both UI modes in debug and release. CI uses this path. Without the dependencies, the pinned suite reports a skip.
+
+For local repeats, create a fresh directory with `./Scripts/verify-plugins --prepare-only "$PWD/.toolchain/plugins"`. Export `PICOVIM_PLUGIN_ROOT="$PWD/.toolchain/plugins"` and run `swift test --filter PinnedPluginTests`. Repeat with `PICOVIM_PLUGIN_UI=composed`. Use only a trusted cache. Each [scenario](../Tests/Fixtures/plugins.lua) has its own home, working files and runtime path. Native mode exercises the session's tabline negotiation and workspace events. A custom tabline stays in Neovim.
+
+| Plugin | Interaction required by the test |
+| --- | --- |
+| lazy.nvim, Oil | Trigger lazy loading through `:Oil`, open the selected file. Also exercise eagerly loaded Oil through Ctrl-N. |
+| Telescope, Snacks | Filter a real Git file list or pick a listed buffer, accept and check the opened file. |
+| nvim-tree, Neo-tree | Open the tree and choose a file with Return. |
+| which-key | Wait for the leader hint and complete the mapping. |
+| bufferline, lualine | Draw both filenames, cycle buffers, check the custom tabline fallback. Check Insert and Normal status transitions separately. |
+| nvim-cmp, blink.cmp | Request buffer completion and accept the candidate into the file. Blink uses Lua with binary downloads disabled. |
+| Gitsigns | Draw a change sign in a disposable local repository, inspect the hunk and reset it. |
+| nvim-treesitter | Use the installed Lua parser and pinned indentation queries to reindent a real line. No parser installation. |
+
+These checks cover the selected interaction and redraw, not full plugin compatibility or the visual appearance of every overlay. Neovim 0.10 uses Gitsigns v1.0.2. Versions before 0.12 use nvim-treesitter v0.10.0. The newer revisions failed on those older APIs. The nvim-tree fixture disables both netrw and its redundant hijack, which otherwise left an `E216` in the isolated session.
+
 ## Linux verification
 
 The offline suite exercises the built-in Lua Tree-sitter parser, completion, command-line mappings and Neovim's LSP client. The [test peer](../Tests/Fixtures/lsp-peer.py) requires Python 3, speaks stdio only and returns hover text for the disposable file it received through `didOpen`. The test checks attachment, the rendered hover and its dismissal. Run this subset with `swift test --filter PluginSurfaceTests`.
