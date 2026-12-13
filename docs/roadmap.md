@@ -1,23 +1,28 @@
 # Roadmap
 
-| Milestone | Deliverable and acceptance | Verification |
-| --- | --- | --- |
-| M0 · validated | Independent design, documented reference review, real embedded startup and protocol trace. | Linux |
-| M1 · implemented | Swift process, RPC, negotiated line grid, flush snapshots, key input, shared-buffer and tabpage state, shutdown and an executable probe. See [handoff](handoff.md). | Linux, repeat on Mac |
-| M2A · verified | Portable geometry, highlight resolution, text runs, cursor modes, frame ordering, bounded resize and window lifecycle. Shared embedded demo and performance sampler. | Linux, four Neovim versions |
-| M2B · desktop acceptance open | Both builds, renderer and ten-stage protocol tests pass on [hosted macOS](https://github.com/gongahkia/picovim/actions/runs/49050795239). Verify live scenes, modal close, cleanup and performance on a physical Mac alongside M3–M5. | Xcode 16.4, Swift 6.1.2, Neovim 0.12.7 |
-| M3A · implemented | Layout-aware keyboard routing, notation escaping, ordered bursts, mapping and close tests. | Linux on four Neovim versions. Real keyboard layouts require Mac acceptance. |
-| M3B · implemented | Ordered clipboard and menu actions, non-forced Save and Close, Command passthrough. | Linux on four versions, private Mac pasteboard test, manual menu checks pending |
-| M3C · implemented | Mouse buttons, drag, modifiers, repeated clicks, horizontal and vertical wheels, precision scrolling and momentum. | Linux on four versions. Physical trackpad sensitivity and event routing require a Mac. |
-| M3D · implemented | Provisional overlay, composition-local UTF-16 ranges, candidate positioning and single-commit text input. | Portable ranges and real Neovim commits on Linux. Verify dead keys, selection and candidate windows with physical Mac input sources. |
-| M3E · implemented | Interactive disposable workspace, startup prompts, representative mappings, theme and UI changes, terminal and unattended window check. | Linux fixtures on all four versions. Desktop checks remain open. |
-| M4A · implemented | Handle-based snapshots, event-driven synchronization, tabpage operations and protected file close. | Linux on four versions, including stale actions and autocommands during close |
-| M4B · implemented | Opt-in native workspace controls, overflow and contextual operations. Custom tabline fallback. | Linux verified tabline transitions and state. Mac controls need desktop review. |
-| M4C · implemented, opt-in | Native horizontal file strips, per-split selection, safe close, mixed layout geometry and fallback. | Linux geometry and real split tests. Verify native chrome, overlays and hit targets on desktop. |
-| M5A · implemented | Composed plugin surfaces, LSP hover, Tree-sitter highlighting, completion visibility and command-line mapping fixtures. | Linux on four versions. Mac visual parity pending. |
-| M5B · scoped coverage | [13 pinned interactions](testing.md#plugin-compatibility) with and without native tabline support. | Linux on four versions. Broader configurations and Mac visual review remain open. |
-| M6 | Measure responsiveness and memory on 8 GB hardware, tune typography and colors, evaluate Metal and set budgets from evidence. | Mac, Instruments and equivalent baseline sessions |
-| M7 | Finder and CLI opening, preferences, packaged-app executable discovery, signing, notarization, recovery and daily-driver trials. | Mac, Xcode, clean installation and upgrade tests |
-| M8 | Evaluate opt-in native plugin integrations after V1. Preserve original behavior and a way back to the standard UI. | Per-integration Linux and Mac checks |
+The [handoff](handoff.md) separates implemented functionality from desktop acceptance. Linux exercises the portable code on Neovim 0.10.4, 0.11.7, 0.12.6 and 0.13.0. Hosted macOS exercises the portable and native paths with Homebrew Neovim. [Physical Mac checks](macos-acceptance.md) remain open.
 
-Keep platform-independent regressions in SwiftPM tests. A passing Linux run does not establish macOS compatibility. See [product](product.md) for scope and [performance](performance.md) for measurement rules.
+| Milestone | Implemented | Verification and remaining work |
+| --- | --- | --- |
+| M0 | Independent design, reference review, embedded startup and protocol trace. | Validated on Linux |
+| M1 | Swift process, RPC, line grid, flush snapshots, input, state, shutdown and probe. | Linux and hosted Mac |
+| M2A | Geometry, highlights, text runs, cursor modes, frame ordering, resize, lifecycle and demo. | Linux and hosted Mac |
+| M2B | AppKit window, Core Text and Core Graphics. | Hosted debug and release, live app and ten-stage bitmap checks at two scales. Desktop appearance, lifecycle and hardware baseline pending. |
+| M3A | Layout-aware key routing, literal text and ordered, bounded input. | Both platforms. Check physical layouts, reserved chords, dead keys and repeat. |
+| M3B | Mode-aware clipboard and menu actions, protected close and Command passthrough. | Both platforms, including private Mac pasteboard. Check system pasteboard and menus. |
+| M3C | Buttons, drags, repeated clicks, modifiers, horizontal and vertical scrolling, precision deltas and momentum. | Real Neovim and synthetic AppKit click. Check physical pointer, trackpad and separator drag. |
+| M3D | Provisional text, local UTF-16 ranges, candidate anchoring and single commit. | Portable and AppKit callback tests. Real input methods pending. Earlier-text reconversion deferred. |
+| M3E | Disposable interactive profile with mappings, prompts, terminal, theme and UI overrides. | Linux, hosted Mac and six live launches. Check the normal user environment separately. |
+| M4A | Revisioned state, stable handles, targeted selection and safe close. | Real Neovim, including rapid changes, skipped updates and autocommands during close. |
+| M4B | Opt-in native workspace controls, overflow, contextual actions and custom tabline fallback. | Mac buttons and live window tested. Inspect interaction and appearance. |
+| M4C | Opt-in file strips with shared buffers, split-specific selection and reserved space in grid 1. | Portable and Mac geometry, bitmap and button tests. Inspect mixed splits and transient overlays. |
+| M5A | Composed plugin UI, LSP hover, Tree-sitter highlighting, completion and command-line fixtures. | Linux and hosted Mac. Confirm real plugin presentation. |
+| M5B | [13 pinned interactions](testing.md#plugin-compatibility) with and without native tabline support. | Scoped coverage on both platforms. Additional real configurations and visual parity remain open. |
+
+## Later milestones
+
+- **M6** — Measure [responsiveness and memory](performance.md) on 8 GB hardware, tune typography and colors, and evaluate Metal only if drawing traces justify it.
+- **M7** — Finder and CLI opening, preferences, packaged-app executable discovery, signing, notarization, recovery and daily-driver trials.
+- **M8** — Evaluate optional native plugin integrations after V1. Preserve original behavior and the composed interface.
+
+See [product](product.md) for scope. Passing CI alone does not establish interactive macOS compatibility.

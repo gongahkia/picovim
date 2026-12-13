@@ -1,54 +1,36 @@
 # Integration handoff · 13 December 2026
 
-**Interactive Mac acceptance is pending.** Use `development/macos-integration` for ongoing work. The [first successful hosted run](https://github.com/gongahkia/picovim/actions/runs/49050795239) passed 61 tests each in debug and release after importing Core Graphics geometry overlays on Darwin. M3A passed 20 keyboard and lifecycle tests per Linux matrix version. Interactive verification continues alongside development.
+**Use `development/macos-integration`.** Start with the [MacBook acceptance guide](macos-acceptance.md) for source verification, setup, launch modes, a short checklist and the next agent's prompt. The [hosted verification](https://github.com/gongahkia/picovim/actions/runs/49060745596) covers actual AppKit launches, synthetic events and offscreen rendering. Desktop acceptance is still open. Keep the normal composed UI as the default.
 
-## Original M2B recovery point only
+## What changed
 
-Use the working-source snapshot based on `9a9afd93eb9f68ab0d0f32442dd81343b8ecb14e` plus the local stabilization changes. The base commit alone and an older remote checkout both omit work. The archive includes 52 files, including the Mac targets, bitmap tests, Lua demo, [transport fixture](../Tests/Fixtures/rpc-peer.sh) and [workflow](../.github/workflows/macos.yml). It has no Git history, dependencies, profiles or build caches.
+- M3A–E add a bounded input worker, key notation, literal text, native menus, clipboard, pointer routing, composition and the [interactive fixture](../Sources/IsolatedNeovim/Smoke.lua). The read-only inspection of the Linux setup informed the mapping and window patterns. Personal dotfiles and plugins are absent from the fixtures.
+- M4A–C add event-driven updates and native controls over Neovim handles. File strips reserve space without changing `winbar` or taking over float composition. A [live close check](product.md#closing-a-visual-file-tab) protects modified or shared buffers. Switches can reuse unchanged metadata while querying the current windows. See [architecture](architecture.md#workspaces).
+- M5A–B cover built-in LSP hover, Tree-sitter, completion and [13 pinned plugin interactions](testing.md#plugin-compatibility) in both tab policies. A pass covers the exercised action in the isolated environment. The full daily configuration and the visual presentation of each plugin remain unverified.
 
-Copy the `PicoVim-M2B-20261213` folder from Linux Downloads to Mac Downloads. Keep the archive and its `.sha256` file together. Check the digest against the handoff message. Extract into a new directory with full Xcode and Homebrew installed.
+## Verification
 
-```sh
-cd "$HOME/Downloads/PicoVim-M2B-20261213"
-shasum -a 256 -c picovim-m2b-20261213.tar.gz.sha256 &&
-  mkdir source && tar -xzf picovim-m2b-20261213.tar.gz -C source &&
-  cd source/picovim-m2b-20261213
-```
+Linux used Omarchy 4.6.1, x86_64, Swift 6.4.3 and msgpack-c 7.0.2. The original checkpoint passed 58 portable tests. Reproduce the integrated matrix using [these instructions](testing.md#linux-verification) with `PICOVIM_FULL_MATRIX=1`, `PICOVIM_VERIFY_PLUGINS=1` and `ASAN_OPTIONS=detect_leaks=1`.
 
-Stop on any error. In the extracted source directory run the [Mac verification procedure](testing.md#mac-verification), including `./Scripts/verify-macos` and `swift run picovim --demo`. Press Space through all ten stages and once more to reset.
-
-## Stabilization
-
-- [Transport](../Sources/PicoVimCore/RPCConnection.swift) handles idle and busy disconnects and reconciles broken pipes and resets with child exit. An extended ThreadSanitizer run exposed delayed process collection, first as a lingering PID and then as a lost exit code. The transport now allows one bounded interval after requesting termination for the real status. Six further 0.11.7 sanitizer runs passed, with all 24 fixture PIDs reaped.
-- [Window lifecycle](../Sources/PicoVimPresentation/WindowSession.swift) lets prompt input proceed independently of deferred focus and resize. Rejected input aborts close. Hit-enter, more and confirmation dialogs return control to the editor.
-- In a slow startup callback, all four Neovim versions could quit before processing accepted keystrokes. The [normal quit command](../Sources/PicoVimCore/NeovimSession.swift) now peeks at queued input and refuses to quit until it clears. All four versions preserved the queued edit through repeated Close, recovery, save and exit in the portable window harness.
-- The [Mac controller](../Sources/PicoVimApp/EditorWindowController.swift) cancels pending application termination for a prompt and restores first responder. The [bitmap smoke test](../Tests/PicoVimMacTests/RendererTests.swift) now reuses a surface through the full live demo at both scales. The [Mac script](../Scripts/verify-macos) requires all three native tests in debug and release. These changes still require Xcode.
-- Parallel execution exposed `ETXTBSY` for generated executables. The fixed peer now runs from the test source tree. Loading a second SwiftPM resource bundle reproduced a 104-byte Foundation leak under ASan. Using the fixture directly removed that allocation path. Leak detection stays enabled.
-- A later 0.13.0 ASan run passed its assertions but reported 32 bytes in `Process.waitUntilExit()`. A standalone Linux Foundation experiment reproduced this in 4/135 runs. Waiting for the [cleanup worker](decisions.md#compatibility-findings) to finish yielded 0/135 reports with the same workloads. All 12 additional ASan suites on 0.13.0 passed. Darwin retains its original callback.
-
-## Linux verification
-
-Omarchy 4.6.1, Linux 7.3.6-17-omarchy x86_64, Swift and SwiftPM 6.4.3, msgpack-c 7.0.2. The original baseline passed 50/50. Use the [Linux setup](testing.md#linux-verification) for dependencies. The extra Neovim installations are external to the archive.
-
-```sh
-source .toolchain/env.sh
-PICOVIM_NVIM=/usr/bin/nvim ./Scripts/verify-linux "$PWD"/.toolchain/nvim-{0.10.4,0.11.7,0.13.0}/bin/nvim
-```
-
-| Check | Result |
+| Environment | Result |
 | --- | --- |
-| Neovim 0.10.4, 0.11.7, 0.12.6, 0.13.0 (API 12–15) | Debug, release, AddressSanitizer with leak detection and ThreadSanitizer each passed 58/58 in 8 suites on every version. 928/928 across the [full matrix](testing.md#linux-verification). No portable tests skipped. |
-| Debug and release probes | All four versions passed the mapped-key probe and 10/10 embedded demo stages in both builds. |
-| 0.12.6 repeats | 15 independent runs, 870/870 |
-| Invalid executable overrides | Probe and demo rejected absent files, relative paths, directories and empty overrides. All eight returned status 1 with no residual profiles. |
-| Concurrent keyboard quit and Close | 40 ordinary and 40 chunked requests on each version. No false alerts in 320 sessions after the fix. |
-| Format, warnings-as-errors, shell syntax and ShellCheck, workflow actionlint | Passed on Linux. The Mac script rejected Linux. With stand-in commands it detected a missing renderer test, a failing suite, a failed demo and an invalid executable. |
-| Apple branches | Parsed arm64 and x86_64 macOS 13 syntax. Checked the conditional nine-target manifest in a temporary copy. Apple type checking stopped at the missing standard library. |
-| Release workloads | Two [Linux runs](performance.md#stabilization-check--13-december-2026), each with 21 launches, four grids, a 10 MB file and 20,000 scrolls. All prior grid checksums matched. One run experienced swap. |
-| Source transfer | Verified SHA-256 and all 52 file contents and modes. Rebuilt from a clean extraction with an external toolchain, an empty home and no repository caches. |
+| Linux, Neovim 0.10.4, 0.11.7, 0.12.6 and 0.13.0 | Each passed 118/118 in debug, release, AddressSanitizer with leaks enabled and ThreadSanitizer. 1,888/1,888 across 16 runs. No skipped tests. |
+| Linux, 0.12.6 repeats | 15/15 debug repeats, 1,770/1,770 tests |
+| Linux, all versions | Mapped-key probe and 10/10 demo stages in both builds. Both tab policies passed 13/13 plugin scenarios in each build and version. |
+| Hosted macOS 15.8.3 arm64, Xcode 16.4, Swift 6.1.2, msgpack-c 7.0.2, Neovim 0.12.7 | 128/128 tests in debug and release, including 10 native tests. Both plugin policies, both probes, offscreen 1× and 2× frames, six live launches with private pasteboard, protected close, saved edit and PID/profile cleanup. |
+| Source and tooling | Swift strict format, warnings-as-errors, ShellCheck, Python syntax, actionlint, Git whitespace and internal documentation links. The source archive excludes build products, toolchains and plugin checkouts. Verify its ID against the handoff message. |
 
-## Remaining gates
+Swift Testing counts the 13 pinned scenarios as one parameterized test. The offline check intentionally skips only that test. The full matrix ran it. [Performance](performance.md) distinguishes portable flushes, snapshot preparation and native drawing.
 
-Check Apple SDK type checking and linking, Homebrew architecture and library paths, Darwin socket flags, termination callbacks and AppKit's deferred quit response. Exercise real startup failures, edited buffers, resizing and child cleanup. Inspect Retina and external-display typography, cursor contrast, decorations and the float disappearing. Record the [native release baseline](performance.md#mac-acceptance-plan). Linux flushes establish neither drawing time nor visible latency.
+## Findings and limits
 
-Keep the composed `ext_linegrid` interface. After acceptance, limit M3 to native input routing, IME, pointer, clipboard and focus behavior. Keep editing, mappings and mode state in Neovim. Native tab strips, Metal and packaging remain later work. The owner deferred license selection.
+- Hosted compilation exposed missing Darwin geometry overlays, access on AppKit overrides and Objective-C text client isolation. Only `NSTextInputClient` uses the targeted dynamic check. Keep the view on the main actor.
+- Insert-mode Select All needed unmapped input through the editor loop. Copy and Cut reject selections over 15 MiB before they exceed the inbound RPC limit. Paste accepts up to 32 MiB. New input beyond 4 KiB of pending notation or 256 queued actions is refused audibly.
+- A ThreadSanitizer launch race and delayed Linux process collection led to the [lifecycle changes](decisions.md#m5-and-integration). A stalled disposable quit can escalate only in test and probe cleanup. The disconnect fixture now waits for its reader before starting the original 500 ms deadline. A forced 850 ms reader delay reproduced the old failure locally. Both cases passed in three repeated delayed runs after the change.
+- The hosted window had a first responder but no keyboard focus. Initial attempts to inject menu key equivalents stalled or failed to resolve Copy. The driver now checks the installed menu bindings and dispatches their actions to that responder, the window or the app. Close and deferred Quit both ran. Real shortcut delivery still needs desktop verification.
+- Mixed split layouts can leave spare space above a status line. Plugins suppressing events can leave metadata stale until a later invalidation. Compare `--workspaces` and `--no-tabs`. Provisional replacement is confined to marked text. Verify real IMEs, trackpads, keyboard layouts, Retina typography, system menus and memory on hardware. Intel and macOS 13 remain untested. Mac sanitizers and sustained physical-display measurements have not run.
+- Next, complete desktop acceptance and correct measured defects before M6. Keep publishing, packaging, Metal, replacements for plugin interfaces and license selection outside this checkpoint.
+
+## Recovery
+
+The original `PicoVim-M2B-20261213/picovim-m2b-20261213.tar.gz` in Linux Downloads is unchanged. Its SHA-256 is `04676a62cefb422a1c8d90d7ad134af7a01370424cbaaae6818b3c69aa55987b`. It predates input, native tabs and plugin scenarios. Use the new archive or branch for Mac acceptance.

@@ -1,6 +1,6 @@
 # Performance
 
-The target is an 8 GB MacBook. Set budgets from repeated measurements against the same Neovim version, profile, workload, window size and display. The Linux probes cover the embedded client and portable presentation. There is no Mac GUI measurement yet.
+The target is an 8 GB MacBook. Set budgets from repeated measurements against the same Neovim version, profile, workload, window size and display. Linux measures the embedded client and portable presentation. Hosted Mac measurements cover offscreen drawing and app callbacks. Physical display latency remains open.
 
 ## Reproduce the Linux probe
 
@@ -122,9 +122,60 @@ Four pairs of `picovim-probe --interaction` runs alternated the order of the ori
 
 At 1,000 buffers the individual medians ranged from 12.41–18.15 ms before and 8.56–12.83 ms after. The full editor query, serialization and decoding still scale with the collection. These timings end before AppKit layout and drawing.
 
+### Layout-only updates
+
+Hosted release runs [49057504816](https://github.com/gongahkia/picovim/actions/runs/49057504816), [49057986008](https://github.com/gongahkia/picovim/actions/runs/49057986008) and [49059117151](https://github.com/gongahkia/picovim/actions/runs/49059117151) each took 41.0–41.5 ms median to switch between two workspaces with 1,000 buffers. An isolated lookup counter confirmed that changing focus enumerated the metadata of hidden buffers. The [observer](architecture.md#workspaces) now distinguishes file changes from navigation and checks for skipped metadata updates before reusing the list.
+
+Four further alternating Linux pairs compared `5a2266d` and `38baef4` with the same release workload. Each run sent 2,000 alternating edits per configuration and 100 `gt` switches per observed collection. The table gives the median of the four switch medians in milliseconds, ending when the updated projection reached the window session.
+
+| Listed buffers | Previous | Layout-only |
+| ---: | ---: | ---: |
+| 10 | 2.449 | 2.268 |
+| 100 | 5.771 | 2.855 |
+| 1,000 | 33.111 | 5.708 |
+
+The host was heavily loaded (one-minute load 30.56–38.69 on 12 logical CPUs). At 1,000 buffers the four previous medians ranged from 28.10–45.00 ms, the revised ones from 3.61–11.07 ms. Both paths used 200 requests per 100 switches. A metadata change still needs a full read. Do not compare absolute durations across differently loaded runs.
+
+### Integrated Linux sample
+
+Swift 6.4.3 release, Neovim 0.12.6, the same Linux host, initial loads 4.55–4.76. Over 20 subsequent launches, first flush took 12.194 / 14.185 ms median / p95, input acknowledgement from launch 12.312 / 14.373 ms and mapped key to matching flush 0.729 / 0.979 ms. In a separate 60-pair `--compare` against the rebuilt M2B archive, median paired deltas were +0.0009, +0.0832 and +0.0219 ms respectively. This does not establish a meaningful startup change.
+
+Over 10.003 idle seconds both processes accumulated zero observed CPU ticks at 100 Hz. Probe PSS was 19,790 KiB, tree PSS 28,044 KiB. The 10 MB file reached its matching flush in 15.777 ms. Scroll median / p95 was 0.167 / 0.264 ms for the first 2,000 lines and 0.138 / 0.276 ms for the next 18,000. Probe PSS rose from 20,008 to 20,886 KiB and tree PSS from 43,534 to 44,535 KiB. All samples reported zero swap PSS.
+
+| Grid | Palette median, ms | Prepare median, ms | Scroll to flush median, ms | Resize to flush median, ms | Probe PSS change, frames 10–200 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 80×24 | 0.0360 | 0.0372 | 0.2754 | 1.4165 | +12 KiB |
+| 160×50 | 0.0652 | 0.0932 | 0.3657 | 2.3080 | 0 KiB |
+| 240×80 | 0.0366 | 0.2005 | 0.6004 | 2.8462 | +8 KiB |
+| 320×100 | 0.0652 | 0.2850 | 0.7557 | 4.5670 | +8 KiB |
+
+All four preparation checksums matched the M2B probe. The interaction sample sent 12,000 alternating inserts and backspaces in already modified buffers across six configurations. Each used exactly one request per edit and zero workspace invalidations. Each observed collection then switched tabpages 100 times using 200 requests. Times below are median / p95 in ms and end at the portable screen or projection. Fresh projection construction deliberately skips reuse.
+
+| Listed | Key to screen, composed | Key to screen, observed | Switch to projection | Fresh projection | Observed tree PSS |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 0.264 / 0.363 | 0.289 / 0.408 | 0.621 / 0.844 | 0.054 / 0.057 | 30,127 KiB |
+| 100 | 0.280 / 0.393 | 0.302 / 0.448 | 0.921 / 1.294 | 0.538 / 0.588 | 32,410 KiB |
+| 1,000 | 0.305 / 0.426 | 0.338 / 0.529 | 2.365 / 2.973 | 3.454 / 3.636 | 51,513 KiB |
+
+## Hosted Mac sample
+
+[Release run 49060745596](https://github.com/gongahkia/picovim/actions/runs/49060745596) used macOS 15.8.3 arm64, 7 GiB guest memory, Xcode 16.4, Swift 6.1.2 and Neovim 0.12.7. One isolated probe measured 33.859 ms to first flush and 1.873 ms from key to matching flush. The [live bitmap test](../Tests/PicoVimMacTests/RendererTests.swift) drew the same 112×32 demo frame into a warm Core Graphics context 100 times per scale. Draw median / p95 were 0.359 / 0.608 ms at 1× and 0.688 / 1.086 ms at 2×.
+
+In the same release run, 100 `gt` switches with 1,000 buffers took 2.441 / 4.719 ms median / p95 to reach the projection. The corresponding 2,000 edits reached the portable screen in 0.598 / 1.021 ms with 2,000 requests and no workspace invalidations. Fresh projection construction took 4.361 / 8.076 ms. The earlier hosted samples and this one ran on separate VMs. Use the interleaved Linux pairs above for the controlled comparison.
+
+The [native smoke driver](../Sources/PicoVimApp/ApplicationSmoke.swift) starts timing before showing the window. These are individual launches in ms. The first screen is a Swift frame callback. Draw is the first completed renderer call. Settled means the expected splits, viewport and strips appeared together in the draw callback.
+
+| Mode | First screen | First draw | Settled |
+| --- | ---: | ---: | ---: |
+| Both tab levels | 90.5 | 109.2 | 185.9 |
+| Workspaces | 96.8 | 119.1 | 183.0 |
+| Composed | 122.2 | 141.7 | 141.7 |
+
+These exclude earlier application startup and do not measure compositor submission or visible pixels. The hosted app reported an inactive window. One run per mode cannot establish their relative speed or performance on a physical MacBook.
+
 ## Mac acceptance plan
 
-No native measurements are available. After [Mac verification](testing.md#mac-verification), run `"$(swift build -c release --show-bin-path)/picovim" --demo` outside SwiftPM. Record the app and its descendants in Instruments. Use physical footprint for Mac memory and keep the Linux PSS series separate. Distinguish time spent preparing the screen, returning from `GridRenderer.draw`, submitting the window frame and actual display. A Neovim flush is earlier than any of those drawing milestones.
+After [Mac verification](macos-acceptance.md), run `"$(swift build -c release --show-bin-path)/picovim" --demo` outside SwiftPM. Record the app and its descendants in Instruments. Use physical footprint for Mac memory and keep the Linux PSS series separate. Distinguish time spent preparing the screen, returning from `GridRenderer.draw`, submitting the window frame and actual display. A Neovim flush is earlier than any of those drawing milestones.
 
 | Metric | Method on a real Mac |
 | --- | --- |

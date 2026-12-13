@@ -19,15 +19,15 @@ Run `:vsplit` and change a line. Both views of the file should update. Switch wo
 - A [Swift](https://www.swift.org/) core sends input over [MessagePack-RPC](https://neovim.io/doc/user/api/) and assembles the screen Neovim sends back.
 - One AppKit view draws Neovim's grid with Core Text and Core Graphics.
 
-**PicoVim is in development.** Linux and hosted macOS runs exercise the embedded editor. [Desktop acceptance](docs/testing.md#mac-verification) is still open.
+**PicoVim is in development.** Linux and hosted macOS runs exercise the embedded editor. [Desktop acceptance](docs/macos-acceptance.md) is still open.
 
 ## What it does
 
 | Feature | What you get |
 | --- | --- |
-| ⌨️ **Your keymaps** | Keys go to a real `nvim --embed` process. The probe runs a mapping loaded from a temporary `init.lua`. |
+| ⌨️ **Your keymaps** | AppKit sends committed text, keys and mouse input to a real `nvim --embed` process. [Mac shortcuts](docs/product.md#mac-commands) can yield to your Command mappings. |
 | 🪟 **Splits and shared buffers** | Switch the buffer in one split independently, or show the same buffer in both and watch both views update. |
-| 🗂️ **Workspaces** | Switch Neovim tabpages by API or with `gt`. Each keeps its own split layout and selected window. |
+| 🗂️ **Workspaces** | Switch Neovim tabpages with `gt` or opt into native workspaces and file tabs in each split. Each workspace keeps its own layout and selected window. |
 | 🎨 **Screen updates** | Each `flush` publishes a complete frame. Text runs, wide cells, decorations and mode-specific cursors follow Neovim's grid as it resizes. |
 | 🔌 **Plugin windows** | Neovim draws floating windows into the same grid. An integration test opens and dismisses one from a Lua plugin. |
 | 💾 **Unsaved changes** | If Neovim refuses a normal quit, the session stays open with your edits intact. |
@@ -80,6 +80,7 @@ swift test -j 2 --filter NeovimIntegrationTests                  # exercise real
 swift build -c release -j 2                                     # build the release probe
 ./Scripts/measure-linux                                         # measure startup, memory and scrolling
 ./Scripts/measure-linux --presentation                          # measure four grid sizes before drawing
+./Scripts/measure-linux --interaction                           # measure input and tab synchronisation
 ```
 
 | Action | Swift API |
@@ -94,7 +95,7 @@ swift build -c release -j 2                                     # build the rele
 ## For the curious
 
 - **How it works** — [Architecture](docs/architecture.md) and [engineering decisions](docs/decisions.md).
-- **How tabs work** — [Workspaces, shared buffers and the proposed close behaviour](docs/product.md).
+- **How tabs work** — [Workspaces, shared buffers and safe close behaviour](docs/product.md).
 - **How it's checked** — [Tests](docs/testing.md), [performance measurements](docs/performance.md) and the [latest results](docs/handoff.md).
 - **What's next** — [Roadmap](docs/roadmap.md) and [contributor guide](AGENTS.md).
 
