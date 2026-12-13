@@ -61,6 +61,26 @@ struct KeyboardTests {
         }
     }
 
+    @Test func punctuationNotationMatchesNeovimsKeyParser() async throws {
+        let config = """
+            vim.keymap.set('n', '<D->>', 'Agreater<Esc>')
+            vim.keymap.set('n', '<D-lt>', 'Aless<Esc>')
+            vim.keymap.set('n', '<D-Bar>', 'Abar<Esc>')
+            vim.keymap.set('n', '<D-Bslash>', 'Aslash<Esc>')
+            """
+        try await withEditor(config: config) { editor in
+            for character in [">", "<", "|", "\\"] {
+                let stroke = KeyStroke(.character, text: character, modifiers: .command)
+                guard case .notation(let keys) = stroke.route() else {
+                    Issue.record("Expected Command chord for \(character)")
+                    return
+                }
+                try await editor.input(keys)
+            }
+            #expect(try await editor.lua("return vim.fn.getline(1)") == .string("greaterlessbarslash"))
+        }
+    }
+
     @Test @MainActor func rapidCommitsBeforeEscapeAndCloseStayOrdered() async throws {
         let profile = try Profile()
         let window = WindowSession(size: GridSize(columns: 80, rows: 24))

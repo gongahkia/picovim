@@ -77,6 +77,57 @@ struct ClipboardTests {
         }
     }
 
+    @Test func selectModeCutAndExclusiveVisualSelectionUseNeovimRegions() async throws {
+        try await withEditor(config: content) { editor in
+            try await editor.input("gg0vl<C-g>")
+            #expect(try await editor.lua("return vim.fn.mode()") == .string("s"))
+            let selection = try await editor.selection(cutting: true)
+            #expect(selection.text == "h界")
+            try await editor.cut(selection)
+            #expect(try await editor.lua("return vim.fn.getline(1)") == .string("llo"))
+            #expect(try await editor.lua("return vim.fn.getreg('\"')") == .string("original"))
+            try await editor.input(":set selection=exclusive<CR>j0vll")
+            let exclusive = try await editor.selection(cutting: true)
+            #expect(exclusive.text == "se")
+            try await editor.cut(exclusive)
+            #expect(try await editor.lua("return vim.fn.getline(2)") == .string("cond"))
+        }
+    }
+
+    @Test func blockSelectionPreservesColumnsAndIsDeletedOnlyAfterCopy() async throws {
+        try await withEditor(config: content) { editor in
+            try await editor.input("gg0<C-v>j")
+            let block = try await editor.selection(cutting: true)
+            #expect(block.text == "h\ns")
+            try await editor.cut(block)
+            #expect(
+                try await editor.lua("return vim.fn.getline(1, '$')") == .array([.string("界llo"), .string("econd")]))
+        }
+    }
+
+    @Test func selectAllFromInsertReachesBothLines() async throws {
+        let remaps = """
+            vim.keymap.set('i', '<Esc>', 'not-an-escape')
+            vim.keymap.set('n', 'gg', 'G')
+            vim.keymap.set('n', 'V', 'v')
+            """
+        try await withEditor(config: content + "\n" + remaps) { editor in
+            try await editor.input("gg0iX")
+            try await editor.edit(.selectAll)
+            #expect(try await editor.selection(cutting: false).text == "h界llo\nXsecond\n")
+        }
+    }
+
+    @Test func historyCommandsFromInsertUseTheSameUndoTree() async throws {
+        try await withEditor { editor in
+            try await editor.input("iFirst<Esc>A Second")
+            try await editor.edit(.undo)
+            #expect(try await editor.lua("return vim.fn.getline(1)") == .string("First"))
+            try await editor.edit(.redo)
+            #expect(try await editor.lua("return vim.fn.getline(1)") == .string("First Second"))
+        }
+    }
+
     @Test func emptyNormalInsertAndVisualPastePassLiteralText() async throws {
         try await withEditor { editor in
             let board = await MainActor.run { MemoryBoard() }
