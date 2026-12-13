@@ -95,6 +95,13 @@ extension NeovimSession {
         end
         local start, finish = fn.getpos('v'), fn.getpos('.')
         local lines = fn.getregion(start, finish, {type=kind})
+        -- Leave room for the identity and RPC envelope below the decoder's
+        -- 16 MiB limit. A refusal must not tear down the editor connection.
+        local bytes = math.max(0, #lines - 1) + (kind == 'V' and 1 or 0)
+        for _, line in ipairs(lines) do
+          bytes = bytes + #line
+          assert(bytes <= 15 * 1024 * 1024, 'Selection exceeds 15 MiB. Copy a smaller region.')
+        end
         local text = table.concat(lines, '\n') .. (kind == 'V' and '\n' or '')
         local id = {api.nvim_get_current_win(), api.nvim_get_current_buf(), vim.b.changedtick, mode, start, finish}
         if not expected then return {text, id} end

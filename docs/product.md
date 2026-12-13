@@ -16,8 +16,8 @@ Set `PICOVIM_COMMAND_KEYS=neovim` before launching to send Command chords to map
 
 | Command | Editor behavior |
 | --- | --- |
-| ⌘C / ⌘X | Copy or cut a Visual or Select selection. Copy keeps the selection. Cutting read-only text is refused. |
-| ⌘V | Paste plain text through Neovim in Normal, Visual, Select, Insert, Replace, command-line or terminal mode. Empty clipboard does nothing. Neovim decides how to handle multiline command input. |
+| ⌘C / ⌘X | Copy or cut a Visual or Select selection up to 15 MiB. Copy keeps the selection. Cutting read-only text is refused. |
+| ⌘V | Paste up to 32 MiB of plain text through Neovim in Normal, Visual, Select, Insert, Replace, command-line or terminal mode. Empty clipboard does nothing. Neovim decides how to handle multiline command input. |
 | ⌘A | Select the entire buffer linewise. |
 | ⌘Z / ⇧⌘Z | Use Neovim undo and redo. |
 | ⌘S / ⌘N / ⌘O | Write the current file, open an empty buffer or edit the picked file in the current split. Use `:write filename` to name a new buffer. |
