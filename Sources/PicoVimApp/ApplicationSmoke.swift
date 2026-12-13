@@ -16,6 +16,7 @@ final class ApplicationSmoke {
     private let start = ContinuousClock.now
     private var firstScreen: ContinuousClock.Instant?
     private var firstDraw: ContinuousClock.Instant?
+    private var editFrames = 0
     private let root: URL
     private let board: NSPasteboard
     private let tabs: Bool
@@ -74,6 +75,12 @@ final class ApplicationSmoke {
                 return
             }
             advance(.refuseClose, view)
+        case .edit where editFrames < 4:
+            editFrames += 1
+            let copied = board.string(forType: .string) == "--"
+            log(
+                "Smoke edit frame \(frame.sequence) mode \(frame.mode), copied \(copied), literal \(visible("界<Esc>")), float \(visible("PicoVim popover"))"
+            )
         default: break
         }
     }
@@ -159,23 +166,37 @@ final class ApplicationSmoke {
     // can run its modal loop without nesting inside a main-queue callback.
     @discardableResult
     private func command(_ shortcut: Shortcut, in view: EditorView) -> Bool {
-        let codes: [Shortcut: UInt16] = [.copy: 8, .paste: 9, .save: 1, .close: 13, .quit: 12]
-        guard let code = codes[shortcut], let window = view.window, window.firstResponder === view,
+        guard let window = view.window, window.firstResponder === view else {
+            fail("Editor lost first responder before Command-\(shortcut.rawValue)", view)
+            return false
+        }
+        log("Native smoke dispatching Command-\(shortcut.rawValue)")
+        if shortcut != .close && shortcut != .quit {
+            // NSMenu can defer key-equivalent actions. Dispatch the installed
+            // item synchronously before submitting the next synthetic input.
+            let items = NSApp.mainMenu?.items.compactMap { $0.submenu }.flatMap { $0.items }
+            guard
+                let item = items?.first(where: {
+                    $0.keyEquivalent == shortcut.rawValue && $0.keyEquivalentModifierMask.contains(.command)
+                        && ($0.representedObject as? String) == shortcut.rawValue
+                }), let action = item.action, NSApp.sendAction(action, to: item.target, from: item)
+            else {
+                fail("No menu action for Command-\(shortcut.rawValue)", view)
+                return false
+            }
+            return true
+        }
+        guard
             let event = NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: .command,
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, characters: shortcut.rawValue, charactersIgnoringModifiers: shortcut.rawValue,
-                isARepeat: false, keyCode: code)
+                isARepeat: false, keyCode: shortcut == .close ? 13 : 12)
         else {
-            fail("Missing responder or event for Command-\(shortcut.rawValue)", view)
+            fail("Missing event for Command-\(shortcut.rawValue)", view)
             return false
         }
-        if shortcut == .close || shortcut == .quit {
-            NSApp.postEvent(event, atStart: false)
-        } else if NSApp.mainMenu?.performKeyEquivalent(with: event) != true {
-            fail("No menu command for Command-\(shortcut.rawValue)", view)
-            return false
-        }
+        NSApp.postEvent(event, atStart: false)
         return true
     }
 
