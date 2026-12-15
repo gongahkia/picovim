@@ -57,7 +57,7 @@ The same [Lua demo](../Sources/IsolatedNeovim/Demo.lua) drives the window and th
 
 ## Plugin compatibility
 
-The ordinary suite stays offline. Run `./Scripts/verify-plugins` with Git, Python 3, Swift and network access to fetch 29 [locked commits](../Tests/Fixtures/plugins.lock) into a disposable directory and exercise the debug scenarios. On Mac, `PICOVIM_VERIFY_PLUGINS=1 ./Scripts/verify-macos` adds both UI modes in debug and release. CI uses this path. Without `PICOVIM_PLUGIN_ROOT`, [PinnedPluginTests](../Tests/PicoVimCoreTests/PinnedPluginTests.swift) reports a skip even if the summary counts the parameterized test. An invalid configured cache is an error.
+The ordinary suite stays offline. Run `./Scripts/verify-plugins` with Git, Python 3, Swift and network access to fetch 30 [locked commits](../Tests/Fixtures/plugins.lock) into a disposable directory and exercise the debug scenarios. On Mac, `PICOVIM_VERIFY_PLUGINS=1 ./Scripts/verify-macos` adds both UI modes in debug and release. CI uses this path. Without `PICOVIM_PLUGIN_ROOT`, [PinnedPluginTests](../Tests/PicoVimCoreTests/PinnedPluginTests.swift) reports a skip even if the summary counts the parameterized test. An invalid configured cache is an error.
 
 For local repeats, create a fresh directory with `./Scripts/verify-plugins --prepare-only "$PWD/.toolchain/plugins"`. Export `PICOVIM_PLUGIN_ROOT="$PWD/.toolchain/plugins"` and run `swift test --filter PinnedPluginTests`. Repeat with `PICOVIM_PLUGIN_UI=composed`. Use only a trusted cache. Each [scenario](../Tests/Fixtures/plugins.lua) has its own home, working files and runtime path. Native mode exercises the session's tabline negotiation and workspace events. A custom tabline stays in Neovim.
 
@@ -75,6 +75,7 @@ For local repeats, create a fresh directory with `./Scripts/verify-plugins --pre
 | LuaSnip, friendly-snippets, cmp_luasnip | Complete and expand friendly-snippets' `forp` through nvim-cmp, fill each Select-mode placeholder, jump with Tab and back with Shift-Tab and check the indented result. |
 | nvim-autopairs | Pair a brace, split it with Return, delete an empty pair with Backspace, fast wrap with `<M-e>` (labels on the virtual line, then `$`) and confirm an nvim-cmp function candidate with Return so autopairs adds `()`. |
 | Comment.nvim | Check `gcc` belongs to Comment.nvim, then toggle a line with `gcc` and `.`, a Visual selection, `2gcc`, `gcip`, a `gbc` block comment and `gco`, comparing the buffer and undoing each. |
+| indent-blankline | Check guide columns, scope colour and text position with spaces, tabs and horizontal scrolling, then page through 3,000 nested lines waiting for each page's guides. |
 | mason.nvim, mason-lspconfig | Open `:Mason` with an empty local registry, so nothing downloads, and close it with `q`. Check mason's `bin` directory is on Neovim's `PATH` and `:LspInstall` exists. |
 
 These checks cover the selected interaction and redraw, not full plugin compatibility or the visual appearance of every overlay. Neovim 0.10 uses Gitsigns v1.0.2, nvim-lspconfig v2.5.0 and mason-lspconfig v1.32.0; the newest lspconfig needs 0.11.3. Versions before 0.12 use nvim-treesitter v0.10.0. The newer revisions failed on those older APIs. The nvim-tree fixture disables both netrw and its redundant hijack, which otherwise left an `E216` in the isolated session.

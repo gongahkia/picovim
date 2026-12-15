@@ -33,8 +33,8 @@ lazy.nvim, Telescope (with plenary), Snacks, nvim-tree, Neo-tree (with nui), Oil
 | 2 | LuaSnip, friendly-snippets, cmp_luasnip | 10, 14 | yes | K X | Done 16 Dec 2026, no defects |
 | 3 | nvim-autopairs | 16 | yes | K | Done 16 Dec 2026, no defects |
 | 4 | Comment.nvim | 29 | yes | K | Done 16 Dec 2026, no defects |
-| 5 | indent-blankline | 24 | yes | X | Next |
-| 6 | Colour schemes (catppuccin, tokyonight, kanagawa, gruvbox, rose-pine, nord) and transparent.nvim | 22, 27, 59, 60, 66 | yes | H | |
+| 5 | indent-blankline | 24 | yes | X | Done 16 Dec 2026, no defects |
+| 6 | Colour schemes (catppuccin, tokyonight, kanagawa, gruvbox, rose-pine, nord) and transparent.nvim | 22, 27, 59, 60, 66 | yes | H | Next |
 | 7 | conform.nvim | 15 | | T | |
 | 8 | trouble.nvim | 18 | | W F X | |
 | 9 | todo-comments | 19 | | X | |
@@ -86,3 +86,9 @@ A plugin's row is finished when all of these hold:
 - The pinned `comment` scenario checks that `gcc` is Comment.nvim's mapping, not Neovim's built-in one from 0.10. It then toggles a line with `gcc` and repeats it with `.`, comments a Visual line selection, a count (`2gcc`) and a motion (`gcip`), adds a Lua block comment with `gbc`, and opens a comment line below with `gco`. It compares the whole buffer after each and undoes back to the original.
 - Each step waits until every changed line is drawn before reading the buffer, because a request can reach Neovim before keys it has queued.
 - Results on Neovim 0.12.4: 18/18 pinned interactions in native mode three times and once in composed mode. No PicoVim defect found. The plugin is unmaintained since 2024; watch the newer matrix versions on Linux.
+
+**indent-blankline (16 December 2026).** Pinned v3.11.1 (`241f445`). It asks for the latest stable Neovim but keeps code paths for 0.10, so one pin is tried across the matrix; the Linux run will confirm 0.10 and 0.11.
+
+- X: the pinned `ibl` scenario reads guides cell by cell. With two-space indentation the guides sit at columns 0 and 2, the cursor's scope guide has its own colour and the text stays at column 4. With tabs (`tabstop=4`) the guides sit on tab stops and the text starts at column 8. After `2zl` with `nowrap` the guides move with the text and the hidden one is gone.
+- Redraw cost: paging 40 times through a 3,000-line nested file, waiting for each page and its guides, took 2.68 to 2.78 s across four runs (about 68 ms a page) on the Intel MacBook in both modes. The bare page arrives in about 4 ms; the rest is indent-blankline scheduling its redraw. These are frame arrival times in Swift, not display latency. The test allows a second a page.
+- Results on Neovim 0.12.4: 19/19 pinned interactions in native mode three times and once in composed mode. No PicoVim defect found.
