@@ -45,6 +45,10 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/bin" "$app/Contents/Fram
 cp "$bin/picovim" "$app/Contents/MacOS/PicoVim"
 cp -R "$bin/PicoVim_IsolatedNeovim.bundle" "$app/Contents/Resources/"
 cp Scripts/picovim "$app/Contents/Resources/bin/picovim"
+iconset="$(mktemp -d)/AppIcon.iconset"
+swift Packaging/render-icon.swift "$iconset"
+iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
+rm -rf "$(dirname "$iconset")"
 chmod 755 "$app/Contents/Resources/bin/picovim"
 sed -e "s/@BUNDLE_ID@/$bundle_id/" -e "s/@VERSION@/$version/" -e "s/@BUILD@/$build/" \
     Packaging/Info.plist > "$app/Contents/Info.plist"

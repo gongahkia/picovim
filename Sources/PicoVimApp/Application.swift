@@ -24,6 +24,7 @@ struct PicoVim {
             exit(2)
         }
         let app = NSApplication.shared
+        _ = RecentDocuments()
         let delegate = AppDelegate(parsed)
         app.setActivationPolicy(.regular)
         app.delegate = delegate
@@ -54,7 +55,7 @@ struct PicoVim {
 }
 
 @MainActor
-private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSMenuDelegate, RecentOpening {
     private let launch: Result<LaunchOptions, Error>
     private var preferences = Preferences(.standard)
     private var controllers: [EditorWindowController] = []
@@ -65,7 +66,17 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     private var requestObserver: NSObjectProtocol?
     private var pendingQuit = false
     private weak var quitting: EditorWindowController?
-    private var lastWindowFrame: NSRect?
+    /// The last closed editor window's frame, remembered across launches.
+    private var lastWindowFrame: NSRect? {
+        get {
+            guard let text = UserDefaults.standard.string(forKey: "WindowFrame") else { return nil }
+            let frame = NSRectFromString(text)
+            // A display may have gone away since. Never place a window off screen.
+            let visible = NSScreen.screens.contains { $0.visibleFrame.intersection(frame).width >= 200 }
+            return frame.width >= 400 && frame.height >= 180 && visible ? frame : nil
+        }
+        set { UserDefaults.standard.set(newValue.map(NSStringFromRect), forKey: "WindowFrame") }
+    }
     private lazy var shellEnvironment = Task.detached(priority: .userInitiated) { () -> [String: String] in
         let base = ProcessInfo.processInfo.environment
         let shell = ShellEnvironment.loginShell(base)
@@ -91,6 +102,48 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     }
 
     // MARK: - Launch
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let urls = NSDocumentController.shared.recentDocumentURLs
+        let names = urls.map(\.lastPathComponent)
+        for url in urls {
+            // Same name in two folders: show the folder too, as AppKit does.
+            let duplicate = names.filter { $0 == url.lastPathComponent }.count > 1
+            let folder = (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
+            let title = duplicate ? "\(url.lastPathComponent) — \(folder)" : url.lastPathComponent
+            let item = NSMenuItem(title: title, action: #selector(openRecentItem(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = url
+            item.toolTip = url.path
+            let icon = NSWorkspace.shared.icon(forFile: url.path)
+            icon.size = NSSize(width: 16, height: 16)
+            item.image = icon
+            menu.addItem(item)
+        }
+        if !urls.isEmpty { menu.addItem(.separator()) }
+        let clear = NSMenuItem(title: "Clear Menu", action: #selector(clearRecent(_:)), keyEquivalent: "")
+        clear.target = self
+        clear.isEnabled = !urls.isEmpty
+        menu.addItem(clear)
+    }
+
+    @objc private func openRecentItem(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL else { return }
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            NSSound.beep()
+            return
+        }
+        openRecent(url)
+    }
+
+    @objc private func clearRecent(_ sender: Any?) {
+        NSDocumentController.shared.clearRecentDocuments(sender)
+    }
+
+    func openRecent(_ url: URL) {
+        if launched { open([url.path]) } else { pendingOpens.append(url.path) }
+    }
 
     func application(_ sender: NSApplication, open urls: [URL]) {
         let paths = urls.filter(\.isFileURL).map(\.path)
@@ -183,13 +236,17 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         controller.onFinished = { [weak self] controller, status in
             self?.finished(controller, status: status)
         }
+        controller.onRecent = { url in NSDocumentController.shared.noteNewRecentDocumentURL(url) }
         controller.onChooseNeovim = { [weak self] controller, url in
             self?.chose(url, replacing: controller)
         }
         if let window = controller.window {
-            if let frame = NSApp.keyWindow?.frame ?? lastWindowFrame {
+            let isolated = configuration.options.mode.isolated
+            if let frame = (NSApp.keyWindow?.windowController as? EditorWindowController)?.window?.frame {
                 window.setFrame(frame, display: false)
                 window.setFrameTopLeftPoint(window.cascadeTopLeft(from: NSPoint(x: frame.minX, y: frame.maxY)))
+            } else if !isolated, let frame = lastWindowFrame {
+                window.setFrame(frame, display: false)
             } else {
                 window.center()
             }
@@ -207,8 +264,17 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         if preferences.openFiles == .frontWindow, let front = frontEditor, !front.finished {
             front.open(paths)
         } else {
-            openWindow(configuration(.opening(paths)))
+            let options = LaunchOptions.opening(paths)
+            noteFolder(options)
+            openWindow(configuration(options))
         }
+    }
+
+    /// Files reach Open Recent when Neovim enters them. A folder never
+    /// becomes a file buffer, so note it here.
+    private func noteFolder(_ options: LaunchOptions) {
+        guard options.files.count == 1, let folder = options.directory, options.files[0] == folder else { return }
+        NSDocumentController.shared.noteNewRecentDocumentURL(URL(fileURLWithPath: folder, isDirectory: true))
     }
 
     private var frontEditor: EditorWindowController? {
@@ -241,6 +307,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             Remote.send(.failed, to: request.id, message: "PicoVim is running a disposable demo or smoke workspace.")
             return
         }
+        noteFolder(options)
         guard let controller = openWindow(configuration(options, environment: request.environment)) else {
             Remote.send(.failed, to: request.id, message: "PicoVim could not open a window.")
             return
@@ -269,7 +336,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     }
 
     private func finished(_ controller: EditorWindowController, status: Int) {
-        if let frame = controller.window?.frame { lastWindowFrame = frame }
+        if !controller.configuration.options.mode.isolated, let frame = controller.window?.frame {
+            lastWindowFrame = frame
+        }
         controllers.removeAll { $0 === controller }
         for id in controller.waiters { Remote.send(.closed, to: id, status: status) }
         controller.waiters = []
@@ -352,6 +421,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         switch item.action {
         case #selector(newWindow(_:)): !isolated && launched
         case #selector(zoomIn(_:)), #selector(zoomOut(_:)), #selector(actualSize(_:)): frontEditor != nil
+        case #selector(clearRecent(_:)): !NSDocumentController.shared.recentDocumentURLs.isEmpty
+        case #selector(openRecentItem(_:)): !isolated
         default: true
         }
     }
@@ -417,6 +488,13 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         item(file, "New Window", #selector(newWindow(_:)), "n", [.command, .shift], target: self)
         command(file, "New Buffer", .new)
         command(file, "Open…", .open)
+        // AppKit fills Open Recent only for menus loaded from a nib. Build it
+        // from NSDocumentController's list each time it opens.
+        let recent = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
+        let recentMenu = NSMenu(title: "Open Recent")
+        recentMenu.delegate = self
+        recent.submenu = recentMenu
+        file.addItem(recent)
         command(file, "Save", .save)
         file.addItem(.separator())
         item(file, "Close Window", #selector(NSWindow.performClose(_:)), "w")
@@ -443,4 +521,26 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         NSApp.windowsMenu = window
         NSApp.mainMenu = bar
     }
+}
+
+/// PicoVim has no NSDocument classes. Recent items open the same way as
+/// files from Finder instead of failing as an unknown document type.
+@MainActor
+final class RecentDocuments: NSDocumentController {
+    override func openDocument(
+        withContentsOf url: URL, display displayDocument: Bool,
+        completionHandler: @escaping (NSDocument?, Bool, Error?) -> Void
+    ) {
+        guard url.isFileURL, FileManager.default.fileExists(atPath: url.path) else {
+            completionHandler(nil, false, CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: url.path]))
+            return
+        }
+        (NSApp.delegate as? RecentOpening)?.openRecent(url)
+        completionHandler(nil, false, nil)
+    }
+}
+
+@MainActor
+protocol RecentOpening: AnyObject {
+    func openRecent(_ url: URL)
 }

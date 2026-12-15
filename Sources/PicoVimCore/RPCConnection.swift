@@ -36,6 +36,7 @@ final class RPCConnection: @unchecked Sendable {
     private var workspaceRevision = WorkspaceRevision()
     let (workspaceChanges, workspaceSink) = AsyncStream<WorkspaceRevision>.makeStream(
         bufferingPolicy: .bufferingNewest(1))
+    let (titles, titleSink) = AsyncStream<EditorTitle>.makeStream(bufferingPolicy: .bufferingNewest(1))
 
     // Read existing sequence numbers at probe boundaries without instrumenting
     // individual keystrokes or issuing another Neovim request.
@@ -120,6 +121,7 @@ final class RPCConnection: @unchecked Sendable {
         frameSink.finish()
         bufferSink.finish()
         workspaceSink.finish()
+        titleSink.finish()
     }
 
     func attach(_ capabilities: Capabilities, width: Int, height: Int) async throws {
@@ -300,6 +302,9 @@ final class RPCConnection: @unchecked Sendable {
                 let order = grid.tabOrder
                 try grid.apply(arguments) { frameSink.yield($0) }
                 if grid.tabOrder != order { workspaceChanged() }
+            case "picovim_title":
+                // A malformed hint is ignored. It never affects editing.
+                if let title = EditorTitle(arguments) { titleSink.yield(title) }
             case "picovim_workspace_changed":
                 workspaceChanged(buffersChanged: arguments.first != .bool(false))
             case "nvim_buf_lines_event", "nvim_buf_changedtick_event", "nvim_buf_detach_event":
@@ -356,6 +361,7 @@ final class RPCConnection: @unchecked Sendable {
         frameSink.finish(throwing: error)
         bufferSink.finish(throwing: error)
         workspaceSink.finish()
+        titleSink.finish()
         if channel != .terminating && child.process.isRunning { child.process.terminate() }
     }
 }

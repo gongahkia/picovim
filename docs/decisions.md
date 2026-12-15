@@ -67,6 +67,10 @@ The Mac renderer handles common `guifont` names and point sizes. Full option esc
 - Bundle msgpack-c with `@rpath` and sign ad hoc. Hardened runtime and notarization wait for an owner signing decision. The bundle identifier `io.github.gongahkia.picovim` is a placeholder the owner can change with `PICOVIM_BUNDLE_ID`.
 - Swift 6 inferred main-actor isolation for an `NSWorkspace.openApplication` completion written inside a main-actor method. Launch Services calls it on its own queue and the runtime check trapped. Completions that cross queues are explicitly `@Sendable` and hand over through a lock.
 
+- Follow the current buffer through a read-only autocommand observer rather than requiring `:set title`. Most configurations leave `title` off, and the native title bar also needs the path, `buftype` and modified state for the proxy icon and edited dot. A user `titlestring` still wins for the text.
+- Build Open Recent from `NSDocumentController.recentDocumentURLs` instead of the private menu name AppKit's nibs use.
+- Draw the icon in code at packaging time so the repository holds no binary artwork and the design stays original.
+
 ## Design research
 
 - [Nvmm](https://github.com/sfsam/Nvmm) illustrates native presentation, a helper CLI and buffer-oriented workflows. Preserve distinct workspace and file controls in PicoVim.
