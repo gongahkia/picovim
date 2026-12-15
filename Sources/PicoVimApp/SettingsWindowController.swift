@@ -17,8 +17,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         checkboxWithTitle: "Read PATH and variables from the login shell", target: nil, action: nil)
     private let openFiles = NSPopUpButton()
     private let quitLast = NSButton(checkboxWithTitle: "Quit when the last window closes", target: nil, action: nil)
-    private let optionMeta = NSButton(
-        checkboxWithTitle: "Option sends Meta (<M-x>) instead of special characters", target: nil, action: nil)
+    private let optionMeta = NSPopUpButton()
     private let weight = NSPopUpButton()
     private let padding = NSTextField()
     private let paddingStepper = NSStepper()
@@ -40,6 +39,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     ]
     private static let keyLabels: [Preferences.CommandKeys: String] = [
         .mac: "Mac shortcuts (⌘C, ⌘V, ⌘S…)", .neovim: "Neovim mappings (<D-…>)",
+    ]
+    private static let optionLabels: [Preferences.OptionKey: String] = [
+        .off: "Types special characters (å, ∑, accents)", .left: "Left Option sends Meta (<M-x>)",
+        .right: "Right Option sends Meta (<M-x>)", .both: "Both send Meta (<M-x>)",
     ]
     private static let openLabels: [Preferences.OpenTarget: String] = [
         .newWindow: "A new window", .frontWindow: "The front window",
@@ -76,7 +79,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         shell.state = preferences.shellEnvironment ? .on : .off
         openFiles.selectItem(withTitle: Self.openLabels[preferences.openFiles] ?? "")
         quitLast.state = preferences.quitWithLastWindow ? .on : .off
-        optionMeta.state = preferences.optionAsMeta ? .on : .off
+        optionMeta.selectItem(withTitle: Self.optionLabels[preferences.optionKey] ?? "")
         weight.selectItem(withTitle: preferences.fontWeight.rawValue.capitalized)
         padding.doubleValue = preferences.padding
         paddingStepper.doubleValue = preferences.padding
@@ -119,6 +122,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             (tabs, TabPolicy.allCases.compactMap { Self.tabLabels[$0] }),
             (commandKeys, Preferences.CommandKeys.allCases.compactMap { Self.keyLabels[$0] }),
             (openFiles, Preferences.OpenTarget.allCases.compactMap { Self.openLabels[$0] }),
+            (optionMeta, Preferences.OptionKey.allCases.compactMap { Self.optionLabels[$0] }),
         ] {
             popup.addItems(withTitles: labels)
         }
@@ -258,7 +262,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         next.neovimPath = neovim.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         next.shellEnvironment = shell.state == .on
         next.quitWithLastWindow = quitLast.state == .on
-        next.optionAsMeta = optionMeta.state == .on
+        next.optionKey = selected(optionMeta, Self.optionLabels, next.optionKey)
         next.fontWeight = Preferences.FontWeight(rawValue: weight.titleOfSelectedItem?.lowercased() ?? "") ?? .regular
         let gap = (sender as? NSStepper) === paddingStepper ? paddingStepper.doubleValue : padding.doubleValue
         next.padding = min(Preferences.paddings.upperBound, max(Preferences.paddings.lowerBound, gap.rounded()))

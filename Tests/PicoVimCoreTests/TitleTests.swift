@@ -12,6 +12,9 @@ struct EditorTitleTests {
             "path": .string("/tmp/a b.txt"), "kind": .string(""),
             "modified": .bool(true), "cwd": .string("/tmp"),
         ]
+        var withBackground = info
+        withBackground["normal_bg"] = .bool(false)
+        #expect(EditorTitle([.map(withBackground)])?.normalBackground == false)
         let title = EditorTitle([.map(info)])
         #expect(title == EditorTitle(path: "/tmp/a b.txt", modified: true, directory: "/tmp"))
         #expect(title?.isFile == true)
@@ -85,6 +88,15 @@ struct EditorTitleNeovimTests {
             let unnamed = try await next("unnamed buffer") { $0.path.isEmpty }
             #expect(!unnamed.isFile)
             #expect(await recorder.count(where: { $0.path.isEmpty }) == 1, "the float sent no title")
+
+            // transparent.nvim's effect: Normal loses its background.
+            _ = try await editor.lua(
+                "vim.api.nvim_set_hl(0, 'Normal', {fg = '#d8dee9'}); vim.cmd('doautocmd ColorScheme')")
+            let cleared = try await next("cleared Normal") { $0.normalBackground == false }
+            #expect(cleared.path.isEmpty)
+            _ = try await editor.lua(
+                "vim.api.nvim_set_hl(0, 'Normal', {bg = '#2e3440'}); vim.cmd('doautocmd ColorScheme')")
+            _ = try await next("restored Normal") { $0.normalBackground == true }
         } catch {
             try? await editor.discardFixture()
             throw error

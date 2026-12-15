@@ -55,6 +55,25 @@ struct PresentationTests {
         #expect(tall.columns == 12 && tall.rows == 8192)
     }
 
+    @Test func fallbackBackgroundReplacesMissingDefaultEverywhere() throws {
+        // transparent.nvim: Neovim reports no default background.
+        let updates = try frames([
+            event("default_colors_set", .int(0xd8dee9), .int(-1), .int(-1)),
+            event("hl_attr_define", .int(2), .map(["reverse": .bool(true)])),
+            event("hl_attr_define", .int(3), .map(["background": .int(0x3b4252)])), flush,
+        ])
+        let frame = try #require(updates.last)
+        let plain = Palette(frame)
+        #expect(plain.normal.background == 0)
+        let nord = Palette(frame, background: 0x2e3440)
+        #expect(nord.normal.background == 0x2e3440)
+        #expect(nord[2].foreground == 0x2e3440, "reverse video uses the fallback")
+        #expect(nord[3].background == 0x3b4252, "own colours stay")
+        #expect(Palette(frame, background: -5).normal.background == 0)
+        let screen = Screen(frame, palette: nord)
+        #expect(screen.palette.normal.background == 0x2e3440 && screen.frame.sequence == frame.sequence)
+    }
+
     @Test func paletteTracksDefaultsRedefinitionsAndSkippedFlushes() throws {
         let updates = try frames([
             defaults,

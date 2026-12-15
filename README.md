@@ -19,7 +19,7 @@ Run `:vsplit` and change a line. Both views of the file should update. Switch wo
 - A [Swift](https://www.swift.org/) core sends input over [MessagePack-RPC](https://neovim.io/doc/user/api/) and assembles the screen Neovim sends back.
 - One AppKit view draws Neovim's grid with Core Text and Core Graphics.
 
-**PicoVim is in development.** Linux and hosted macOS runs exercise the embedded editor. [Desktop acceptance](docs/macos-acceptance.md) is still open. [Continue development from the engineering handoff](docs/handoff.md).
+**PicoVim is in development.** Desktop acceptance ran on a physical Intel MacBook in December 2026. The daily-driver milestone (M7: app bundle, `picovim` command, windows, settings, command palette, animated cursor and appearance) is implemented and awaits a week of real use. Apple silicon, macOS 13 and a Linux rerun of the shared code are still to check. See the [roadmap](docs/roadmap.md#m7--daily-driver-v1) for status and [continue from the engineering handoff](docs/handoff.md).
 
 ## What it does
 
@@ -31,6 +31,9 @@ Run `:vsplit` and change a line. Both views of the file should update. Switch wo
 | 🎨 **Screen updates** | Each `flush` publishes a complete frame. Text runs, wide cells, decorations and mode-specific cursors follow Neovim's grid as it resizes. |
 | 🔌 **Plugin windows** | Neovim draws floating windows into the same grid. An integration test opens and dismisses one from a Lua plugin. |
 | 💾 **Unsaved changes** | If Neovim refuses a normal quit, the session stays open with your edits intact. |
+| 🔎 **Command palette** | **⇧⌘P** searches PicoVim's menu commands, your config, plugin managers such as lazy.nvim and Mason, your own commands and described keymaps. Start with `:` to run any Ex command with Neovim's completion. |
+| ✨ **Motion** | The cursor glides with a short trail and blinks as `guicursor` says. Zoom scales smoothly, a trackpad pinch zooms too, and tabs grow, collapse and slide. Reduce Motion turns it off. |
+| 🎛️ **Looks like your terminal** | On first launch PicoVim adopts your Ghostty font, weight, size, padding, opacity and theme background. Translucent windows blur the desktop, and transparent.nvim shows your theme colour instead of black. |
 
 ## `PicoVim` in action
 
@@ -71,7 +74,7 @@ picovim .                        # open a project folder as Neovim's working dir
 git config --global core.editor 'picovim --wait'   # returns Neovim's exit status, so :cq aborts
 ```
 
-Each window runs its own Neovim. **⇧⌘N** opens another in the same folder, **⌘+** / **⌘−** / **⌘0** zoom, and **⌘,** opens [Settings](docs/product.md#settings). A Finder or Dock launch reads `PATH` from your login shell, so language servers and version managers are found.
+Each window runs its own Neovim. **⇧⌘N** opens another in the same folder, **⌘+** / **⌘−** / **⌘0** or a pinch zoom, **⇧⌘P** opens the [command palette](docs/product.md#command-palette) and **⌘,** opens [Settings](docs/product.md#settings). A Finder or Dock launch reads `PATH` from your login shell, so language servers, version managers and `:terminal` find the same tools as in your terminal.
 
 ### Linux (Omarchy, x86_64)
 

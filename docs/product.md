@@ -37,7 +37,7 @@ Return to an editing mode before using file, selection or history commands from 
 
 ## Opening files
 
-Each window owns one `nvim --embed`. The title bar follows Neovim's current buffer: its name, its folder, a proxy icon for real files and the edited dot while it is modified. Terminals and unnamed buffers show Neovim's working directory. With `:set title`, Neovim's own `titlestring` replaces the name. Files a window enters, and folders opened from Finder or `picovim`, appear in **File ▸ Open Recent**, which opens them in a new window. A new window reopens where the last one closed, unless that display is gone.
+Each window owns one `nvim --embed`. The title bar follows Neovim's current buffer, and keeps the file's name while a floating picker or prompt such as Telescope, Lazy or Mason has focus: its name, its folder, a proxy icon for real files and the edited dot while it is modified. Terminals and unnamed buffers show Neovim's working directory. With `:set title`, Neovim's own `titlestring` replaces the name. Files a window enters, and folders opened from Finder or `picovim`, appear in **File ▸ Open Recent**, which opens them in a new window. A new window reopens where the last one closed, unless that display is gone.
 
 - **Terminal.** `picovim [options] [file ...]` opens a window in the running app, or starts it. Relative paths and Neovim's working directory follow the shell. The shell's environment reaches Neovim, including virtualenv, direnv or version manager changes. `+N`, `+/pattern`, `+cmd`, `-c cmd`, `-o`, `-O`, `-p`, `-d`, `-R` and `--` work as in Neovim. A single folder becomes the working directory. `--wait` (or `-f`) returns when the window closes, with Neovim's exit status, so `:cq` aborts a commit. `picovim --help` lists the rest.
 - **Finder and the Dock.** PicoVim registers as an alternate editor for text, source and folders. It never claims the default. The folder of the first file becomes the working directory. Settings choose a new window or the front window. A Finder or Dock launch inherits launchd's minimal environment, so PicoVim reads `PATH` and other variables once from an interactive login shell (`$SHELL -l -i`), allowing up to 10 seconds. Turn this off in Settings if the shell profile misbehaves without a terminal.
@@ -61,6 +61,8 @@ Commands run as if typed. Errors appear as one line in Neovim's message area.
 
 **⌘,** opens a small settings window with General, Appearance and Cursor tabs. Nothing in it writes Neovim configuration.
 
+On the first launch with no saved appearance, PicoVim reads Ghostty's configuration (font, size, style, padding, opacity, blur, theme background and `macos-option-as-alt`) and saves those as its settings. It happens once and only reads files. Without Ghostty the defaults apply: the system monospaced font at 14 pt, 4 pt padding and an opaque window.
+
 | Setting | Effect |
 | --- | --- |
 | Font and size | Used when `guifont` is empty or unavailable. `guifont` always wins. Applies to open windows. |
@@ -70,10 +72,10 @@ Commands run as if typed. Errors appear as one line in Neovim's message area.
 | Environment | Read the login shell's environment for Finder and Dock launches. |
 | Open files in | A new window or the front window, for Finder opens. |
 | Quit when the last window closes | Otherwise the app stays open with its menus. Clicking the Dock icon opens a window. |
-| Option key | Off by default: Option types special characters and dead keys. On: Option chords reach Neovim as `<M-x>`. |
+| Option key | By default Option types special characters and dead keys. Left, right or both Option keys can instead send `<M-x>` to Neovim, as Ghostty's `macos-option-as-alt` does. |
 | Weight and padding | The fallback font's weight, and the space around the grid in points. |
 | Opacity and blur | Below 100%, cells using Neovim's default background let the desktop show through, optionally blurred. Highlighted cells stay opaque. |
-| Background | Drawn where Neovim reports no background, for example with transparent.nvim. Without it those cells are black. |
+| Background | Drawn where Neovim's `Normal` highlight has no background, for example with transparent.nvim. Reverse video and highlights without their own background use it too. Without it those cells are black. |
 | Import from Ghostty | Reads font, size, style, padding, opacity, blur and the theme background from Ghostty's configuration. It only reads files. |
 | Cursor | Animate movement with a trail, its duration and trail length. Shapes and blinking follow `guicursor`. macOS Reduce Motion turns movement off. |
 

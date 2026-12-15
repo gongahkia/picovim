@@ -23,13 +23,14 @@ struct WindowLook: Equatable {
     var opacity = 1.0
     var blur = true
     var background: Int?
-    var optionAsMeta = false
+    var optionKey = Preferences.OptionKey.off
 }
 
 @MainActor
 final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private let backdrop = NSVisualEffectView()
     private var container: WindowContainer?
+    private var host: EditorHost?
     private var palette: CommandPalette?
     private let editorView: EditorView
     private let session: WindowSession
@@ -98,6 +99,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         window.setContentSize(
             NSSize(width: view.bounds.width, height: view.bounds.height + container.titleHeight))
         self.container = container
+        self.host = host
         window.delegate = self
         view.viewportChanged = { [weak session] size in session?.resize(to: size) }
         view.sendInput = { [weak session] keys in session?.input(keys) ?? false }
@@ -140,6 +142,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private func follow(_ title: EditorTitle) {
         let entered = title.path != current?.path
         current = title
+        if let normal = title.normalBackground { editorView.neovimHasBackground = normal }
         updateTitle()
         if entered && title.isFile && FileManager.default.fileExists(atPath: title.path) {
             onRecent(URL(fileURLWithPath: title.path))
@@ -223,7 +226,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private func apply(_ look: WindowLook) {
         currentLook = look
         editorView.cursorMotion = look.cursorMotion
-        editorView.optionAsMeta = look.optionAsMeta
+        editorView.optionKey = look.optionKey
         editorView.fallbackBackground = look.background
         editorView.opacity = look.opacity
         translucent(look.opacity)
@@ -236,6 +239,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         window.hasShadow = true
         backdrop.isHidden = !(clear && currentLook.blur)
         container?.titleColor = editorView.canvasColor
+        host?.canvas = editorView.canvasColor
         window.invalidateShadow()
         if !clear { editorView.needsDisplay = true }
     }

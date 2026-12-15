@@ -8,12 +8,19 @@ public struct EditorTitle: Equatable, Sendable {
     public let modified: Bool
     /// Neovim's current working directory for that window.
     public let directory: String
+    /// Whether the Normal highlight has its own background. Neovim reports
+    /// black or white to the UI when it has none, as with transparent.nvim,
+    /// so this is the only way to tell. nil when not reported.
+    public let normalBackground: Bool?
 
-    public init(path: String, kind: String = "", modified: Bool = false, directory: String) {
+    public init(
+        path: String, kind: String = "", modified: Bool = false, directory: String, normalBackground: Bool? = nil
+    ) {
         self.path = path
         self.kind = kind
         self.modified = modified
         self.directory = directory
+        self.normalBackground = normalBackground
     }
 
     init?(_ arguments: [Value]) {
@@ -21,7 +28,9 @@ public struct EditorTitle: Equatable, Sendable {
             case .string(let path)? = info["path"], case .string(let kind)? = info["kind"],
             case .bool(let modified)? = info["modified"], case .string(let directory)? = info["cwd"]
         else { return nil }
-        self.init(path: path, kind: kind, modified: modified, directory: directory)
+        var normal: Bool?
+        if case .bool(let value)? = info["normal_bg"] { normal = value }
+        self.init(path: path, kind: kind, modified: modified, directory: directory, normalBackground: normal)
     }
 
     /// A real file on disk, as opposed to a terminal, help or scratch buffer.
@@ -56,21 +65,25 @@ extension NeovimSession {
             if vim.bo[buf].buftype == 'prompt' then return end
             local name = api.nvim_buf_get_name(buf)
             if name ~= '' and vim.bo[buf].buftype == '' then name = vim.fn.fnamemodify(name, ':p') end
+            local ok, normal = pcall(api.nvim_get_hl, 0, { name = 'Normal', link = false })
             local title = { path = name, kind = vim.bo[buf].buftype, modified = vim.bo[buf].modified,
-                            cwd = vim.fn.getcwd() }
+                            cwd = vim.fn.getcwd(), normal_bg = not ok or normal.bg ~= nil }
             if vim.deep_equal(title, last) then return end
             last = title
             vim.rpcnotify(channel, 'picovim_title', title)
           end)
         end
         local events = {'VimEnter','BufEnter','WinEnter','TabEnter','BufFilePost','BufWritePost',
-                        'DirChanged','TermOpen','TermClose','BufModifiedSet'}
+                        'DirChanged','TermOpen','TermClose','BufModifiedSet','ColorScheme'}
         for i = #events, 1, -1 do
           if vim.fn.exists('##' .. events[i]) == 0 then table.remove(events, i) end
         end
         api.nvim_create_autocmd(events, { group = group, callback = changed })
         -- 0.13 reports 'modified' changes through OptionSet.
         api.nvim_create_autocmd('OptionSet', { group = group, pattern = 'modified', callback = changed })
+        -- Theme plugins such as transparent.nvim clear Normal after ColorScheme;
+        -- the scheduled check runs after their handlers.
+        api.nvim_create_autocmd('OptionSet', { group = group, pattern = 'background', callback = changed })
         changed()
         """#
 }

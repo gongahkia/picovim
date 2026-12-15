@@ -20,7 +20,7 @@ package final class EditorView: NSView {
     package var sendAction: (EditorAction) -> Bool = { _ in false }
     package var didDraw: ((Screen) -> Void)?
     package var nativeShortcuts = true
-    package var optionAsMeta = false
+    package var optionKey = Preferences.OptionKey.off
 
     // MARK: Cursor animation and blink
 
@@ -147,14 +147,43 @@ package final class EditorView: NSView {
     /// paints its title bar with it.
     package private(set) var canvasColor: CGColor?
 
+    /// The frame as Neovim sent it, before any fallback background.
+    private var rawScreen: Screen?
+
     private func refreshBackground() {
         background = nil
-        if let screen { display(screen) }
+        fallbackPalette = nil
+        if let rawScreen { display(rawScreen) }
+    }
+
+    private var fallbackPalette: (revision: Int, background: Int, palette: Palette)?
+
+    /// Rebuilds the palette only when highlights or the fallback change.
+    private func withFallback(_ screen: Screen) -> Screen {
+        guard let fallbackBackground, !hasReportedBackground(screen) else { return screen }
+        let revision = screen.frame.highlightRevision
+        if let cached = fallbackPalette, cached.revision == revision, cached.background == fallbackBackground {
+            return Screen(screen.frame, palette: cached.palette)
+        }
+        let palette = Palette(screen.frame, background: fallbackBackground)
+        fallbackPalette = (revision, fallbackBackground, palette)
+        return Screen(screen.frame, palette: palette)
+    }
+
+    /// From the title observer. Neovim reports black or white as the default
+    /// background when Normal has none, so the report alone cannot be trusted.
+    package var neovimHasBackground: Bool? {
+        didSet { if neovimHasBackground != oldValue { refreshBackground() } }
+    }
+
+    private func hasReportedBackground(_ screen: Screen) -> Bool {
+        guard neovimHasBackground != false else { return false }
+        return screen.frame.highlights[0]?.background.map { (0...0xff_ffff).contains($0) } ?? false
     }
 
     private func resolvedBackground(_ screen: Screen) -> (rgb: Int, explicit: Bool) {
         let reported = screen.frame.highlights[0]?.background.flatMap { (0...0xff_ffff).contains($0) ? $0 : nil }
-        if let reported { return (reported, true) }
+        if let reported, hasReportedBackground(screen) { return (reported, true) }
         return (fallbackBackground ?? screen.palette.normal.background, false)
     }
 
@@ -204,6 +233,7 @@ package final class EditorView: NSView {
                 strip = existing
             } else {
                 strip = TabStrip()
+                strip.canvas = canvasColor.flatMap(NSColor.init(cgColor:))
                 strip.submit = { [weak self] in self?.workspaceAction($0) }
                 addSubview(strip)
                 strips[id] = strip
@@ -223,7 +253,9 @@ package final class EditorView: NSView {
         if !sendAction(.workspace(action)) { NSSound.beep() }
     }
 
-    package func display(_ next: Screen) {
+    package func display(_ incoming: Screen) {
+        rawScreen = incoming
+        let next = withFallback(incoming)
         let moved = screen?.frame.cursor != next.frame.cursor
         let reflow =
             screen?.frame.width != next.frame.width || screen?.frame.height != next.frame.height
@@ -250,7 +282,7 @@ package final class EditorView: NSView {
                 alpha < 1 || custom ? CGColor(srgbRed: r, green: g, blue: b, alpha: alpha) : nil
             canvasColor = CGColor(srgbRed: r, green: g, blue: b, alpha: alpha)
             backgroundChanged(rgb, opacity)
-            for strip in strips.values { strip.needsDisplay = true }
+            for strip in strips.values { strip.canvas = canvasColor.flatMap(NSColor.init(cgColor:)) }
         }
         updateMetrics()
         if reflow && workspace != nil { layoutFiles() }
@@ -491,7 +523,10 @@ package final class EditorView: NSView {
             if stroke.key == .escape { cancelOperation(nil) } else { interpretKeyEvents([event]) }
             return
         }
-        switch stroke.route(nativeShortcuts: nativeShortcuts, optionAsMeta: optionAsMeta) {
+        // Device-dependent bits say which Option key is down.
+        let raw = event.modifierFlags.rawValue
+        let meta = optionKey.sendsMeta(left: raw & 0x20 != 0, right: raw & 0x40 != 0)
+        switch stroke.route(nativeShortcuts: nativeShortcuts, optionAsMeta: meta) {
         case .text(let text):
             if demo {
                 if text == " " && !sendInput(" ") { NSSound.beep() }

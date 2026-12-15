@@ -14,14 +14,14 @@ package struct Style: Sendable, Equatable {
     package let dim: Bool
     package let concealed: Bool
 
-    fileprivate init(_ highlight: Frame.Highlight?, defaults: Frame.Highlight?) {
+    fileprivate init(_ highlight: Frame.Highlight?, defaults: Frame.Highlight?, background fallback: Int?) {
         func rgb(_ color: Int?) -> Int? {
             guard let color, (0...0xff_ffff).contains(color) else { return nil }
             return color
         }
         let traits = highlight?.traits ?? []
         let fg = rgb(highlight?.foreground) ?? rgb(defaults?.foreground) ?? 0xffffff
-        let bg = rgb(highlight?.background) ?? rgb(defaults?.background) ?? 0
+        let bg = rgb(highlight?.background) ?? rgb(defaults?.background) ?? fallback ?? 0
         foreground = traits.contains("reverse") ? bg : fg
         background = traits.contains("reverse") ? fg : bg
         special = rgb(highlight?.special) ?? rgb(defaults?.special) ?? foreground
@@ -51,10 +51,14 @@ package struct Palette: Sendable {
     private let styles: [Int: Style]
     package let normal: Style
 
-    package init(_ frame: Frame) {
+    /// `background` replaces black where Neovim reports no default
+    /// background, as with transparent.nvim. Reverse video and every
+    /// highlight without its own background then use it too.
+    package init(_ frame: Frame, background: Int? = nil) {
         let defaults = frame.highlights[0]
-        normal = Style(nil, defaults: defaults)
-        styles = frame.highlights.mapValues { Style($0, defaults: defaults) }
+        let fallback = background.flatMap { (0...0xff_ffff).contains($0) ? $0 : nil }
+        normal = Style(nil, defaults: defaults, background: fallback)
+        styles = frame.highlights.mapValues { Style($0, defaults: defaults, background: fallback) }
     }
 
     package subscript(_ id: Int) -> Style { styles[id] ?? normal }
@@ -82,6 +86,12 @@ package struct Screen: Sendable {
 
     package let frame: Frame
     package let palette: Palette
+
+    /// The same frame with another palette, such as one with a fallback background.
+    package init(_ frame: Frame, palette: Palette) {
+        self.frame = frame
+        self.palette = palette
+    }
 
     package init?(_ frame: Frame, replacing previous: Screen? = nil) {
         guard frame.sequence > (previous?.frame.sequence ?? 0) else { return nil }

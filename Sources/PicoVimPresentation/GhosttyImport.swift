@@ -12,6 +12,7 @@ package struct GhosttyImport: Equatable, Sendable {
     package var blur: Bool?
     package var background: String?
     package var theme: String?
+    package var optionKey: Preferences.OptionKey?
 
     package init() {}
 
@@ -76,6 +77,15 @@ package struct GhosttyImport: Equatable, Sendable {
         if let value = values["background-opacity"].flatMap(Double.init) {
             opacity = min(max(value, Preferences.opacities.lowerBound), 1)
         }
+        if let value = values["macos-option-as-alt"]?.lowercased() {
+            optionKey =
+                switch value {
+                case "true": .both
+                case "left": .left
+                case "right": .right
+                default: .off
+                }
+        }
         if let value = values["background-blur"] ?? values["background-blur-radius"] {
             blur = !["false", "0"].contains(value.lowercased())
         }
@@ -122,10 +132,38 @@ package struct GhosttyImport: Equatable, Sendable {
         if let opacity { preferences.opacity = opacity }
         if let blur { preferences.blur = blur }
         if let background { preferences.background = background }
+        if let optionKey { preferences.optionKey = optionKey }
+    }
+
+    /// A set font, opacity or background means the user chose an appearance.
+    private static let appearanceKeys = ["FontName", "FontSize", "FontWeight", "Padding", "Opacity", "Background"]
+    static let sourceKey = "AppearanceSource"
+
+    fileprivate static func shouldAdopt(_ defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: sourceKey) == nil && appearanceKeys.allSatisfy { defaults.object(forKey: $0) == nil }
     }
 
     private static func normalized(_ color: String) -> String {
         let hex = color.trimmingCharacters(in: .whitespaces)
         return (hex.hasPrefix("#") ? hex : "#" + hex).lowercased()
+    }
+}
+
+extension Preferences {
+    /// On the first launch with no saved appearance, takes Ghostty's font,
+    /// opacity, padding, theme background and Option key, then saves them.
+    /// It runs once: afterwards Settings ▸ Import from Ghostty repeats it.
+    /// Returns true when preferences were written from Ghostty.
+    @discardableResult
+    package mutating func adoptGhosttyOnce(defaults: UserDefaults, import imported: GhosttyImport?) -> Bool {
+        guard GhosttyImport.shouldAdopt(defaults) else { return false }
+        guard let imported, !imported.isEmpty else {
+            defaults.set("defaults", forKey: GhosttyImport.sourceKey)
+            return false
+        }
+        imported.apply(to: &self)
+        save(to: defaults)
+        defaults.set("ghostty", forKey: GhosttyImport.sourceKey)
+        return true
     }
 }
