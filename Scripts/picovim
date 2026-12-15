@@ -1,0 +1,22 @@
+#!/bin/sh
+# Command-line launcher for PicoVim.app. Link it into a directory on PATH:
+#   ln -s /Applications/PicoVim.app/Contents/Resources/bin/picovim ~/.local/bin/picovim
+# Opens files in a new PicoVim window with this shell's directory and
+# environment. Use --wait (or -f) for git: git config core.editor 'picovim -f'
+set -eu
+script=$0
+# Follow symbolic links back to the bundle without GNU readlink -f.
+while [ -L "$script" ]; do
+    target=$(readlink "$script")
+    case $target in
+        /*) script=$target ;;
+        *) script=$(dirname "$script")/$target ;;
+    esac
+done
+app=$(cd "$(dirname "$script")/../../.." && pwd -P)
+executable="$app/Contents/MacOS/PicoVim"
+if [ ! -x "$executable" ]; then
+    echo "picovim: cannot find PicoVim.app next to this script ($app)" >&2
+    exit 2
+fi
+exec "$executable" --launcher "$@"

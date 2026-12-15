@@ -31,9 +31,15 @@ After desktop acceptance, reproduce [release workloads](performance.md#mac-accep
 
 ## M7 · Daily-driver V1
 
-Add Finder and CLI opening, minimal preferences and packaged discovery of Neovim and native dependencies. Verify paths with spaces, a minimal Finder environment, missing dependencies, startup failure, recovery and safe close in a clean installation. Plan signing, notarization, dependency notices and distribution with the owner.
+Implemented ahead of desktop acceptance at the owner's request on 15 December 2026. See [opening files](product.md#opening-files), [settings](product.md#settings) and the [handoff](handoff.md#session-record).
 
-Propose one week of real editing on the MacBook. Record workflows, blockers, fallbacks, unexpected exits, lost or duplicated input, memory growth and reasons for returning to Ghostty. Require a successful trial, resolved data-safety and daily-workflow blockers, repeatable packaging checks and owner review before calling V1 ready. License, credentials, signing and release decisions belong to the owner. Readiness implies no publication commitment.
+| Part | Delivered | Acceptance and next decision |
+| --- | --- | --- |
+| M7A | `PicoVim.app` from [`bundle-macos`](../Scripts/bundle-macos) with bundled msgpack-c, ad hoc signature, document types and Launch Services registration. | [`verify-bundle`](../Scripts/verify-bundle) passed on an Intel MacBook Pro. Check a clean install on another Mac without Homebrew msgpack, Apple silicon and macOS 13. |
+| M7B | `picovim` launcher, file and folder arguments, Neovim startup options, `--wait` with exit status, Finder and Dock opening, terminal environment forwarding and login-shell capture. | Launcher, wait status, folder, environment and Finder launch checked on hardware. Use it as `core.editor` for a week. Check shells with prompts, tmux auto-start and fish. |
+| M7C | Multiple windows, ⇧⌘N, sequential protected quit, Dock reopen, zoom, full screen, Settings, Neovim discovery and Choose Neovim. | Zoom, live font settings, New Window and a refused multi-window quit checked on hardware. Inspect cascading across displays and full screen with native strips. |
+
+Still open: signing, notarization, dependency notices and distribution with the owner. An icon, Open Recent, `set_title` window titles and a per-window title that follows the current buffer. Propose one week of real editing on the MacBook. Record workflows, blockers, fallbacks, unexpected exits, lost or duplicated input, memory growth and reasons for returning to Ghostty. Require a successful trial, resolved data-safety and daily-workflow blockers, repeatable packaging checks and owner review before calling V1 ready. License, credentials, signing and release decisions belong to the owner. Readiness implies no publication commitment.
 
 ## M8 · Optional experiments after V1
 

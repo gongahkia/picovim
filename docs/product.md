@@ -26,8 +26,37 @@ Set `PICOVIM_COMMAND_KEYS=neovim` before launching to send Command chords to map
 | ⌘Z / ⇧⌘Z | Use Neovim undo and redo. |
 | ⌘S / ⌘N / ⌘O | Write the current file, open an empty buffer or edit the picked file in the current split. Use `:write filename` to name a new buffer. |
 | ⌘W / ⌘Q | Close the window or request app termination through the same protected quit path, including during startup. |
+| ⇧⌘N | Open another window with its own Neovim, in the front window's folder and environment. |
+| ⌘+ / ⌘− / ⌘0 | Zoom the front window's font by a point, or reset it. Neovim's grid resizes to fit. |
+| ⌃⌘F / ⌘, | Enter full screen, or open Settings. |
+
+Quit closes windows one at a time through the same protected path. The first refusal stops it and leaves that window and any remaining windows open. Windows already closed stay closed.
 
 Return to an editing mode before using file, selection or history commands from a terminal or prompt. Read-only buffers reject native changes. Neovim commands and the user's own mappings remain available.
+
+## Opening files
+
+Each window owns one `nvim --embed`. The window title shows the opened file and its folder.
+
+- **Terminal.** `picovim [options] [file ...]` opens a window in the running app, or starts it. Relative paths and Neovim's working directory follow the shell. The shell's environment reaches Neovim, including virtualenv, direnv or version manager changes. `+N`, `+/pattern`, `+cmd`, `-c cmd`, `-o`, `-O`, `-p`, `-d`, `-R` and `--` work as in Neovim. A single folder becomes the working directory. `--wait` (or `-f`) returns when the window closes, with Neovim's exit status, so `:cq` aborts a commit. `picovim --help` lists the rest.
+- **Finder and the Dock.** PicoVim registers as an alternate editor for text, source and folders. It never claims the default. The folder of the first file becomes the working directory. Settings choose a new window or the front window. A Finder or Dock launch inherits launchd's minimal environment, so PicoVim reads `PATH` and other variables once from an interactive login shell (`$SHELL -l -i`), allowing up to 10 seconds. Turn this off in Settings if the shell profile misbehaves without a terminal.
+- **Neovim discovery.** `PICOVIM_NVIM`, then the Settings path, then `PATH`, Homebrew, MacPorts, `~/.local/bin`, `~/.local/share/bob/nvim-bin`, `~/bin` and Nix profiles. If none works, the error sheet offers **Choose Neovim…**, which saves the choice and reopens the window.
+
+PicoVim refuses Neovim options that would replace the embedded UI, such as `--headless`, `--listen`, `-es` or `--remote`.
+
+## Settings
+
+**⌘,** opens a small settings window. Nothing in it writes Neovim configuration.
+
+| Setting | Effect |
+| --- | --- |
+| Font and size | Used when `guifont` is empty or unavailable. `guifont` always wins. Applies to open windows. |
+| Tabs | Default tab policy for normal windows. Command-line flags win. |
+| Command keys | Mac shortcuts or Neovim `<D-…>` mappings. `PICOVIM_COMMAND_KEYS` wins. |
+| Neovim | An explicit executable. `PICOVIM_NVIM` wins. |
+| Environment | Read the login shell's environment for Finder and Dock launches. |
+| Open files in | A new window or the front window, for Finder opens. |
+| Quit when the last window closes | Otherwise the app stays open with its menus. Clicking the Dock icon opens a window. |
 
 ## Closing a visual file tab
 
@@ -41,6 +70,6 @@ Normal application quit also honors unsaved changes. The isolated test harness m
 
 ## V1 surface
 
-AppKit windows and menus, native keyboard and pointer input, IME, clipboard, correct Unicode typography, highlights and cursors, resize and focus, both tab levels, floating windows, colorscheme-aware chrome, Finder opening, a CLI launcher, minimal preferences, and recoverable lifecycle errors. Accept a feature only after testing it on a Mac with real configurations.
+AppKit windows and menus, native keyboard and pointer input, IME, clipboard, correct Unicode typography, highlights and cursors, resize and focus, both tab levels, floating windows, colorscheme-aware chrome, multiple windows, Finder opening, a CLI launcher, minimal preferences, and recoverable lifecycle errors. Accept a feature only after testing it on a Mac with real configurations.
 
 Neovim supplies editing, parsing, terminal buffers, plugins and language servers. V1 excludes a replacement engine, separate LSP management, native plugin rewrites, AI features, a marketplace, remote infrastructure, sync, Chromium and other browser runtimes, and non-Mac GUIs. [Plugin tests](testing.md#plugin-compatibility) cover specific workflows. The [roadmap](roadmap.md) leaves Metal, optional integrations, licensing and release decisions open.

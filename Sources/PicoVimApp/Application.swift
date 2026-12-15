@@ -1,91 +1,379 @@
 import AppKit
+import PicoVimCore
 import PicoVimMac
 import PicoVimPresentation
-
-enum LaunchMode: String {
-    case normal = ""
-    case demo = "--demo"
-    case smoke = "--smoke"
-    case verify = "--smoke-test"
-}
 
 @main
 @MainActor
 struct PicoVim {
     static func main() {
+        let arguments = systemArgumentsRemoved(Array(CommandLine.arguments.dropFirst()))
+        let parsed = Result {
+            try LaunchOptions.parse(arguments, workingDirectory: FileManager.default.currentDirectoryPath)
+        }
+        if case .success(let options) = parsed {
+            if options.launcher { Launcher.main(options) }
+            if options.help {
+                print(LaunchOptions.usage)
+                exit(0)
+            }
+        } else if arguments.contains("--launcher") || arguments.contains("--smoke-test"),
+            case .failure(let error) = parsed
+        {
+            FileHandle.standardError.write(Data("picovim: \(error)\n\n\(LaunchOptions.usage)\n".utf8))
+            exit(2)
+        }
         let app = NSApplication.shared
-        let delegate = AppDelegate()
+        let delegate = AppDelegate(parsed)
         app.setActivationPolicy(.regular)
         app.delegate = delegate
         withExtendedLifetime(delegate) { app.run() }
     }
+
+    /// LaunchServices and Xcode may add `-psn_…` or `-NSKey value` pairs.
+    static func systemArgumentsRemoved(_ arguments: [String]) -> [String] {
+        var result: [String] = []
+        var index = arguments.startIndex
+        while index < arguments.endIndex {
+            let argument = arguments[index]
+            if argument == "--" {
+                result += arguments[index...]
+                break
+            }
+            if argument.hasPrefix("-psn_") {
+                index += 1
+            } else if argument.hasPrefix("-NS") || argument.hasPrefix("-Apple") {
+                index += 2
+            } else {
+                result.append(argument)
+                index += 1
+            }
+        }
+        return result
+    }
 }
 
 @MainActor
-private final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var editor: EditorWindowController?
+private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+    private let launch: Result<LaunchOptions, Error>
+    private var preferences = Preferences(.standard)
+    private var controllers: [EditorWindowController] = []
+    private var settings: SettingsWindowController?
+    private var launched = false
+    private var pendingOpens: [String] = []
+    private var handledRequests = Set<String>()
+    private var requestObserver: NSObjectProtocol?
     private var pendingQuit = false
+    private weak var quitting: EditorWindowController?
+    private var lastWindowFrame: NSRect?
+    private lazy var shellEnvironment = Task.detached(priority: .userInitiated) { () -> [String: String] in
+        let base = ProcessInfo.processInfo.environment
+        let shell = ShellEnvironment.loginShell(base)
+        guard let captured = await ShellEnvironment.capture(shell: shell, base: base) else { return base }
+        return ShellEnvironment.merge(base, captured)
+    }
+
+    init(_ launch: Result<LaunchOptions, Error>) {
+        self.launch = launch
+    }
+
+    /// The disposable demo and smoke workspaces own the whole app.
+    private var isolated: Bool {
+        guard case .success(let options) = launch else { return false }
+        return options.mode.isolated
+    }
+
+    private var nativeShortcuts: Bool {
+        if case .success(let options) = launch, options.mode == .verify {
+            return ProcessInfo.processInfo.environment["PICOVIM_COMMAND_KEYS"] != "neovim"
+        }
+        return preferences.resolvedCommandKeys(ProcessInfo.processInfo.environment) == .mac
+    }
+
+    // MARK: - Launch
+
+    func application(_ sender: NSApplication, open urls: [URL]) {
+        let paths = urls.filter(\.isFileURL).map(\.path)
+        guard !paths.isEmpty else { return }
+        if launched { open(paths) } else { pendingOpens += paths }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let nativeShortcuts = ProcessInfo.processInfo.environment["PICOVIM_COMMAND_KEYS"] != "neovim"
-        installMenus(nativeShortcuts: nativeShortcuts)
+        installMenus()
         if #available(macOS 14.0, *) {
             NSApp.activate()
         } else {
             NSApp.activate(ignoringOtherApps: true)
         }
-        do {
-            let flags = Array(CommandLine.arguments.dropFirst())
-            let arguments = flags.filter { !["--tabs", "--workspaces", "--no-tabs"].contains($0) }
-            guard arguments.count <= 1, let mode = LaunchMode(rawValue: arguments.first ?? "") else {
-                let alert = NSAlert()
-                alert.messageText = "Unknown PicoVim arguments"
-                alert.informativeText =
-                    "Run picovim [--smoke | --demo] [--tabs | --workspaces | --no-tabs]."
-                alert.runModal()
-                NSApp.terminate(nil)
+        let options: LaunchOptions
+        switch launch {
+        case .success(let value): options = value
+        case .failure(let error):
+            let alert = NSAlert()
+            alert.messageText = "Unknown PicoVim arguments"
+            alert.informativeText = "\(error)\n\n\(LaunchOptions.usage)"
+            alert.runModal()
+            NSApp.terminate(nil)
+            return
+        }
+        launched = true
+        if !options.mode.isolated {
+            // Begin reading the login shell while the first window appears.
+            if needsShellEnvironment { _ = shellEnvironment }
+            listenForLauncher()
+        }
+        let opens = pendingOpens
+        pendingOpens = []
+        let explicit = !options.files.isEmpty || !options.editorOptions.isEmpty || options.mode.isolated
+        // Finder and the launcher supply their own windows. Otherwise show one.
+        if explicit || (opens.isEmpty && !options.service) {
+            guard openWindow(configuration(options)) != nil else {
+                if options.mode == .verify { exit(1) }
                 return
             }
-            let tabs =
-                mode != .demo && !flags.contains("--no-tabs")
-                && (flags.contains("--tabs") || flags.contains("--workspaces") || mode != .normal)
-            let controller = try EditorWindowController(
-                mode: mode, nativeShortcuts: nativeShortcuts, tabs: tabs,
-                files: tabs && !flags.contains("--workspaces"))
-            editor = controller
-            controller.closeCompleted = { [weak self] allow in
-                guard let self else { return }
-                if self.pendingQuit {
-                    self.pendingQuit = false
-                    NSApp.reply(toApplicationShouldTerminate: allow)
-                } else if allow {
-                    NSApp.terminate(nil)
-                }
-            }
-            controller.start()
+        }
+        if !opens.isEmpty { open(opens) }
+    }
+
+    private var needsShellEnvironment: Bool {
+        preferences.shellEnvironment && ShellEnvironment.needsCapture(ProcessInfo.processInfo.environment)
+    }
+
+    private func configuration(_ options: LaunchOptions, environment: [String: String]? = nil) -> WindowConfiguration {
+        var result = WindowConfiguration()
+        result.options = options
+        result.tabs = options.tabPolicy(preference: preferences.tabs)
+        let windowEnvironment = environment ?? ProcessInfo.processInfo.environment
+        if options.mode == .verify {
+            result.nativeShortcuts = nativeShortcuts
+        } else {
+            result.nativeShortcuts = preferences.resolvedCommandKeys(windowEnvironment) == .mac
+            result.typography = Typography(name: preferences.fontName, size: preferences.fontSize)
+        }
+        result.executable = preferences.executable(windowEnvironment)
+        if let environment {
+            result.environment = { environment }
+        } else if needsShellEnvironment {
+            let task = shellEnvironment
+            result.environment = { await task.value }
+        }
+        return result
+    }
+
+    @discardableResult
+    private func openWindow(_ configuration: WindowConfiguration) -> EditorWindowController? {
+        let controller: EditorWindowController
+        do {
+            controller = try EditorWindowController(configuration)
         } catch {
-            if CommandLine.arguments.contains("--smoke-test") {
+            if configuration.options.mode == .verify {
                 FileHandle.standardError.write(Data("Could not start smoke test: \(error)\n".utf8))
                 exit(1)
             }
             let alert = NSAlert(error: error)
-            alert.messageText = "Could not prepare the isolated session"
+            alert.messageText = "Could not open a PicoVim window"
             alert.runModal()
+            if controllers.isEmpty { NSApp.terminate(nil) }
+            return nil
+        }
+        controller.closeCompleted = { [weak self, weak controller] allow in
+            guard let self, let controller else { return }
+            self.closeCompleted(controller, allow: allow)
+        }
+        controller.onFinished = { [weak self] controller, status in
+            self?.finished(controller, status: status)
+        }
+        controller.onChooseNeovim = { [weak self] controller, url in
+            self?.chose(url, replacing: controller)
+        }
+        if let window = controller.window {
+            if let frame = NSApp.keyWindow?.frame ?? lastWindowFrame {
+                window.setFrame(frame, display: false)
+                window.setFrameTopLeftPoint(window.cascadeTopLeft(from: NSPoint(x: frame.minX, y: frame.maxY)))
+            } else {
+                window.center()
+            }
+        }
+        controllers.append(controller)
+        controller.start()
+        return controller
+    }
+
+    private func open(_ paths: [String]) {
+        guard !isolated else {
+            NSSound.beep()
+            return
+        }
+        if preferences.openFiles == .frontWindow, let front = frontEditor, !front.finished {
+            front.open(paths)
+        } else {
+            openWindow(configuration(.opening(paths)))
+        }
+    }
+
+    private var frontEditor: EditorWindowController? {
+        (NSApp.keyWindow ?? NSApp.mainWindow)?.windowController as? EditorWindowController
+    }
+
+    // MARK: - Command-line launcher
+
+    private func listenForLauncher() {
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        requestObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Remote.request, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let request = Remote.Request(note) else { return }
+            MainActor.assumeIsolated { self?.handle(request) }
+        }
+    }
+
+    private func handle(_ request: Remote.Request) {
+        // The launcher repeats its request until it hears back.
+        guard handledRequests.insert(request.id).inserted else { return }
+        let options: LaunchOptions
+        do {
+            options = try LaunchOptions.parse(request.arguments, workingDirectory: "/")
+        } catch {
+            Remote.send(.failed, to: request.id, message: "\(error)")
+            return
+        }
+        guard !isolated, options.mode == .normal else {
+            Remote.send(.failed, to: request.id, message: "PicoVim is running a disposable demo or smoke workspace.")
+            return
+        }
+        guard let controller = openWindow(configuration(options, environment: request.environment)) else {
+            Remote.send(.failed, to: request.id, message: "PicoVim could not open a window.")
+            return
+        }
+        if request.wait { controller.waiters.append(request.id) }
+        Remote.send(.opened, to: request.id)
+        if #available(macOS 14.0, *) {
+            NSApp.activate()
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    // MARK: - Closing and quitting
+
+    private func closeCompleted(_ controller: EditorWindowController, allow: Bool) {
+        guard pendingQuit, controller === quitting else { return }
+        if allow {
+            closeNext()
+        } else {
+            // Neovim refused. Leave this and every remaining window open.
+            pendingQuit = false
+            quitting = nil
+            NSApp.reply(toApplicationShouldTerminate: false)
+        }
+    }
+
+    private func finished(_ controller: EditorWindowController, status: Int) {
+        if let frame = controller.window?.frame { lastWindowFrame = frame }
+        controllers.removeAll { $0 === controller }
+        for id in controller.waiters { Remote.send(.closed, to: id, status: status) }
+        controller.waiters = []
+        if controllers.isEmpty && !pendingQuit && (preferences.quitWithLastWindow || isolated) {
             NSApp.terminate(nil)
         }
     }
 
+    private func chose(_ url: URL, replacing old: EditorWindowController) {
+        preferences.neovimPath = url.path
+        preferences.save(to: .standard)
+        settings?.reload(preferences)
+        var next = configuration(old.configuration.options)
+        next.executable = url
+        next.environment = old.configuration.environment
+        if let controller = openWindow(next) {
+            controller.waiters = old.waiters
+            old.waiters = []
+        }
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let editor, !editor.finished else { return .terminateNow }
-        if editor.window?.attachedSheet != nil { return .terminateCancel }
+        let open = controllers.filter { !$0.finished }
+        if open.isEmpty { return .terminateNow }
+        if open.contains(where: { $0.window?.attachedSheet != nil }) { return .terminateCancel }
         if !pendingQuit {
             pendingQuit = true
-            editor.requestClose()
+            closeNext()
         }
         return .terminateLater
     }
 
-    private func installMenus(nativeShortcuts: Bool) {
+    /// One window at a time, each through Neovim's own quit protection.
+    private func closeNext() {
+        guard let next = controllers.first(where: { !$0.finished }) else {
+            pendingQuit = false
+            quitting = nil
+            NSApp.reply(toApplicationShouldTerminate: true)
+            return
+        }
+        quitting = next
+        next.window?.makeKeyAndOrderFront(nil)
+        next.requestClose()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag && controllers.isEmpty && !isolated && launched { openWindow(configuration(LaunchOptions())) }
+        return true
+    }
+
+    // MARK: - Menu actions
+
+    @objc func newWindow(_ sender: Any?) {
+        var options = LaunchOptions()
+        var next = configuration(options)
+        // Follow the front window's folder and environment, as a new terminal
+        // tab would. A window opened from a project shell keeps its PATH.
+        if let front = frontEditor, !front.configuration.options.mode.isolated {
+            options.directory = front.configuration.options.directory
+            next.options = options
+            next.environment = front.configuration.environment
+        }
+        openWindow(next)
+    }
+
+    @objc func showSettings(_ sender: Any?) {
+        let controller =
+            settings
+            ?? SettingsWindowController(preferences) { [weak self] in self?.apply($0) }
+        settings = controller
+        controller.showWindow(nil)
+        controller.window?.makeKeyAndOrderFront(nil)
+    }
+
+    @objc func zoomIn(_ sender: Any?) { frontEditor?.zoom(by: 1) }
+    @objc func zoomOut(_ sender: Any?) { frontEditor?.zoom(by: -1) }
+    @objc func actualSize(_ sender: Any?) { frontEditor?.zoom(by: nil) }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(newWindow(_:)): !isolated && launched
+        case #selector(zoomIn(_:)), #selector(zoomOut(_:)), #selector(actualSize(_:)): frontEditor != nil
+        default: true
+        }
+    }
+
+    private func apply(_ next: Preferences) {
+        let shortcuts = preferences.commandKeys != next.commandKeys
+        preferences = next
+        preferences.save(to: .standard)
+        for controller in controllers where !controller.configuration.options.mode.isolated {
+            var typography = controller.typography
+            typography.name = next.fontName
+            typography.size = next.fontSize
+            controller.typography = typography
+            if shortcuts { controller.nativeShortcuts = nativeShortcuts }
+        }
+        if shortcuts { installMenus() }
+    }
+
+    // MARK: - Menus
+
+    private func installMenus() {
+        let native = nativeShortcuts
         let bar = NSMenu()
         func menu(_ name: String) -> NSMenu {
             let item = NSMenuItem(title: name, action: nil, keyEquivalent: "")
@@ -97,14 +385,24 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         func command(_ menu: NSMenu, _ label: String, _ shortcut: Shortcut) {
             let item = menu.addItem(
                 withTitle: label, action: #selector(EditorView.menuCommand(_:)),
-                keyEquivalent: nativeShortcuts ? shortcut.rawValue.lowercased() : "")
+                keyEquivalent: native ? shortcut.rawValue.lowercased() : "")
             item.representedObject = shortcut.rawValue
             if shortcut == .redo { item.keyEquivalentModifierMask = [.command, .shift] }
         }
+        @discardableResult
+        func item(
+            _ menu: NSMenu, _ label: String, _ action: Selector, _ key: String = "",
+            _ modifiers: NSEvent.ModifierFlags = .command, target: AnyObject? = nil
+        ) -> NSMenuItem {
+            let item = menu.addItem(withTitle: label, action: action, keyEquivalent: native ? key : "")
+            item.keyEquivalentModifierMask = modifiers
+            item.target = target
+            return item
+        }
         let app = menu("PicoVim")
-        app.addItem(
-            withTitle: "About PicoVim", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
-            keyEquivalent: "")
+        item(app, "About PicoVim", #selector(NSApplication.orderFrontStandardAboutPanel(_:)))
+        app.addItem(.separator())
+        item(app, "Settings…", #selector(showSettings(_:)), ",", target: self)
         app.addItem(.separator())
         app.addItem(withTitle: "Hide PicoVim", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(
@@ -114,17 +412,14 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         app.addItem(
             withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         app.addItem(.separator())
-        app.addItem(
-            withTitle: "Quit PicoVim", action: #selector(NSApplication.terminate(_:)),
-            keyEquivalent: nativeShortcuts ? "q" : "")
+        item(app, "Quit PicoVim", #selector(NSApplication.terminate(_:)), "q")
         let file = menu("File")
+        item(file, "New Window", #selector(newWindow(_:)), "n", [.command, .shift], target: self)
         command(file, "New Buffer", .new)
         command(file, "Open…", .open)
         command(file, "Save", .save)
         file.addItem(.separator())
-        file.addItem(
-            withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)),
-            keyEquivalent: nativeShortcuts ? "w" : "")
+        item(file, "Close Window", #selector(NSWindow.performClose(_:)), "w")
         let edit = menu("Edit")
         command(edit, "Undo", .undo)
         command(edit, "Redo", .redo)
@@ -133,6 +428,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         command(edit, "Copy", .copy)
         command(edit, "Paste", .paste)
         command(edit, "Select All", .selectAll)
+        let view = menu("View")
+        item(view, "Bigger", #selector(zoomIn(_:)), "=", target: self)
+        item(view, "Smaller", #selector(zoomOut(_:)), "-", target: self)
+        item(view, "Actual Size", #selector(actualSize(_:)), "0", target: self)
+        view.addItem(.separator())
+        item(view, "Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.control, .command])
         let window = menu("Window")
         window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         window.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")

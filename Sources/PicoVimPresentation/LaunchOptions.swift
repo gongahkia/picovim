@@ -1,0 +1,294 @@
+import Foundation
+
+/// How much of the tab chrome PicoVim draws natively.
+package enum TabPolicy: String, Sendable, CaseIterable {
+    /// Neovim's own tabline and composed grid, with no observation.
+    case composed
+    /// Only the native workspace bar.
+    case workspaces
+    /// The workspace bar and a file strip in each eligible split.
+    case tabs
+
+    package var observesWorkspace: Bool { self != .composed }
+    package var fileStrips: Bool { self == .tabs }
+}
+
+/// One parsed `picovim` command line. Paths are absolute, so a request can be
+/// forwarded to an instance running with a different working directory.
+package struct LaunchOptions: Equatable, Sendable {
+    package enum Mode: String, Sendable {
+        case normal, demo, smoke, verify
+    }
+
+    package struct Failure: Error, Equatable, CustomStringConvertible {
+        package let description: String
+        init(_ description: String) { self.description = description }
+    }
+
+    package var mode = Mode.normal
+    /// An explicit tab flag. nil defers to preferences.
+    package var tabs: TabPolicy?
+    /// Neovim options that come before the files, such as `+42` or `-O`.
+    package var editorOptions: [String] = []
+    package var files: [String] = []
+    /// Neovim's working directory. nil uses the home folder.
+    package var directory: String?
+    /// Block the launcher until the window closes, as `git commit` expects.
+    package var wait = false
+    /// Internal: run as the command-line client of the app bundle.
+    package var launcher = false
+    /// Internal: the app was started by the launcher and must not open an
+    /// untitled window of its own.
+    package var service = false
+    package var help = false
+
+    package init() {}
+
+    package static let usage = """
+        Usage: picovim [options] [file ...]
+
+          +N, +/pattern, +cmd   Run a Neovim command after loading the first file
+          -c cmd                The same, as in Neovim (at most 10 commands)
+          -o, -O, -p            Open the files in horizontal splits, vertical splits or tabpages
+          -d                    Open the files in diff mode
+          -R                    Open the files read-only
+          -f, --wait            Wait until the window closes (for git and other tools)
+          --cwd DIR             Start Neovim in DIR
+          --tabs                Native workspace bar and file strips
+          --workspaces          Native workspace bar only
+          --no-tabs             Neovim's own tabline
+          --demo, --smoke       Disposable demo or smoke workspace
+          --                    Treat every remaining argument as a file
+          -h, --help            Show this help
+
+        A single folder argument becomes Neovim's working directory.
+        """
+
+    /// Neovim options PicoVim forwards unchanged.
+    private static let passthrough: Set<String> = ["-o", "-O", "-p", "-d", "-R"]
+
+    package static func parse(
+        _ arguments: [String], workingDirectory: String,
+        isDirectory: (String) -> Bool = LaunchOptions.directoryExists
+    ) throws -> LaunchOptions {
+        var options = LaunchOptions()
+        var explicitDirectory: String?
+        var commands = 0
+        var index = arguments.startIndex
+        var onlyFiles = false
+        func next(_ flag: String) throws -> String {
+            index += 1
+            guard index < arguments.endIndex else { throw Failure("\(flag) needs a value") }
+            return arguments[index]
+        }
+        while index < arguments.endIndex {
+            let argument = arguments[index]
+            defer { index += 1 }
+            guard !argument.contains("\0") else { throw Failure("Arguments cannot contain NUL bytes") }
+            if onlyFiles || argument == "-" || !(argument.hasPrefix("-") || argument.hasPrefix("+")) {
+                guard !argument.isEmpty else { throw Failure("Empty file name") }
+                guard argument != "-" || onlyFiles else { throw Failure("Reading from standard input is unsupported") }
+                options.files.append(absolute(argument, in: workingDirectory))
+                continue
+            }
+            switch argument {
+            case "--": onlyFiles = true
+            case "--demo": try options.set(.demo)
+            case "--smoke": try options.set(.smoke)
+            case "--smoke-test": try options.set(.verify)
+            case "--tabs": try options.set(.tabs)
+            case "--workspaces": try options.set(.workspaces)
+            case "--no-tabs": try options.set(.composed)
+            case "-f", "--wait", "--nofork": options.wait = true
+            case "--launcher": options.launcher = true
+            case "--service": options.service = true
+            case "-h", "--help": options.help = true
+            case "--cwd":
+                let value = try next(argument)
+                guard !value.isEmpty else { throw Failure("--cwd needs a folder") }
+                explicitDirectory = absolute(value, in: workingDirectory)
+            case "-c":
+                let value = try next(argument)
+                commands += 1
+                options.editorOptions += ["-c", value]
+            default:
+                if argument.hasPrefix("+") {
+                    commands += 1
+                    options.editorOptions.append(argument)
+                } else if passthrough.contains(argument) {
+                    if !options.editorOptions.contains(argument) { options.editorOptions.append(argument) }
+                } else {
+                    throw Failure("Unknown option \(argument)")
+                }
+            }
+        }
+        // Neovim accepts at most ten +cmd and -c arguments together.
+        guard commands <= 10 else { throw Failure("Neovim accepts at most 10 startup commands") }
+        if options.mode != .normal && !(options.files.isEmpty && options.editorOptions.isEmpty) {
+            throw Failure("--demo and --smoke use their own disposable files")
+        }
+        if let explicitDirectory {
+            options.directory = explicitDirectory
+        } else if options.files.count == 1, isDirectory(options.files[0]) {
+            options.directory = options.files[0]
+        } else if workingDirectory.hasPrefix("/") && workingDirectory != "/" {
+            options.directory = standardized(workingDirectory)
+        } else if let first = options.files.first {
+            // Finder and the Dock start apps in /. Prefer the file's folder.
+            options.directory = isDirectory(first) ? first : (first as NSString).deletingLastPathComponent
+        }
+        return options
+    }
+
+    private mutating func set(_ next: Mode) throws {
+        guard mode == .normal || mode == next else { throw Failure("Choose only one of --demo and --smoke") }
+        mode = next
+    }
+
+    private mutating func set(_ next: TabPolicy) throws {
+        guard tabs == nil || tabs == next else {
+            throw Failure("Choose only one of --tabs, --workspaces and --no-tabs")
+        }
+        tabs = next
+    }
+
+    /// The arguments that follow `nvim --embed`.
+    package var neovimArguments: [String] {
+        editorOptions + (files.isEmpty ? [] : ["--"] + files)
+    }
+
+    /// The tab chrome for this window, from the flag, the mode or preferences.
+    package func tabPolicy(preference: TabPolicy) -> TabPolicy {
+        switch mode {
+        case .demo: .composed
+        case .smoke, .verify: tabs ?? .tabs
+        case .normal: tabs ?? preference
+        }
+    }
+
+    /// A command line with the same meaning in any working directory.
+    package var forwarded: [String] {
+        var result: [String] = []
+        if let directory { result += ["--cwd", directory] }
+        switch tabs {
+        case .tabs?: result.append("--tabs")
+        case .workspaces?: result.append("--workspaces")
+        case .composed?: result.append("--no-tabs")
+        case nil: break
+        }
+        return result + editorOptions + (files.isEmpty ? [] : ["--"] + files)
+    }
+
+    /// Requests from Finder carry only file URLs.
+    package static func opening(_ paths: [String], isDirectory: (String) -> Bool = directoryExists) -> LaunchOptions {
+        var options = LaunchOptions()
+        options.files = paths.map(standardized)
+        if let first = options.files.first {
+            options.directory = isDirectory(first) ? first : (first as NSString).deletingLastPathComponent
+        }
+        return options
+    }
+
+    package static func directoryExists(_ path: String) -> Bool {
+        var directory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &directory) && directory.boolValue
+    }
+
+    static func absolute(_ path: String, in directory: String) -> String {
+        if path.hasPrefix("/") { return standardized(path) }
+        let base = directory.hasPrefix("/") ? directory : "/"
+        return standardized((base as NSString).appendingPathComponent(path))
+    }
+
+    /// Remove `.` and `..` without resolving symbolic links, which Neovim shows as typed.
+    static func standardized(_ path: String) -> String {
+        var parts: [Substring] = []
+        for part in path.split(separator: "/", omittingEmptySubsequences: true) {
+            switch part {
+            case ".": continue
+            case "..": if !parts.isEmpty { parts.removeLast() }
+            default: parts.append(part)
+            }
+        }
+        return "/" + parts.joined(separator: "/")
+    }
+}
+
+/// User settings. Environment variables and command-line flags win.
+package struct Preferences: Equatable, Sendable {
+    package enum CommandKeys: String, Sendable, CaseIterable {
+        case mac, neovim
+    }
+
+    package enum OpenTarget: String, Sendable, CaseIterable {
+        case newWindow, frontWindow
+    }
+
+    /// Empty selects the system monospaced font. `guifont` still wins.
+    package var fontName = ""
+    package var fontSize = 14.0
+    package var tabs = TabPolicy.composed
+    package var commandKeys = CommandKeys.mac
+    /// Empty searches PATH and the usual install locations.
+    package var neovimPath = ""
+    package var shellEnvironment = true
+    package var openFiles = OpenTarget.newWindow
+    package var quitWithLastWindow = true
+
+    package static let fontSizes = 6.0...96.0
+
+    package init() {}
+
+    package init(_ defaults: UserDefaults) {
+        if let value = defaults.string(forKey: Stored.fontName) { fontName = value }
+        let size = defaults.double(forKey: Stored.fontSize)
+        if Self.fontSizes.contains(size) { fontSize = size }
+        if let value = defaults.string(forKey: Stored.tabs).flatMap(TabPolicy.init) { tabs = value }
+        if let value = defaults.string(forKey: Stored.commandKeys).flatMap(CommandKeys.init) { commandKeys = value }
+        if let value = defaults.string(forKey: Stored.neovimPath) { neovimPath = value }
+        if defaults.object(forKey: Stored.shellEnvironment) != nil {
+            shellEnvironment = defaults.bool(forKey: Stored.shellEnvironment)
+        }
+        if let value = defaults.string(forKey: Stored.openFiles).flatMap(OpenTarget.init) { openFiles = value }
+        if defaults.object(forKey: Stored.quitWithLastWindow) != nil {
+            quitWithLastWindow = defaults.bool(forKey: Stored.quitWithLastWindow)
+        }
+    }
+
+    package func save(to defaults: UserDefaults) {
+        defaults.set(fontName, forKey: Stored.fontName)
+        defaults.set(fontSize, forKey: Stored.fontSize)
+        defaults.set(tabs.rawValue, forKey: Stored.tabs)
+        defaults.set(commandKeys.rawValue, forKey: Stored.commandKeys)
+        defaults.set(neovimPath, forKey: Stored.neovimPath)
+        defaults.set(shellEnvironment, forKey: Stored.shellEnvironment)
+        defaults.set(openFiles.rawValue, forKey: Stored.openFiles)
+        defaults.set(quitWithLastWindow, forKey: Stored.quitWithLastWindow)
+    }
+
+    /// `PICOVIM_COMMAND_KEYS=neovim`, or `mac` (also `native`), overrides the setting.
+    package func resolvedCommandKeys(_ environment: [String: String]) -> CommandKeys {
+        switch environment["PICOVIM_COMMAND_KEYS"] {
+        case "neovim": .neovim
+        case "mac", "native": .mac
+        default: commandKeys
+        }
+    }
+
+    /// `PICOVIM_NVIM` takes priority, so the setting applies only without it.
+    package func executable(_ environment: [String: String]) -> URL? {
+        guard environment["PICOVIM_NVIM"] == nil, !neovimPath.isEmpty else { return nil }
+        return URL(fileURLWithPath: neovimPath)
+    }
+
+    private enum Stored {
+        static let fontName = "FontName"
+        static let fontSize = "FontSize"
+        static let tabs = "TabPolicy"
+        static let commandKeys = "CommandKeys"
+        static let neovimPath = "NeovimPath"
+        static let shellEnvironment = "ShellEnvironment"
+        static let openFiles = "OpenFiles"
+        static let quitWithLastWindow = "QuitWithLastWindow"
+    }
+}

@@ -110,3 +110,5 @@ PY
         PICOVIM_MEASURE_RENDERER=1 swift test -c release --skip-build --filter liveNeovimBitmapSmoke
     fi
 done
+echo "App bundle, bundled smoke and command-line launcher"
+./Scripts/verify-bundle

@@ -3,3 +3,4 @@
 .toolchain/
 .DS_Store
 xcuserdata/
+build/

@@ -21,8 +21,10 @@ package final class EditorView: NSView {
     package var didDraw: ((Screen) -> Void)?
     package var nativeShortcuts = true
 
-    package init(demo: Bool, scale: CGFloat) {
+    package init(demo: Bool, scale: CGFloat, typography: Typography = Typography()) {
         let renderer = GridRenderer(scale: scale)
+        renderer.typography = typography
+        renderer.configure(frame: nil, scale: scale)
         self.renderer = renderer
         self.demo = demo
         let size = renderer.geometry.viewport(for: GridSize(columns: 112, rows: 32))
@@ -106,6 +108,15 @@ package final class EditorView: NSView {
         if reflow && workspace != nil { layoutFiles() }
         if moved && hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
         needsDisplay = true
+    }
+
+    /// The preferred font and zoom. `guifont` still takes priority.
+    package var typography: Typography {
+        get { renderer.typography }
+        set {
+            renderer.typography = newValue
+            updateMetrics()
+        }
     }
 
     private func updateMetrics() {

@@ -54,7 +54,13 @@ package final class Profile: Sendable {
     }
 
     private static func fixture(_ name: String) throws -> Profile {
-        guard let url = Bundle.module.url(forResource: name, withExtension: "lua") else {
+        // An app bundle keeps SwiftPM's resource bundle in Contents/Resources,
+        // where code signing allows it. Bundle.module only checks the bundle
+        // root and the build directory, and stops the process if both are missing.
+        let packaged = Bundle.main.resourceURL.flatMap {
+            Bundle(url: $0.appendingPathComponent("PicoVim_IsolatedNeovim.bundle"))
+        }
+        guard let url = (packaged ?? Bundle.module).url(forResource: name, withExtension: "lua") else {
             throw NeovimError.transport("\(name).lua is missing from the SwiftPM resource bundle")
         }
         return try Profile(config: String(contentsOf: url, encoding: .utf8))

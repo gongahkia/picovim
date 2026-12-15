@@ -52,13 +52,26 @@ Timings vary. They measure when Swift receives a complete frame. Try `.build/deb
 
 ### macOS
 
-With Xcode and Swift 6 installed, run `brew install neovim msgpack pkgconf python` and [`./Scripts/verify-macos`](Scripts/verify-macos). Then run `swift run picovim --demo` and press **Space** to advance the scene.
+With Swift 6 installed, run `brew install neovim msgpack pkgconf python`. The Command Line Tools are enough to build and test. [`./Scripts/verify-macos`](Scripts/verify-macos) also expects full Xcode. Then run `swift run picovim --demo` and press **Space** to advance the scene.
 
 `swift run picovim --smoke` opens a disposable workspace for typing, mouse, clipboard and input method checks. Try **F6** for a floating window, **Space t** to change colours and `gt` to switch workspaces.
 
 `swift run picovim` loads your usual Neovim configuration. Set `PICOVIM_NVIM` to an absolute executable path to override discovery. Set `PICOVIM_COMMAND_KEYS=neovim` to give your mappings priority over the [Mac shortcuts](docs/product.md#mac-commands).
 
 Try `swift run picovim --tabs` for native workspaces and [shared file tabs](docs/product.md#closing-a-visual-file-tab) in each eligible split. The smoke workspace enables both. Pass `--workspaces` for the top bar alone or `--no-tabs` for Neovim's original interface. A custom `tabline` takes priority.
+
+#### The app and the `picovim` command
+
+[`./Scripts/bundle-macos --install --link-cli ~/.local/bin`](Scripts/bundle-macos) builds `PicoVim.app` with its own copy of msgpack-c, installs it in `~/Applications` and links the `picovim` command. Open it from the Dock, Finder's **Open With** or a terminal.
+
+```sh
+picovim notes.md                 # a new window in this folder, with this shell's environment
+picovim +42 src/main.swift       # jump to line 42; -c, -o, -O, -p, -d and -R work as in Neovim
+picovim .                        # open a project folder as Neovim's working directory
+git config --global core.editor 'picovim --wait'   # returns Neovim's exit status, so :cq aborts
+```
+
+Each window runs its own Neovim. **⇧⌘N** opens another in the same folder, **⌘+** / **⌘−** / **⌘0** zoom, and **⌘,** opens [Settings](docs/product.md#settings). A Finder or Dock launch reads `PATH` from your login shell, so language servers and version managers are found.
 
 ### Linux (Omarchy, x86_64)
 

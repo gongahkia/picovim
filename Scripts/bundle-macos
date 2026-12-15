@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# Build PicoVim.app from a release build. The bundle carries msgpack-c, the
+# demo and smoke resources and the picovim command-line launcher. It is
+# signed ad hoc for local use. Distribution signing and notarization are
+# owner decisions and not done here.
+#
+#   Scripts/bundle-macos                      # build build/PicoVim.app
+#   Scripts/bundle-macos --install            # also copy it to ~/Applications
+#   Scripts/bundle-macos --install --link-cli ~/.local/bin
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+install_dir=
+link_dir=
+configuration=release
+while (($#)); do
+    case $1 in
+        --install) install_dir=${2:-}; if [[ $install_dir == --* || -z $install_dir ]]; then install_dir="$HOME/Applications"; else shift; fi ;;
+        --link-cli) link_dir=${2:?--link-cli needs a directory}; shift ;;
+        --debug) configuration=debug ;;
+        -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+        *) echo "Unknown option $1" >&2; exit 2 ;;
+    esac
+    shift
+done
+
+if [[ $(uname -s) != Darwin ]]; then
+    echo "PicoVim.app requires macOS." >&2
+    exit 1
+fi
+if command -v brew >/dev/null && prefix=$(brew --prefix msgpack 2>/dev/null); then
+    export PKG_CONFIG_PATH="$prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+fi
+bundle_id=${PICOVIM_BUNDLE_ID:-io.github.gongahkia.picovim}
+version=${PICOVIM_VERSION:-0.0.0}
+build=$(git rev-parse --short HEAD 2>/dev/null || echo 0)
+if [[ -n $(git status --porcelain 2>/dev/null) ]]; then build="$build-dirty"; fi
+
+swift build -c "$configuration" -j 2 -Xswiftc -warnings-as-errors --product picovim
+bin=$(swift build -c "$configuration" --show-bin-path)
+
+app=build/PicoVim.app
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/bin" "$app/Contents/Frameworks"
+cp "$bin/picovim" "$app/Contents/MacOS/PicoVim"
+cp -R "$bin/PicoVim_IsolatedNeovim.bundle" "$app/Contents/Resources/"
+cp Scripts/picovim "$app/Contents/Resources/bin/picovim"
+chmod 755 "$app/Contents/Resources/bin/picovim"
+sed -e "s/@BUNDLE_ID@/$bundle_id/" -e "s/@VERSION@/$version/" -e "s/@BUILD@/$build/" \
+    Packaging/Info.plist > "$app/Contents/Info.plist"
+plutil -lint "$app/Contents/Info.plist" >/dev/null
+printf 'APPL????' > "$app/Contents/PkgInfo"
+
+# Carry every non-system library the executable links, so the app runs
+# without Homebrew. Each copy is found through @rpath.
+executable="$app/Contents/MacOS/PicoVim"
+install_name_tool -add_rpath @executable_path/../Frameworks "$executable"
+bundle_libraries() {
+    local target=$1
+    xcrun otool -L "$target" | tail -n +2 | awk '{print $1}' | while read -r library; do
+        case $library in
+            /usr/lib/*|/System/*|@*) continue ;;
+        esac
+        local name
+        name=$(basename "$library")
+        if [[ ! -f "$app/Contents/Frameworks/$name" ]]; then
+            cp -L "$library" "$app/Contents/Frameworks/$name"
+            chmod 644 "$app/Contents/Frameworks/$name"
+            install_name_tool -id "@rpath/$name" "$app/Contents/Frameworks/$name"
+            bundle_libraries "$app/Contents/Frameworks/$name"
+        fi
+        install_name_tool -change "$library" "@rpath/$name" "$target"
+    done
+}
+bundle_libraries "$executable"
+if xcrun otool -L "$executable" "$app"/Contents/Frameworks/*.dylib | grep -E '^\s+/(usr/local|opt)/'; then
+    echo "The bundle still references libraries outside the app." >&2
+    exit 1
+fi
+
+for library in "$app"/Contents/Frameworks/*.dylib; do
+    codesign --force --sign - "$library"
+done
+codesign --force --sign - --identifier "$bundle_id" "$app"
+codesign --verify --strict --deep "$app"
+echo "Built $(cd "$app" && pwd -P) ($version, $build, $configuration)"
+
+if [[ -n $install_dir ]]; then
+    mkdir -p "$install_dir"
+    destination="$install_dir/PicoVim.app"
+    if [[ -e $destination ]]; then
+        if pgrep -f "$destination/Contents/MacOS/PicoVim" >/dev/null; then
+            echo "Quit the running PicoVim in $install_dir before installing." >&2
+            exit 1
+        fi
+        rm -rf "$destination"
+    fi
+    ditto "$app" "$destination"
+    # Register document types and the bundle identifier with Launch Services.
+    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
+        -f "$destination" || true
+    echo "Installed $destination"
+    app=$destination
+fi
+if [[ -n $link_dir ]]; then
+    mkdir -p "$link_dir"
+    ln -sfn "$(cd "$app" && pwd -P)/Contents/Resources/bin/picovim" "$link_dir/picovim"
+    echo "Linked $link_dir/picovim"
+fi
