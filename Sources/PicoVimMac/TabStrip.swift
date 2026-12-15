@@ -22,6 +22,16 @@ final class TabStrip: NSView {
             && laidOutWidth == bounds.width
     }
     private static let duration = 0.18
+
+    /// The editor's background, opacity included. A translucent window has a
+    /// clear background, which would leave the strip see-through.
+    var canvas: NSColor? {
+        didSet {
+            guard canvas != oldValue else { return }
+            needsDisplay = true
+            for item in buttons.values { item.needsDisplay = true }
+        }
+    }
     private lazy var previous = tool("chevron.left", "Previous tabs", #selector(back))
     private lazy var next = tool("chevron.right", "Next tabs", #selector(forward))
     private lazy var create = tool("plus", "New Workspace", #selector(newWorkspace))
@@ -65,7 +75,7 @@ final class TabStrip: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        (window?.backgroundColor ?? .windowBackgroundColor).setFill()
+        (canvas ?? window?.backgroundColor ?? .windowBackgroundColor).setFill()
         bounds.fill()
         NSColor.labelColor.withAlphaComponent(0.045).setFill()
         bounds.fill()
@@ -299,7 +309,7 @@ private final class TabButton: NSButton {
 
     override func draw(_ dirtyRect: NSRect) {
         if active {
-            (window?.backgroundColor ?? .windowBackgroundColor).setFill()
+            ((superview as? TabStrip)?.canvas ?? window?.backgroundColor ?? .windowBackgroundColor).setFill()
             bounds.fill()
         }
         if isHighlighted || hovered {

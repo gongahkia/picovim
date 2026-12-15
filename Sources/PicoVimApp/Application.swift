@@ -171,6 +171,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         }
         launched = true
         if !options.mode.isolated {
+            // First launch only: look like the user's Ghostty, if they have one.
+            if preferences.adoptGhosttyOnce(defaults: .standard, import: GhosttyImport.load()) {
+                preferences = Preferences(.standard)
+            }
             // Begin reading the login shell while the first window appears.
             if needsShellEnvironment { _ = shellEnvironment }
             listenForLauncher()
@@ -230,7 +234,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     private func look(_ preferences: Preferences) -> WindowLook {
         WindowLook(
             cursorMotion: preferences.cursorMotion, opacity: preferences.opacity, blur: preferences.blur,
-            background: preferences.backgroundRGB, optionAsMeta: preferences.optionAsMeta)
+            background: preferences.backgroundRGB, optionKey: preferences.optionKey)
     }
 
     @discardableResult

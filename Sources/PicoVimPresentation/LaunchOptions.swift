@@ -247,12 +247,30 @@ package struct Preferences: Equatable, Sendable {
     package var cursorAnimation = true
     package var cursorDuration = 0.12
     package var cursorTrail = 0.7
-    /// Option sends Meta (`<M-x>`) instead of composing special characters.
-    package var optionAsMeta = false
+    /// Which Option keys send Meta (`<M-x>`) instead of composing special
+    /// characters and dead keys.
+    package var optionKey = OptionKey.off
 
     package static let fontSizes = 6.0...96.0
     package static let paddings = 0.0...40.0
     package static let opacities = 0.3...1.0
+
+    /// Matches Ghostty's `macos-option-as-alt`: one side can stay a text key.
+    package enum OptionKey: String, Sendable, CaseIterable {
+        case off, left, right, both
+
+        /// Whether a press of Option on the given side sends Meta. A side
+        /// macOS does not report counts as both.
+        package func sendsMeta(left: Bool, right: Bool) -> Bool {
+            let unknown = !left && !right
+            switch self {
+            case .off: return false
+            case .both: return true
+            case .left: return left || unknown
+            case .right: return right || unknown
+            }
+        }
+    }
 
     package enum FontWeight: String, Sendable, CaseIterable {
         case light, regular, medium, semibold, bold
@@ -304,7 +322,9 @@ package struct Preferences: Equatable, Sendable {
         cursorAnimation = flag(Stored.cursorAnimation) ?? cursorAnimation
         cursorDuration = number(Stored.cursorDuration, in: 0.01...1) ?? cursorDuration
         cursorTrail = number(Stored.cursorTrail, in: 0...1) ?? cursorTrail
-        optionAsMeta = flag(Stored.optionAsMeta) ?? optionAsMeta
+        if let raw = defaults.string(forKey: Stored.optionKey), let value = OptionKey(rawValue: raw) {
+            optionKey = value
+        }
     }
 
     package func save(to defaults: UserDefaults) {
@@ -324,7 +344,7 @@ package struct Preferences: Equatable, Sendable {
         defaults.set(cursorAnimation, forKey: Stored.cursorAnimation)
         defaults.set(cursorDuration, forKey: Stored.cursorDuration)
         defaults.set(cursorTrail, forKey: Stored.cursorTrail)
-        defaults.set(optionAsMeta, forKey: Stored.optionAsMeta)
+        defaults.set(optionKey.rawValue, forKey: Stored.optionKey)
     }
 
     /// `PICOVIM_COMMAND_KEYS=neovim`, or `mac` (also `native`), overrides the setting.
@@ -359,6 +379,6 @@ package struct Preferences: Equatable, Sendable {
         static let cursorAnimation = "CursorAnimation"
         static let cursorDuration = "CursorDuration"
         static let cursorTrail = "CursorTrail"
-        static let optionAsMeta = "OptionAsMeta"
+        static let optionKey = "OptionKey"
     }
 }

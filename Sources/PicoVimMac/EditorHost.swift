@@ -25,6 +25,11 @@ package final class EditorHost: NSView {
 
     package override var isFlipped: Bool { true }
 
+    /// The workspace bar's background, from the editor.
+    package var canvas: CGColor? {
+        didSet { bar.canvas = canvas.flatMap(NSColor.init(cgColor:)) }
+    }
+
     package func update(_ projection: WorkspaceProjection?) {
         bar.isHidden = projection == nil
         bar.update(projection)

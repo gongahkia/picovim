@@ -81,6 +81,25 @@ struct OptionMetaTests {
                 == .notation("<C-M-x>"))
     }
 
+    @Test("Control-Backslash reaches terminal mappings and terminal-mode escapes")
+    func controlBackslash() {
+        // macOS reports Control-Backslash as FS (0x1c); the base character names the key.
+        let stroke = KeyStroke(.character, text: "\u{1c}", base: "\\", modifiers: .control)
+        #expect(stroke.route() == .notation("<C-Bslash>"))
+        #expect(stroke.route(optionAsMeta: true) == .notation("<C-Bslash>"))
+        #expect(KeyStroke(.character, text: "\u{e}", base: "n", modifiers: .control).route() == .notation("<C-n>"))
+    }
+
+    @Test("Each side can send Meta, and an unreported side counts as both")
+    func sides() {
+        typealias Key = Preferences.OptionKey
+        #expect(!Key.off.sendsMeta(left: true, right: true))
+        #expect(Key.both.sendsMeta(left: false, right: true))
+        #expect(Key.left.sendsMeta(left: true, right: false) && !Key.left.sendsMeta(left: false, right: true))
+        #expect(Key.right.sendsMeta(left: false, right: true) && !Key.right.sendsMeta(left: true, right: false))
+        #expect(Key.left.sendsMeta(left: false, right: false) && Key.right.sendsMeta(left: false, right: false))
+    }
+
     @Test("Command-Shift-P stays with the menu")
     func palette() {
         #expect(KeyStroke(.character, text: "p", base: "p", modifiers: [.command, .shift]).route() == .system)
@@ -121,7 +140,7 @@ struct PolishPreferencesTests {
         custom.cursorAnimation = false
         custom.cursorDuration = 0.2
         custom.cursorTrail = 0.3
-        custom.optionAsMeta = true
+        custom.optionKey = .left
         custom.save(to: defaults)
         let loaded = Preferences(defaults)
         #expect(loaded == custom)
@@ -147,6 +166,7 @@ struct GhosttyImportTests {
             background-opacity = 0.90
             window-padding-x = 4,8
             theme = light:Day,dark:Nord
+            macos-option-as-alt = left
             unknown = ignored
             not a setting
             """
@@ -157,6 +177,7 @@ struct GhosttyImportTests {
         #expect(imported.fontSize == 14 && imported.fontWeight == .medium)
         #expect(imported.padding == 4 && imported.opacity == 0.9)
         #expect(imported.theme == "Nord" && imported.background == "#2e3440")
+        #expect(imported.optionKey == .left)
         var preferences = Preferences()
         imported.apply(to: &preferences)
         #expect(preferences.fontName == "JetBrainsMono Nerd Font Mono" && preferences.backgroundRGB == 0x2e3440)
@@ -165,6 +186,51 @@ struct GhosttyImportTests {
         let explicit = GhosttyImport(configuration: "theme = Nord\nbackground = 101010") { _ in "background = #2e3440" }
         #expect(explicit.background == "#101010")
         #expect(GhosttyImport(configuration: "").isEmpty)
+    }
+
+    @Test("First launch adopts Ghostty once, and never over saved choices")
+    func adopts() throws {
+        func fresh() throws -> (UserDefaults, String) {
+            let suite = "picovim-tests-\(UUID().uuidString)"
+            return (try #require(UserDefaults(suiteName: suite)), suite)
+        }
+        let ghostty = GhosttyImport(configuration: "font-size = 15\nbackground-opacity = 0.9\nbackground = 2e3440")
+
+        let (blank, first) = try fresh()
+        defer { blank.removePersistentDomain(forName: first) }
+        var preferences = Preferences(blank)
+        let adopted1 = preferences.adoptGhosttyOnce(defaults: blank, import: ghostty)
+
+        #expect(adopted1)
+        let adopted = Preferences(blank)
+        #expect(adopted.fontSize == 15 && adopted.opacity == 0.9 && adopted.backgroundRGB == 0x2e3440)
+        // Later changes stick: the import never runs again.
+        var changed = adopted
+        changed.opacity = 1
+        changed.save(to: blank)
+        let adopted2 = changed.adoptGhosttyOnce(defaults: blank, import: ghostty)
+
+        #expect(!adopted2)
+        #expect(Preferences(blank).opacity == 1)
+
+        let (chosen, second) = try fresh()
+        defer { chosen.removePersistentDomain(forName: second) }
+        chosen.set("Menlo", forKey: "FontName")
+        var existing = Preferences(chosen)
+        let adopted3 = existing.adoptGhosttyOnce(defaults: chosen, import: ghostty)
+
+        #expect(!adopted3)
+        #expect(Preferences(chosen).opacity == 1)
+
+        let (none, third) = try fresh()
+        defer { none.removePersistentDomain(forName: third) }
+        var plain = Preferences(none)
+        let adopted4 = plain.adoptGhosttyOnce(defaults: none, import: nil)
+
+        #expect(!adopted4)
+        let adopted5 = plain.adoptGhosttyOnce(defaults: none, import: ghostty)
+
+        #expect(!adopted5, "decided once, with no Ghostty")
     }
 
     @Test("Loads from a home folder and refuses theme names that leave the folder")
