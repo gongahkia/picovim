@@ -87,6 +87,18 @@ function setup.comment()
   load('Comment.nvim')
   require('Comment').setup()
 end
+function setup.ibl()
+  load('indent-blankline.nvim')
+  fn.writefile({'local function outer()', '  if true then', '    print(1)', '  end', 'end'}, 'nest.lua')
+  fn.writefile({'local function tabbed()', '\tif true then', '\t\tprint(2)', '\tend', 'end'}, 'tabs.lua')
+  local long = {}
+  for i = 1, 3000 do long[i] = string.rep('  ', i % 6) .. 'x' .. i .. ' = ' .. i end
+  fn.writefile(long, 'long.lua')
+  -- Distinct colours let the test tell guides and the scope guide apart.
+  api.nvim_set_hl(0, 'IblIndent', {fg='#00ff00'})
+  api.nvim_set_hl(0, 'IblScope', {fg='#ff8800'})
+  require('ibl').setup({indent={char='│'}, scope={enabled=true, show_start=false, show_end=false}})
+end
 function setup.mason()
   load('mason.nvim', modern_lsp and 'nvim-lspconfig' or 'lspconfig-legacy',
        modern_lsp and 'mason-lspconfig.nvim' or 'mason-lspconfig-legacy')

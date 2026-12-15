@@ -11,7 +11,7 @@ private let pluginRoot = ProcessInfo.processInfo.environment["PICOVIM_PLUGIN_ROO
 struct PinnedPluginTests {
     enum Scenario: String, CaseIterable, Sendable {
         case lazy, telescope, snacks, nvimtree, neotree, oil, whichkey, bufferline, lualine, cmp, blink, gitsigns,
-            treesitter, lspconfig, mason, luasnip, autopairs, comment
+            treesitter, lspconfig, mason, luasnip, autopairs, comment, ibl
     }
 
     @Test(arguments: Scenario.allCases)
@@ -297,6 +297,56 @@ struct PinnedPluginTests {
             try await toggle("gcoPico note<Esc>", [original[0], "-- Pico note"] + original[1...])
             let restored = try await editor.lua("return vim.api.nvim_buf_get_lines(0, 0, -1, false)")
             #expect(restored == .array(original.map { .string($0) }), "every change undone")
+            return
+        case .ibl:
+            let indent = 0x00ff00
+            let scope = 0xff8800
+            // The row whose text contains `text`, with the guides found on it
+            // as column → colour, and the column where `text` starts.
+            @Sendable func guides(_ frame: Frame, _ text: String) -> (guides: [Int: Int], start: Int)? {
+                guard let row = frame.rows.first(where: { $0.map(\.text).joined().contains(text) }) else { return nil }
+                var found: [Int: Int] = [:]
+                for (column, cell) in row.enumerated() where cell.text == "│" {
+                    found[column] = frame.highlights[cell.highlight]?.foreground
+                }
+                let joined = row.map(\.text).joined()
+                return (found, joined.distance(from: joined.startIndex, to: joined.range(of: text)!.lowerBound))
+            }
+            // Spaces: a guide per level, the cursor's scope in its own colour,
+            // and the text in the same column as without guides.
+            try await editor.input(":edit nest.lua<CR>3G")
+            _ = try await nextMatch(in: editor.frames, "space guides") {
+                guides($0, "print(1)").map { $0.guides == [0: indent, 2: scope] && $0.start == 4 } ?? false
+            }
+            // Tabs expand to 'tabstop' cells and keep the guides on tab stops.
+            try await editor.input(":set noexpandtab tabstop=4<CR>:edit tabs.lua<CR>3G")
+            _ = try await nextMatch(in: editor.frames, "tab guides") {
+                guides($0, "print(2)").map { $0.guides == [0: indent, 4: scope] && $0.start == 8 } ?? false
+            }
+            // Horizontal scrolling moves guides with the text.
+            try await editor.input(":set nowrap<CR>2zl")
+            _ = try await nextMatch(in: editor.frames, "scrolled guides") {
+                guides($0, "print(2)").map { $0.guides == [2: scope] && $0.start == 6 } ?? false
+            }
+            try await editor.input("zH")
+            // Redraw cost: page through 3,000 nested lines, waiting for every page and its guides.
+            try await editor.input(":edit long.lua<CR>")
+            var previous = try await nextMatch(in: editor.frames, "long file") { $0.contains("x1 = 1") }
+            let clock = ContinuousClock()
+            let pages = 40
+            let elapsed = try await clock.measure {
+                for page in 1...pages {
+                    try await editor.input("<C-f>")
+                    let shown = previous.rows[0]
+                    // A page counts once indent-blankline has drawn its guides,
+                    // which it does after a short debounce.
+                    previous = try await nextMatch(in: editor.frames, "page \(page)") { frame in
+                        frame.rows[0] != shown && frame.rows.contains { $0.contains { $0.text == "│" } }
+                    }
+                }
+            }
+            print("indent-blankline: \(pages) pages of a 3,000-line file in \(elapsed)")
+            #expect(elapsed < .seconds(pages), "each page within a second")
             return
         case .mason:
             let path = try await editor.lua("return vim.env.PATH")

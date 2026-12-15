@@ -23,6 +23,7 @@ rafamadriz/friendly-snippets 7a1c9f7897a4eb078b157a04c7af81e5869215b1
 saadparwaiz1/cmp_luasnip 98d9cb5c2c38532bd9bdb481067b20fea8f32e90
 windwp/nvim-autopairs 3172f40c16563db871a58f20d205c710ad782311
 numToStr/Comment.nvim e30b7f2008e52442154b66f7c519bfd2f1e32acb
+lukas-reineke/indent-blankline.nvim 241f445e6b6e71880a5c535d450e36d9e85c9f61
 # Compatibility pins for Neovim 0.10 (Gitsigns, lspconfig v2.5.0, mason-lspconfig v1.32.0)
 # and pre-0.12 (Tree-sitter). lspconfig's newest revision needs 0.11.3.
 lewis6991/gitsigns.nvim 7010000889bfb6c26065e0b0f7f1e6aa9163edd9 gitsigns-legacy
