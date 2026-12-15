@@ -1,0 +1,68 @@
+# Plugin-by-plugin work
+
+This tracker orders the work on everyday Neovim plugins. [Testing](testing.md#plugin-compatibility) explains how pinned plugins are fetched and run, and lists the interactions already covered.
+
+## How the order is set
+
+Each plugin is ranked by three things, in this order of weight:
+
+1. **Usage.** Rank on [dotfyle's top plugins](https://dotfyle.com/neovim/plugins/top), counted across more than 1,000 tracked configurations (read 15 December 2026).
+2. **The owner's own configuration.** A plugin the owner runs every day moves up.
+3. **GUI risk.** Some things PicoVim does differently from a terminal, and plugins that lean on those differences are likelier to show defects:
+
+| Code | Surface | What can go wrong in PicoVim |
+| --- | --- | --- |
+| F | Floats, borders, `winblend` | Overlap, blending against the translucent canvas, title bar under a float |
+| X | Extmarks, virtual text, inline text, conceal | Cell widths, run splitting, redraw cost while scrolling |
+| D | Diagnostics decorations | Undercurl and special colours, sign column, virtual lines |
+| K | Key routing | Meta, Ctrl and Shift chords, Select mode, Tab and Return mappings, `getchar` |
+| C | Messages and command line through `vim.ui_attach` | Interaction with PicoVim's own messages and the palette |
+| T | Jobs, terminals, `PATH` | Finder launches, `:terminal` in floats, external binaries |
+| H | Highlights and default colours | `default_colors_set`, `Normal` without a background, theme switching |
+| W | Windows and tabpages | Native workspace strip, file tabs, window title |
+
+## Already covered
+
+lazy.nvim, Telescope (with plenary), Snacks, nvim-tree, Neo-tree (with nui), Oil, which-key, bufferline, lualine, nvim-cmp, blink.cmp, Gitsigns and nvim-treesitter have pinned interactions in both tab policies. Built-in LSP hover, Tree-sitter and completion run offline.
+
+## Queue
+
+| # | Plugin | Usage rank | Owner | Surfaces | Status |
+| --- | --- | --- | --- | --- | --- |
+| 1 | nvim-lspconfig, mason.nvim, mason-lspconfig | 2, 12 | yes | D F T | Done 15 Dec 2026, no defects |
+| 2 | LuaSnip, friendly-snippets, cmp_luasnip | 10, 14 | yes | K X | Next |
+| 3 | nvim-autopairs | 16 | yes | K | |
+| 4 | Comment.nvim | 29 | yes | K | |
+| 5 | indent-blankline | 24 | yes | X | |
+| 6 | Colour schemes (catppuccin, tokyonight, kanagawa, gruvbox, rose-pine, nord) and transparent.nvim | 22, 27, 59, 60, 66 | yes | H | |
+| 7 | conform.nvim | 15 | | T | |
+| 8 | trouble.nvim | 18 | | W F X | |
+| 9 | todo-comments | 19 | | X | |
+| 10 | noice.nvim, nvim-notify | 26, 31 | | C F | |
+| 11 | fidget.nvim | 30 | | F | |
+| 12 | vim-fugitive, diffview.nvim | owner, 34 | yes | W H | |
+| 13 | nvim-dap, nvim-dap-ui | 17, 25 | | W F | |
+| 14 | flash.nvim | 43 | | K X | |
+| 15 | toggleterm, fzf-lua, lazygit.nvim | 44, 45, 68 | | T F | |
+| 16 | The owner's long tail: zen-mode, twilight, undotree, markdown-preview, vim-markdown, md-headers | various | yes | W F T | |
+
+Out of scope for now: image.nvim (needs a terminal graphics protocol PicoVim does not offer) and copilot.lua (needs an account; its ghost text is covered by the virtual text checks).
+
+## Done means
+
+A plugin's row is finished when all of these hold:
+
+- Its commit, and any dependency, is in [plugins.lock](../Tests/Fixtures/plugins.lock), with a legacy pin where the newest revision drops a supported Neovim (0.10 to 0.13).
+- A scenario in [plugins.lua](../Tests/Fixtures/plugins.lua) loads only that plugin and the interaction its users rely on most passes in [PinnedPluginTests](../Tests/PicoVimCoreTests/PinnedPluginTests.swift) in both tab policies.
+- The surfaces listed for it are checked. Use a frame assertion (traits, colours, cells) where the grid can show it, and a hardware screenshot where only the window can.
+- Every defect found has a focused regression test and a fix, or a recorded reason it belongs to the plugin or Neovim.
+- The row gives the date, the revisions and the evidence, and [testing](testing.md#plugin-compatibility) lists the interaction.
+
+## Log
+
+**nvim-lspconfig, mason.nvim, mason-lspconfig (15 December 2026).** Pinned lspconfig `e9e80b9`, mason `2a6940a` and mason-lspconfig `761d376`, with v2.5.0 and v1.32.0 for Neovim 0.10.
+
+- D: an offline test makes the LSP peer publish an error. The grid carries undercurl with the diagnostic's own colour on exactly the word, the sign and the virtual text, and PicoVim's palette maps it to a curl in that colour. `vim.diagnostic.open_float()` draws a rounded border and moving the cursor dismisses it.
+- The pinned `lspconfig` scenario replaces only lua_ls's command, so attachment proves lspconfig's filetypes and root markers work. The diagnostic, sign and a bordered hover follow.
+- F, T: the pinned `mason` scenario opens and closes the Mason window offline and finds mason's `bin` directory on Neovim's `PATH`, which `:terminal` and jobs inherit. A Finder launch already passes the login `PATH` into Neovim (checked on hardware the same day), so tools mason installs and those from the shell both resolve.
+- Results on Neovim 0.12.4 (Intel MacBook, macOS 15.8.3): 15/15 pinned interactions in both native and composed UI modes, and 4/4 plugin surface tests. No PicoVim defect found. The 0.10 legacy path and 0.11, 0.13 still need the Linux matrix.

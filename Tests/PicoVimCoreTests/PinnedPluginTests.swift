@@ -11,7 +11,7 @@ private let pluginRoot = ProcessInfo.processInfo.environment["PICOVIM_PLUGIN_ROO
 struct PinnedPluginTests {
     enum Scenario: String, CaseIterable, Sendable {
         case lazy, telescope, snacks, nvimtree, neotree, oil, whichkey, bufferline, lualine, cmp, blink, gitsigns,
-            treesitter
+            treesitter, lspconfig, mason
     }
 
     @Test(arguments: Scenario.allCases)
@@ -19,9 +19,10 @@ struct PinnedPluginTests {
         let root = try #require(pluginRoot)
         try #require(root.hasPrefix("/"))
         // Encode bytes, including quotes and spaces, without interpreting paths as Lua.
-        let path = root.utf8.map { String(format: "\\%03d", $0) }.joined()
+        func lua(_ text: String) -> String { "'" + text.utf8.map { String(format: "\\%03d", $0) }.joined() + "'" }
+        let peer = fixtureDirectory.appendingPathComponent("lsp-peer.py").path
         let fixture = try String(contentsOf: fixtureDirectory.appendingPathComponent("plugins.lua"), encoding: .utf8)
-        let config = "local root, scenario = '\(path)', '\(scenario.rawValue)'\n" + fixture
+        let config = "local root, scenario, peer = \(lua(root)), '\(scenario.rawValue)', \(lua(peer))\n" + fixture
         try await withEditor(config: config) { editor in
             do {
                 _ = try await nextMatch(in: editor.frames, "startup of \(scenario)") {
@@ -160,6 +161,43 @@ struct PinnedPluginTests {
                 !$0.contains("Changed local") && $0.contains("local PicoCandidate")
             }
             #expect(try await editor.lua("return vim.fn.getline(1)") == .string("local PicoCandidate = 42"))
+            return
+        case .lspconfig:
+            // lspconfig's lua_ls definition attaches the peer by filetype and root.
+            try await editor.input(":edit beta.lua<CR>")
+            let attached = try await editor.lua(
+                """
+                local ok = vim.wait(5000, function()
+                  local clients = (vim.lsp.get_clients or vim.lsp.get_active_clients)({bufnr = 0})
+                  return #clients == 1 and clients[1].name == 'lua_ls'
+                end, 10)
+                return ok
+                """)
+            try #require(attached == .bool(true))
+            let frame = try await nextMatch(in: editor.frames, "lspconfig diagnostic") {
+                $0.contains("PicoVim fixture diagnostic")
+            }
+            let row = try #require(frame.rows.first { $0.map(\.text).joined().contains("local diagnose") })
+            #expect(row.map(\.text).joined().hasPrefix("E "))
+            try await editor.input("ggwK")
+            _ = try await nextMatch(in: editor.frames, "lspconfig hover") {
+                $0.contains("Hover from PicoVim fixture") && $0.contains("╭")
+            }
+            try await editor.input("j")
+            _ = try await nextMatch(in: editor.frames, "hover dismissed") { !$0.contains("Hover from PicoVim fixture") }
+            return
+        case .mason:
+            let path = try await editor.lua("return vim.env.PATH")
+            guard case .string(let value) = path else { throw NeovimError.malformed("PATH") }
+            #expect(value.contains("/mason/bin"), "mason puts its tools on PATH for :terminal and jobs")
+            try await editor.input(":Mason<CR>")
+            _ = try await nextMatch(in: editor.frames, "mason window") { $0.contains("mason.nvim") && $0.contains("╭") }
+            #expect(try await editor.state().tabpages[0].windows.contains { $0.floating })
+            try await editor.input("q")
+            _ = try await nextMatch(in: editor.frames, "mason closed") {
+                !$0.contains("mason.nvim") && $0.contains("local PicoCandidate")
+            }
+            #expect(try await editor.lua("return vim.fn.exists(':LspInstall')") == .int(2))
             return
         case .treesitter:
             #expect(try await editor.lua("return vim.g.loaded_nvim_treesitter") == .bool(true))

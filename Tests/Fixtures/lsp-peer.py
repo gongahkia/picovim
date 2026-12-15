@@ -27,6 +27,17 @@ def main():
             return
         if method == "textDocument/didOpen":
             opened = message["params"]["textDocument"]
+            # Only files that ask for it get a diagnostic, on that word.
+            for row, line in enumerate(opened["text"].split("\n")):
+                column = line.find("diagnose")
+                if column >= 0:
+                    span = {"start": {"line": row, "character": column},
+                            "end": {"line": row, "character": column + len("diagnose")}}
+                    send({"method": "textDocument/publishDiagnostics",
+                          "params": {"uri": opened["uri"], "diagnostics": [
+                              {"range": span, "severity": 1, "source": "fixture",
+                               "message": "PicoVim fixture diagnostic"}]}})
+                    break
         if "id" not in message or not method:
             continue
         result = None

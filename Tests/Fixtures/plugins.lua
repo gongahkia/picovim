@@ -1,4 +1,5 @@
--- The test prefixes this chunk with local "root" and "scenario" constants.
+-- The test prefixes this chunk with local "root", "scenario" and "peer" constants;
+-- peer is the stdio LSP test server.
 -- Only this scenario's dependencies enter the disposable runtimepath.
 local api, fn = vim.api, vim.fn
 vim.g.mapleader = ' '
@@ -37,6 +38,33 @@ local function load(...)
   end
 end
 local setup = {}
+local modern_lsp = fn.has('nvim-0.11.3') == 1
+function setup.lspconfig()
+  load(modern_lsp and 'nvim-lspconfig' or 'lspconfig-legacy')
+  fn.writefile({'{}'}, '.luarc.json')
+  fn.writefile({'local greeting = 1', 'local diagnose = 2'}, 'beta.lua')
+  vim.diagnostic.config({virtual_text=true, signs={text={[vim.diagnostic.severity.ERROR]='E'}}})
+  vim.keymap.set('n', 'K', function() vim.lsp.buf.hover({border='rounded'}) end)
+  local cmd = {'python3', peer}
+  if modern_lsp then
+    -- lspconfig supplies filetypes and root markers; only the command changes.
+    vim.lsp.config('lua_ls', {cmd=cmd})
+    vim.lsp.enable('lua_ls')
+  else
+    require('lspconfig').lua_ls.setup({cmd=cmd})
+  end
+end
+function setup.mason()
+  load('mason.nvim', modern_lsp and 'nvim-lspconfig' or 'lspconfig-legacy',
+       modern_lsp and 'mason-lspconfig.nvim' or 'mason-lspconfig-legacy')
+  -- An empty local registry: opening the UI must not reach the network.
+  package.preload['picovim-mason-registry'] = function() return {} end
+  require('mason').setup({
+    registries={'lua:picovim-mason-registry'},
+    ui={border='rounded', check_outdated_packages_on_open=false},
+  })
+  require('mason-lspconfig').setup(modern_lsp and {automatic_enable=false} or {})
+end
 function setup.lazy()
   load('lazy.nvim')
   require('lazy').setup({

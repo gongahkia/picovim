@@ -1,5 +1,6 @@
 import Foundation
 import IsolatedNeovim
+import PicoVimPresentation
 import Testing
 
 @testable import PicoVimCore
@@ -41,6 +42,61 @@ struct PluginSurfaceTests {
                 _ = try await nextMatch(in: editor.frames, "hover dismissed") {
                     !$0.contains("Hover from PicoVim fixture")
                 }
+                try await editor.shutdown()
+            } catch {
+                try? await editor.discardFixture()
+                throw error
+            }
+        }
+    }
+
+    /// What lspconfig and mason users see most: an underlined error with its
+    /// own colour, a sign, virtual text and a bordered float.
+    @Test func lspDiagnosticsReachTheGridWithUndercurlSignVirtualTextAndFloat() async throws {
+        let config = """
+            local api = vim.api
+            vim.diagnostic.config({virtual_text={prefix='■'}, signs={text={[vim.diagnostic.severity.ERROR]='E'}},
+                                   underline=true, float={border='rounded', source=true}})
+            api.nvim_set_hl(0, 'DiagnosticUnderlineError', {undercurl=true, sp='#ff0000'})
+            api.nvim_create_autocmd('VimEnter',{once=true,callback=function()
+              vim.cmd('edit diagnose.lua')
+              vim.wo.signcolumn = 'yes'
+              vim.lsp.start({name='picovim-test-peer', root_dir=vim.fn.getcwd(), cmd={'python3', 'lsp-peer.py'}})
+            end})
+            """
+        try await withProfile(config: config) { profile in
+            try FileManager.default.copyItem(
+                at: fixtureDirectory.appendingPathComponent("lsp-peer.py"),
+                to: profile.root.appendingPathComponent("lsp-peer.py"))
+            try "local diagnose = 42\n".write(
+                to: profile.root.appendingPathComponent("diagnose.lua"), atomically: true, encoding: .utf8)
+            let editor = try await profile.launch()
+            do {
+                let frame = try await nextMatch(in: editor.frames, "diagnostic drawn") {
+                    $0.contains("PicoVim fixture diagnostic")
+                }
+                let row = try #require(frame.rows.firstIndex { $0.map(\.text).joined().contains("local diagnose") })
+                let cells = frame.rows[row]
+                let text = cells.map(\.text).joined()
+                #expect(text.hasPrefix("E "), "error sign in the sign column")
+                #expect(text.contains("■ PicoVim fixture diagnostic"), "virtual text after the line")
+                let start = try #require(text.range(of: "diagnose")).lowerBound.utf16Offset(in: text)
+                let word = Set(cells[start..<(start + 8)].map(\.highlight))
+                #expect(word.count == 1, "one highlight across the diagnosed word")
+                let id = try #require(word.first)
+                let curled = try #require(frame.highlights[id])
+                #expect(curled.traits.contains("undercurl") && curled.special == 0xff0000)
+                #expect(!(frame.highlights[cells[start - 1].highlight]?.traits.contains("undercurl") ?? false))
+                let style = Palette(frame)[id]
+                #expect(style.underline == .curl && style.special == 0xff0000)
+
+                _ = try await editor.lua("vim.diagnostic.open_float()")
+                _ = try await nextMatch(in: editor.frames, "diagnostic float") {
+                    $0.contains("╭") && $0.contains("fixture: PicoVim fixture diagnostic")
+                }
+                #expect(try await editor.state().tabpages[0].windows.contains { $0.floating })
+                try await editor.input("w")
+                _ = try await nextMatch(in: editor.frames, "float dismissed") { !$0.contains("╭") }
                 try await editor.shutdown()
             } catch {
                 try? await editor.discardFixture()
