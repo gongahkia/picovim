@@ -2,7 +2,7 @@
 
 ## Start here
 
-**State on 15 December 2026.** Work is on the local branch `feat/m7-daily-driver`, not pushed and not merged into `main`. Desktop acceptance ran on a physical Intel MacBook. M7 (app, launcher, windows, settings, palette, cursor animation, appearance) is implemented. The [session record](#session-record) lists evidence, untested items and the next action. Publication, merging and releases need the owner's fresh authorization.
+**State on 15 December 2026.** Work is on the branch `feat/m7-daily-driver`, pushed to GitHub on 15 December 2026 at the owner's request and not merged into `main`. Desktop acceptance ran on a physical Intel MacBook. M7 (app, launcher, windows, settings, palette, cursor animation, appearance) is implemented. The [session record](#session-record) lists evidence, untested items and the next action. Publication, merging and releases need the owner's fresh authorization.
 
 Pick the section for the device you are on.
 
