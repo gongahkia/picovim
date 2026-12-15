@@ -76,6 +76,7 @@ The Mac renderer handles common `guifont` names and point sizes. Full option esc
 - Translucency applies to default-background cells only, like Ghostty's `background-opacity-cells`. Painting every cell translucent made highlighted text hard to read.
 - The palette lists menu items found at open time instead of a second command registry, and Neovim items from one read-only request. It never edits configuration: Edit Neovim Config opens the file in Neovim like any other.
 - Detect a cleared `Normal` background through `nvim_get_hl` in the read-only title observer. `default_colors_set` reports black for a dark `background` when `Normal` has none, which is indistinguishable from a black theme.
+- Let the fallback background take priority over the default background Neovim reports, and pass it only when the title observer says `Normal` has none. Neovim reports black for a cleared `Normal`, so letting the report win kept reverse video black under transparent.nvim.
 - Adopt Ghostty's appearance once, on a first launch with no saved appearance, instead of shipping one person's look as the default. The import only reads Ghostty's configuration and theme files and refuses theme names containing a path.
 - Option stays a text key by default because accented input matters more than `<M-…>` for most layouts. Ghostty and iTerm make the same choice. Left, right or both can send Meta, read from the device-dependent modifier bits; an event that reports neither side counts as both.
 

@@ -11,7 +11,9 @@ private let pluginRoot = ProcessInfo.processInfo.environment["PICOVIM_PLUGIN_ROO
 struct PinnedPluginTests {
     enum Scenario: String, CaseIterable, Sendable {
         case lazy, telescope, snacks, nvimtree, neotree, oil, whichkey, bufferline, lualine, cmp, blink, gitsigns,
-            treesitter, lspconfig, mason, luasnip, autopairs, comment, ibl
+            treesitter, lspconfig, mason, luasnip, autopairs, comment, ibl, colors, conform, trouble, todo, notify,
+            noice, fidget, fugitive, diffview, dap, flash, toggleterm, fzflua, lazygit, zenmode, twilight, undotree,
+            markdown
     }
 
     @Test(arguments: Scenario.allCases)
@@ -347,6 +349,329 @@ struct PinnedPluginTests {
             }
             print("indent-blankline: \(pages) pages of a 3,000-line file in \(elapsed)")
             #expect(elapsed < .seconds(pages), "each page within a second")
+            return
+        case .colors:
+            // Neovim's default colours, which PicoVim paints, follow each theme's Normal.
+            func normal() async throws -> (fg: Int, bg: Int) {
+                let value = try await editor.lua(
+                    "local n = vim.api.nvim_get_hl(0, {name = 'Normal'}); return {n.fg or -1, n.bg or -1}")
+                guard case .array(let pair) = value, pair.count == 2 else { throw NeovimError.malformed("Normal") }
+                return (try pair[0].number, try pair[1].number)
+            }
+            func expectTheme(_ command: String) async throws {
+                try await editor.input(":\(command)<CR>")
+                let colors = try await normal()
+                try #require(colors.bg >= 0, "\(command) sets a background")
+                let frame = try await nextMatch(in: editor.frames, command) {
+                    $0.highlights[0]?.background == colors.bg && $0.highlights[0]?.foreground == colors.fg
+                }
+                let palette = Palette(frame)
+                #expect(palette.normal.background == colors.bg && palette.normal.foreground == colors.fg, "\(command)")
+            }
+            for theme in ["catppuccin", "tokyonight", "kanagawa", "gruvbox", "rose-pine", "nord"] {
+                try await expectTheme("colorscheme \(theme)")
+            }
+            // A light background switches tokyonight to its day style.
+            try await expectTheme("colorscheme tokyonight")
+            let night = try await normal().bg
+            try await expectTheme("set background=light")
+            #expect(try await normal().bg != night, "tokyonight day differs from night")
+            try await expectTheme("set background=dark")
+            // transparent.nvim clears Normal's background. The title observer
+            // reports that, and PicoVim's fallback colour fills the editor.
+            try await editor.watchTitle()
+            var titles = editor.titles.makeAsyncIterator()
+            func nextTitle(_ label: String, _ match: (EditorTitle) -> Bool) async throws -> EditorTitle {
+                while let title = await titles.next() { if match(title) { return title } }
+                throw NeovimError.malformed("titles ended waiting for \(label)")
+            }
+            _ = try await nextTitle("theme background") { $0.normalBackground == true }
+            try await editor.input(":TransparentEnable<CR>")
+            _ = try await nextTitle("transparent") { $0.normalBackground == false }
+            #expect(try await normal().bg == -1)
+            let clear = try await nextMatch(in: editor.frames, "transparent frame") { _ in true }
+            #expect(Palette(clear, background: 0x2e3440).normal.background == 0x2e3440)
+            try await editor.input(":TransparentDisable<CR>")
+            _ = try await nextTitle("opaque again") { $0.normalBackground == true }
+            return
+        case .conform:
+            try await editor.input(":edit format.lua<CR>")
+            _ = try await nextMatch(in: editor.frames, "unformatted") { $0.contains("local  spaced  =  1") }
+            _ = try await editor.lua("require('conform').format({async = true})")
+            _ = try await nextMatch(in: editor.frames, "formatted by a PATH job") { $0.contains("local spaced = 1") }
+            #expect(try await editor.lua("return vim.bo.modified") == .bool(true))
+            try await editor.input("u")
+            _ = try await nextMatch(in: editor.frames, "format undone") { $0.contains("local  spaced  =  1") }
+            return
+        case .trouble:
+            _ = try await editor.lua(
+                """
+                local ns = vim.api.nvim_create_namespace('pico_trouble')
+                vim.diagnostic.set(ns, 0, {{lnum = 2, col = 6, message = 'Pico trouble item',
+                                            severity = vim.diagnostic.severity.ERROR}})
+                """)
+            let before = try await editor.state().tabpages[0].windows.count
+            try await editor.input(":Trouble diagnostics open focus=true<CR>")
+            _ = try await nextMatch(in: editor.frames, "trouble list") { $0.contains("Pico trouble item") }
+            #expect(try await editor.state().tabpages[0].windows.count == before + 1, "a split, not a float")
+            #expect(try await editor.lua("return vim.bo.filetype") == .string("trouble"))
+            let found = try await editor.lua("return vim.fn.search('Pico trouble item', 'w')").number
+            try #require(found > 0)
+            try await editor.input("<CR>")
+            let jumped = try await editor.lua(
+                """
+                local ok = vim.wait(3000, function()
+                  return vim.fn.expand('%:t') == 'alpha.lua' and vim.api.nvim_win_get_cursor(0)[1] == 3
+                end, 10)
+                return ok
+                """)
+            #expect(jumped == .bool(true), "Return jumps to the diagnostic")
+            try await editor.input(":Trouble diagnostics close<CR>")
+            _ = try await nextMatch(in: editor.frames, "trouble closed") { !$0.contains("Pico trouble item") }
+            #expect(try await editor.state().tabpages[0].windows.count == before)
+            return
+        case .todo:
+            try await editor.input(":edit todo.lua<CR>")
+            _ = try await nextMatch(in: editor.frames, "todo keyword") { frame in
+                guard let row = frame.rows.first(where: { $0.map(\.text).joined().contains("TODO: pico task") }),
+                    let text = Optional(row.map(\.text).joined()), let range = text.range(of: "TODO")
+                else { return false }
+                let start = text.distance(from: text.startIndex, to: range.lowerBound)
+                let keyword = row[start..<(start + 4)].map { frame.highlights[$0.highlight]?.background }
+                return text.hasPrefix("T ") && keyword.allSatisfy { $0 == 0x2563eb }
+            }
+            return
+        case .notify:
+            _ = try await editor.lua("vim.notify('Pico notice', vim.log.levels.INFO, {title = 'Pico'})")
+            // The fade animation ends with the message fully drawn in a float.
+            _ = try await nextMatch(in: editor.frames, "notification") { $0.contains("Pico notice") }
+            #expect(try await editor.state().tabpages[0].windows.contains { $0.floating })
+            _ = try await editor.lua("require('notify').dismiss({silent = true, pending = true})")
+            _ = try await nextMatch(in: editor.frames, "notification dismissed") { !$0.contains("Pico notice") }
+            return
+        case .noice:
+            // noice draws the command line in its own popup through vim.ui_attach.
+            try await editor.input(":")
+            _ = try await nextMatch(in: editor.frames, "noice command line") { $0.contains("Cmdline") }
+            #expect(try await editor.state().tabpages[0].windows.contains { $0.floating })
+            try await editor.input("echo 'pico noice'")
+            _ = try await nextMatch(in: editor.frames, "typed in popup") { $0.contains("echo 'pico noice'") }
+            try await editor.input("<CR>")
+            _ = try await nextMatch(in: editor.frames, "message through noice") {
+                $0.contains("pico noice") && !$0.contains("echo 'pico noice'")
+            }
+            #expect(try await editor.awaitingPromptInput() == false, "no hit-enter prompt")
+            try await editor.input(":Noice dismiss<CR>")
+            _ = try await nextMatch(in: editor.frames, "noice dismissed") { !$0.contains("pico noice") }
+            return
+        case .fidget:
+            _ = try await editor.lua("require('fidget').notify('Pico fidget', vim.log.levels.INFO)")
+            let note = try await nextMatch(in: editor.frames, "fidget notification") { $0.contains("Pico fidget") }
+            // Fidget's window has 'winblend' 100. Without multigrid Neovim blends
+            // it before sending, so every cell on the row keeps the editor's
+            // background and PicoVim must not blend again.
+            let row = try #require(note.rows.first { $0.map(\.text).joined().contains("Pico fidget") })
+            let palette = Palette(note)
+            #expect(Set(row.map { palette[$0.highlight].background }) == [palette.normal.background])
+            _ = try await editor.lua(
+                """
+                _G.pico_progress = require('fidget.progress').handle.create({
+                  title = 'Indexing', message = 'pico files', lsp_client = {name = 'picols'}})
+                """)
+            _ = try await nextMatch(in: editor.frames, "fidget progress") {
+                $0.contains("pico files") && $0.contains("picols")
+            }
+            _ = try await editor.lua("_G.pico_progress:finish()")
+            _ = try await nextMatch(in: editor.frames, "progress finished") {
+                !$0.contains("pico files") || $0.contains("Completed")
+            }
+            return
+        case .fugitive:
+            // A saved change, then fugitive's status window and a diff split.
+            try await editor.input("ggA -- changed<Esc>:write<CR>")
+            _ = try await nextMatch(in: editor.frames, "saved change") {
+                $0.contains("42 -- changed") && $0.mode == "normal"
+            }
+            try await editor.input(":Git<CR>")
+            _ = try await nextMatch(in: editor.frames, "fugitive status") {
+                $0.contains("Unstaged (1)") && $0.contains("alpha.lua")
+            }
+            #expect(try await editor.lua("return vim.bo.filetype") == .string("fugitive"))
+            try await editor.input(":close<CR>:Gvdiffsplit<CR>")
+            let diff = try await nextMatch(in: editor.frames, "fugitive diff") { frame in
+                frame.rows.contains { $0.contains { frame.highlights[$0.highlight]?.background == 0xaa00aa } }
+            }
+            #expect(diff.contains("-- changed"))
+            #expect(try await editor.state().tabpages[0].windows.count == 2)
+            try await editor.input(":only<CR>")
+            _ = try await nextMatch(in: editor.frames, "diff closed") { frame in
+                !frame.rows.contains { $0.contains { frame.highlights[$0.highlight]?.background == 0xaa00aa } }
+            }
+            return
+        case .diffview:
+            try await editor.input("ggA -- changed<Esc>:write<CR>")
+            _ = try await nextMatch(in: editor.frames, "saved change") {
+                $0.contains("42 -- changed") && $0.mode == "normal"
+            }
+            // Diffview opens its own tabpage, which the native strip must follow.
+            try await editor.input(":DiffviewOpen<CR>")
+            _ = try await nextMatch(in: editor.frames, "diffview") {
+                $0.contains("Changes") && $0.contains("alpha.lua")
+            }
+            #expect(try await editor.state().tabpages.count == 2)
+            try await editor.input(":DiffviewClose<CR>")
+            _ = try await nextMatch(in: editor.frames, "diffview closed") { !$0.contains("Changes") }
+            #expect(try await editor.state().tabpages.count == 1)
+            return
+        case .dap:
+            _ = try await editor.lua("require('dap').toggle_breakpoint()")
+            _ = try await nextMatch(in: editor.frames, "breakpoint sign") {
+                $0.rows.contains { $0.map(\.text).joined().hasPrefix("B local PicoCandidate") }
+            }
+            _ = try await editor.lua("require('dapui').open()")
+            let panels = try await editor.lua(
+                """
+                local ok = vim.wait(5000, function()
+                  local n = 0
+                  for _, w in ipairs(vim.api.nvim_list_wins()) do
+                    if vim.bo[vim.api.nvim_win_get_buf(w)].filetype:match('^dapui_') then n = n + 1 end
+                  end
+                  return n >= 5
+                end, 10)
+                return ok
+                """)
+            try #require(panels == .bool(true), "dap-ui panels open")
+            #expect(try await editor.state().tabpages[0].windows.count >= 7)
+            _ = try await nextMatch(in: editor.frames, "breakpoints panel") {
+                $0.contains("alpha.lua") && $0.contains("Breakpoints") || $0.contains("1 local PicoCandidate")
+            }
+            _ = try await editor.lua("require('dapui').close()")
+            let closed = try await editor.lua(
+                "return vim.wait(5000, function() return #vim.api.nvim_tabpage_list_wins(0) == 1 end, 10)")
+            #expect(closed == .bool(true), "dap-ui closes its panels")
+            return
+        case .flash:
+            // flash reads keys with getchar; type at human speed.
+            try await editor.input("s")
+            try await Task.sleep(for: .milliseconds(300))
+            try await editor.input("Pic")
+            let labelled = try await nextMatch(in: editor.frames, "flash labels") { frame in
+                frame.rows.contains { row in
+                    row.map(\.text).joined().contains("print(Pic")
+                        && row.contains { frame.highlights[$0.highlight]?.background == 0xff00ff }
+                }
+            }
+            let row = try #require(labelled.rows.first { $0.map(\.text).joined().contains("print(Pic") })
+            let label = try #require(row.first { labelled.highlights[$0.highlight]?.background == 0xff00ff }?.text)
+            try await Task.sleep(for: .milliseconds(300))
+            try await editor.input(label)
+            let landed = try await editor.lua(
+                """
+                local ok = vim.wait(3000, function()
+                  local c = vim.api.nvim_win_get_cursor(0)
+                  return c[1] == 3 and c[2] == 6
+                end, 10)
+                return ok
+                """)
+            #expect(landed == .bool(true), "label \(label) jumps to line 3")
+            return
+        case .toggleterm:
+            try await editor.input(":ToggleTerm<CR>")
+            _ = try await nextMatch(in: editor.frames, "terminal float") { $0.mode == "terminal" }
+            #expect(try await editor.state().tabpages[0].windows.contains { $0.floating })
+            try await Task.sleep(for: .milliseconds(300))
+            try await editor.input("echo pico-term-$((40+2))<CR>")
+            _ = try await nextMatch(in: editor.frames, "shell output") { $0.contains("pico-term-42") }
+            try await editor.input("<C-\\><C-n>:ToggleTerm<CR>")
+            _ = try await nextMatch(in: editor.frames, "terminal hidden") {
+                !$0.contains("pico-term-42") && $0.mode == "normal"
+            }
+            return
+        case .fzflua:
+            guard try await editor.lua("return vim.fn.executable('fzf')") == .int(1) else {
+                print("fzf-lua: skipped, fzf is not installed")
+                return
+            }
+            try await editor.input(":FzfLua files<CR>")
+            _ = try await nextMatch(in: editor.frames, "fzf list") { $0.contains("zeta.lua") && $0.mode == "terminal" }
+            try await Task.sleep(for: .milliseconds(300))
+            try await editor.input("zeta")
+            _ = try await nextMatch(in: editor.frames, "fzf filtered") { $0.contains("1/2") }
+            try await editor.input("<CR>")
+        case .lazygit:
+            #expect(try await editor.lua("return vim.fn.exists(':LazyGit')") == .int(2))
+            guard try await editor.lua("return vim.fn.executable('lazygit')") == .int(1) else {
+                print("lazygit.nvim: command checked, interaction skipped, lazygit is not installed")
+                return
+            }
+            try await editor.input(":LazyGit<CR>")
+            _ = try await nextMatch(in: editor.frames, "lazygit") { $0.contains("Status") && $0.mode == "terminal" }
+            try await Task.sleep(for: .milliseconds(500))
+            try await editor.input("q")
+            _ = try await nextMatch(in: editor.frames, "lazygit closed") { $0.mode == "normal" }
+            return
+        case .zenmode:
+            let before = try await editor.state().tabpages[0].windows.count
+            try await editor.input(":ZenMode<CR>")
+            _ = try await nextMatch(in: editor.frames, "zen window") { _ in true }
+            let zen = try await editor.lua(
+                """
+                return vim.wait(3000, function()
+                  local cfg = vim.api.nvim_win_get_config(0)
+                  return cfg.relative ~= '' and vim.api.nvim_win_get_width(0) == 60
+                end, 10)
+                """)
+            #expect(zen == .bool(true), "the file in a 60-column float")
+            #expect(try await editor.lua("return vim.fn.expand('%:t')") == .string("alpha.lua"))
+            try await editor.input(":ZenMode<CR>")
+            let closed = try await editor.lua(
+                "return vim.wait(3000, function() return vim.api.nvim_win_get_config(0).relative == '' end, 10)")
+            #expect(closed == .bool(true))
+            #expect(try await editor.state().tabpages[0].windows.count == before)
+            return
+        case .twilight:
+            try await editor.input(":edit twilight.lua<CR>2G")
+            let plain = try await nextMatch(in: editor.frames, "undimmed") { $0.contains("local function second()") }
+            @Sendable func foreground(_ frame: Frame, _ text: String) -> Int? {
+                guard let row = frame.rows.first(where: { $0.map(\.text).joined().contains(text) }),
+                    let joined = Optional(row.map(\.text).joined()), let range = joined.range(of: text)
+                else { return nil }
+                let column = joined.distance(from: joined.startIndex, to: range.lowerBound)
+                return Palette(frame)[row[column + 2].highlight].foreground
+            }
+            let normal = try #require(foreground(plain, "return 2"))
+            try await editor.input(":Twilight<CR>")
+            // The other function dims; the one under the cursor keeps its colour.
+            let dimmed = try await nextMatch(in: editor.frames, "dimmed") { frame in
+                foreground(frame, "return 2").map { $0 != normal } ?? false
+            }
+            #expect(foreground(dimmed, "return 1") == foreground(plain, "return 1"))
+            try await editor.input(":Twilight<CR>")
+            _ = try await nextMatch(in: editor.frames, "undimmed again") { foreground($0, "return 2") == normal }
+            return
+        case .undotree:
+            try await editor.input("ggA one<Esc>A two<Esc>")
+            _ = try await nextMatch(in: editor.frames, "two edits") { $0.contains("42 one two") && $0.mode == "normal" }
+            let before = try await editor.state().tabpages[0].windows.count
+            try await editor.input(":UndotreeToggle<CR>")
+            _ = try await nextMatch(in: editor.frames, "undotree") { $0.contains("Press ? for help") }
+            #expect(try await editor.state().tabpages[0].windows.count == before + 2, "tree and diff panels")
+            try await editor.input(":UndotreeToggle<CR>")
+            _ = try await nextMatch(in: editor.frames, "undotree closed") { !$0.contains("Press ? for help") }
+            return
+        case .markdown:
+            try await editor.input(":edit notes.md<CR>:set conceallevel=2 foldlevel=99<CR>")
+            // vim-markdown conceals emphasis markers; PicoVim draws the cells Neovim sends.
+            _ = try await nextMatch(in: editor.frames, "concealed bold") {
+                $0.contains("Some bold text") && !$0.contains("**bold**")
+            }
+            // With vim-markdown's default level the heading stays open and its
+            // body folds; Neovim draws the fold line, as in a terminal.
+            try await editor.input("3Gzc")
+            _ = try await nextMatch(in: editor.frames, "folded section") { frame in
+                frame.contains("# Heading") && !frame.contains("Some bold text")
+                    && frame.rows.contains { $0.map(\.text).joined().contains("lines") }
+            }
             return
         case .mason:
             let path = try await editor.lua("return vim.env.PATH")

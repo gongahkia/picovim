@@ -34,19 +34,19 @@ lazy.nvim, Telescope (with plenary), Snacks, nvim-tree, Neo-tree (with nui), Oil
 | 3 | nvim-autopairs | 16 | yes | K | Done 16 Dec 2026, no defects |
 | 4 | Comment.nvim | 29 | yes | K | Done 16 Dec 2026, no defects |
 | 5 | indent-blankline | 24 | yes | X | Done 16 Dec 2026, no defects |
-| 6 | Colour schemes (catppuccin, tokyonight, kanagawa, gruvbox, rose-pine, nord) and transparent.nvim | 22, 27, 59, 60, 66 | yes | H | Next |
-| 7 | conform.nvim | 15 | | T | |
-| 8 | trouble.nvim | 18 | | W F X | |
-| 9 | todo-comments | 19 | | X | |
-| 10 | noice.nvim, nvim-notify | 26, 31 | | C F | |
-| 11 | fidget.nvim | 30 | | F | |
-| 12 | vim-fugitive, diffview.nvim | owner, 34 | yes | W H | |
-| 13 | nvim-dap, nvim-dap-ui | 17, 25 | | W F | |
-| 14 | flash.nvim | 43 | | K X | |
-| 15 | toggleterm, fzf-lua, lazygit.nvim | 44, 45, 68 | | T F | |
-| 16 | The owner's long tail: zen-mode, twilight, undotree, markdown-preview, vim-markdown, md-headers | various | yes | W F T | |
+| 6 | Colour schemes (catppuccin, tokyonight, kanagawa, gruvbox, rose-pine, nord) and transparent.nvim | 22, 27, 59, 60, 66 | yes | H | Done 16 Dec 2026, fixed a fallback defect |
+| 7 | conform.nvim | 15 | | T | Done 16 Dec 2026 |
+| 8 | trouble.nvim | 18 | | W F X | Done 16 Dec 2026 |
+| 9 | todo-comments | 19 | | X | Done 16 Dec 2026 |
+| 10 | noice.nvim, nvim-notify | 26, 31 | | C F | Done 16 Dec 2026 |
+| 11 | fidget.nvim | 30 | | F | Done 16 Dec 2026 |
+| 12 | vim-fugitive, diffview.nvim | owner, 34 | yes | W H | Done 16 Dec 2026 |
+| 13 | nvim-dap, nvim-dap-ui | 17, 25 | | W F | Done 16 Dec 2026 |
+| 14 | flash.nvim | 43 | | K X | Done 16 Dec 2026 |
+| 15 | toggleterm, fzf-lua, lazygit.nvim | 44, 45, 68 | | T F | Done 16 Dec 2026; lazygit runs only where installed |
+| 16 | The owner's long tail: zen-mode, twilight, undotree, markdown-preview, vim-markdown, md-headers | various | yes | W F T | Done 16 Dec 2026 for zen-mode, twilight, undotree, vim-markdown |
 
-Out of scope for now: image.nvim (needs a terminal graphics protocol PicoVim does not offer) and copilot.lua (needs an account; its ghost text is covered by the virtual text checks).
+Out of scope for now: markdown-preview.nvim (builds a Node app and opens the browser, so PicoVim has nothing to draw), md-headers (too little use for a pin), image.nvim (needs a terminal graphics protocol PicoVim does not offer) and copilot.lua (needs an account; its ghost text is covered by the virtual text checks).
 
 ## Done means
 
@@ -92,3 +92,14 @@ A plugin's row is finished when all of these hold:
 - X: the pinned `ibl` scenario reads guides cell by cell. With two-space indentation the guides sit at columns 0 and 2, the cursor's scope guide has its own colour and the text stays at column 4. With tabs (`tabstop=4`) the guides sit on tab stops and the text starts at column 8. After `2zl` with `nowrap` the guides move with the text and the hidden one is gone.
 - Redraw cost: paging 40 times through a 3,000-line nested file, waiting for each page and its guides, took 2.68 to 2.78 s across four runs (about 68 ms a page) on the Intel MacBook in both modes. The bare page arrives in about 4 ms; the rest is indent-blankline scheduling its redraw. These are frame arrival times in Swift, not display latency. The test allows a second a page.
 - Results on Neovim 0.12.4: 19/19 pinned interactions in native mode three times and once in composed mode. No PicoVim defect found.
+
+**Items 6 to 16 (16 December 2026).** Pinned 26 more repositories and added 20 interactions. All support Neovim 0.10 or older by their own statements; gruvbox and fzf-lua mention 0.12 only for `vim.pack` installs.
+
+- Colour schemes (catppuccin, tokyonight, kanagawa, gruvbox, rose-pine, nord): Neovim's default colours and PicoVim's palette follow each theme's `Normal`, and `background=light` switches tokyonight to its day style.
+- transparent.nvim **found a PicoVim defect.** The title observer reported the cleared `Normal`, but `Palette` let the black that Neovim still reports win over the fallback colour. Empty cells looked right because they are drawn clear over the window colour; reverse video and highlights without their own background stayed black. The fallback now takes priority whenever the view passes it, with a unit test using the black Neovim really sends.
+- conform runs a formatter it finds by name on `PATH` as a job, and undo restores the text. trouble opens its list as a split, Return jumps to the diagnostic and closing restores the layout. todo-comments draws its keyword background and sign.
+- nvim-notify's fade ends with the message in a float that dismisses. noice draws the command line in its own pop-up through `vim.ui_attach`, routes `:echo` through nvim-notify without a hit-enter prompt and dismisses. fidget's `winblend` 100 window arrives pre-blended: Neovim blends floats itself without multigrid, so every cell keeps the editor's background and PicoVim must not blend again (it does not read `blend` for fill). fidget's progress handle shows and finishes.
+- fugitive shows a saved change in its status window and draws a vertical diff with `DiffText`. diffview opens its own tabpage, which the workspace state follows, and closing returns to one. dap shows a breakpoint sign, and dap-ui opens five panels and closes them.
+- flash, toggleterm and fzf-lua read keys with `getchar` or run in terminal floats, so their tests type at human speed. flash's label is read from the grid by colour and jumps the cursor. toggleterm runs `/bin/sh` in a float. fzf-lua runs the real `fzf` with a `raw_cmd` (its `cmd` gains extra flags) and opens the chosen file. lazygit.nvim checks its command and runs only where `lazygit` is installed; it was not on this Mac.
+- The owner's long tail: zen-mode shows the file in a 60-column float and restores the layout, twilight dims the other function by colour and undims, undotree opens its tree and diff panels, and vim-markdown conceals emphasis markers and folds a section body (its default level leaves the heading line open, in a terminal too).
+- Results on Neovim 0.12.4 (Intel MacBook): 39/39 pinned interactions in native mode three times and once in composed mode, full suite 168/168.

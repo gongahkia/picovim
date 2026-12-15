@@ -21,7 +21,9 @@ package struct Style: Sendable, Equatable {
         }
         let traits = highlight?.traits ?? []
         let fg = rgb(highlight?.foreground) ?? rgb(defaults?.foreground) ?? 0xffffff
-        let bg = rgb(highlight?.background) ?? rgb(defaults?.background) ?? fallback ?? 0
+        // The fallback stands in for Neovim's default background, which is
+        // black or white rather than absent when Normal has none.
+        let bg = rgb(highlight?.background) ?? fallback ?? rgb(defaults?.background) ?? 0
         foreground = traits.contains("reverse") ? bg : fg
         background = traits.contains("reverse") ? fg : bg
         special = rgb(highlight?.special) ?? rgb(defaults?.special) ?? foreground
@@ -51,9 +53,10 @@ package struct Palette: Sendable {
     private let styles: [Int: Style]
     package let normal: Style
 
-    /// `background` replaces black where Neovim reports no default
-    /// background, as with transparent.nvim. Reverse video and every
-    /// highlight without its own background then use it too.
+    /// `background` replaces Neovim's default background, for when `Normal`
+    /// has none, as with transparent.nvim. Neovim then still reports black
+    /// or white, so pass it only when the title observer says so. Reverse
+    /// video and every highlight without its own background use it too.
     package init(_ frame: Frame, background: Int? = nil) {
         let defaults = frame.highlights[0]
         let fallback = background.flatMap { (0...0xff_ffff).contains($0) ? $0 : nil }
