@@ -10,14 +10,27 @@ struct WindowConfiguration {
     var tabs = TabPolicy.composed
     var nativeShortcuts = true
     var typography = Typography()
+    var look = WindowLook()
     /// From preferences. nil searches PATH, or honors PICOVIM_NVIM.
     var executable: URL?
     /// Resolved just before launch, so a slow login shell never delays the window.
     var environment: @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment }
 }
 
+/// Cursor motion, translucency and keyboard choices that apply live.
+struct WindowLook: Equatable {
+    var cursorMotion = CursorMotion()
+    var opacity = 1.0
+    var blur = true
+    var background: Int?
+    var optionAsMeta = false
+}
+
 @MainActor
 final class EditorWindowController: NSWindowController, NSWindowDelegate {
+    private let backdrop = NSVisualEffectView()
+    private var container: WindowContainer?
+    private var palette: CommandPalette?
     private let editorView: EditorView
     private let session: WindowSession
     private var isolatedProfile: Profile?
@@ -70,11 +83,27 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         window.titlebarAppearsTransparent = true
         window.contentMinSize = NSSize(width: 400, height: 180)
         let host = EditorHost(editor: view, fileTabs: configuration.tabs.fileStrips)
-        window.contentView = host
+        // Blur sits behind the editor and shows only through a translucent background.
+        // The content fills the title bar too, so a translucent window paints
+        // and clears it like the rest. AppKit leaves a clear title bar
+        // undrawn, which smeared old titles over each other.
+        window.styleMask.insert(.fullSizeContentView)
+        let container = WindowContainer(host: host, backdrop: backdrop)
+        container.frame = CGRect(origin: .zero, size: view.bounds.size)
+        backdrop.blendingMode = .behindWindow
+        backdrop.material = .underWindowBackground
+        backdrop.state = .active
+        backdrop.isHidden = true
+        window.contentView = container
+        window.setContentSize(
+            NSSize(width: view.bounds.width, height: view.bounds.height + container.titleHeight))
+        self.container = container
         window.delegate = self
         view.viewportChanged = { [weak session] size in session?.resize(to: size) }
         view.sendInput = { [weak session] keys in session?.input(keys) ?? false }
         view.nativeShortcuts = configuration.nativeShortcuts
+        view.backgroundChanged = { [weak self] _, opacity in self?.translucent(opacity) }
+        apply(configuration.look)
         view.sendAction = { [weak session] action in session?.submit(action) ?? false }
         if mode == .normal {
             session.onTitle = { [weak self] title in self?.follow(title) }
@@ -140,7 +169,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         window.title = neovimTitle.isEmpty ? name : neovimTitle
     }
 
-    private static func abbreviate(_ path: String) -> String {
+    static func abbreviate(_ path: String) -> String {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         if path == home { return "~" }
         return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
@@ -185,16 +214,182 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         window?.makeKeyAndOrderFront(nil)
     }
 
+    var look: WindowLook {
+        get { currentLook }
+        set { apply(newValue) }
+    }
+    private var currentLook = WindowLook()
+
+    private func apply(_ look: WindowLook) {
+        currentLook = look
+        editorView.cursorMotion = look.cursorMotion
+        editorView.optionAsMeta = look.optionAsMeta
+        editorView.fallbackBackground = look.background
+        editorView.opacity = look.opacity
+        translucent(look.opacity)
+    }
+
+    private func translucent(_ opacity: Double) {
+        guard let window else { return }
+        let clear = opacity < 1
+        window.isOpaque = !clear
+        window.hasShadow = true
+        backdrop.isHidden = !(clear && currentLook.blur)
+        container?.titleColor = editorView.canvasColor
+        window.invalidateShadow()
+        if !clear { editorView.needsDisplay = true }
+    }
+
+    // MARK: - Command palette
+
+    /// Opens the palette, or closes it if it is already open.
+    func togglePalette(appEntries: [PaletteEntry]) {
+        if let palette {
+            palette.close()
+            return
+        }
+        guard let container else { return }
+        let palette = CommandPalette(entries: appEntries)
+        self.palette = palette
+        let session = session
+        palette.complete = { line in await session.completeCommandLine(line) }
+        palette.runLine = { [weak self] line in self?.runPalette(command: line) }
+        palette.dismissed = { [weak self] in self?.palette = nil }
+        palette.present(in: container) { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self.editorView)
+        }
+        // Neovim's entries arrive after the window opens, so the palette never waits.
+        Task { @MainActor [weak self, weak palette] in
+            guard let self, let catalog = await session.paletteCatalog(), let palette else { return }
+            palette.add(self.neovimEntries(catalog))
+        }
+    }
+
+    func runPalette(command: String? = nil, mapping: String? = nil) {
+        let ok = session.runPalette(command: command, mapping: mapping) {
+            NSSound.beep()
+        }
+        if !ok { NSSound.beep() }
+    }
+
+    private func neovimEntries(_ catalog: PaletteCatalog) -> [PaletteEntry] {
+        var result: [PaletteEntry] = []
+        let commands = Set(catalog.entries.filter { $0.kind == .command }.map(\.name))
+        func command(_ title: String, _ line: String, _ group: PaletteEntry.Group = .neovim, keywords: String = "")
+            -> PaletteEntry
+        {
+            PaletteEntry(title: title, detail: ":" + line, group: group, keywords: keywords) { [weak self] in
+                self?.runPalette(command: line)
+            }
+        }
+        // Configuration. Paths never pass through Ex parsing as text.
+        if !catalog.configFile.isEmpty {
+            result.append(
+                command(
+                    "Edit Neovim Config", "execute 'edit' fnameescape($MYVIMRC)",
+                    keywords: "init.lua vimrc settings open"))
+        }
+        result.append(
+            command(
+                "Browse Config Folder", "execute 'edit' fnameescape(stdpath('config'))",
+                keywords: "nvim dotfiles lua"))
+        if commands.contains("Telescope") {
+            result.append(
+                command(
+                    "Find File in Config",
+                    "lua require('telescope.builtin').find_files({cwd = vim.fn.stdpath('config')})",
+                    keywords: "telescope dotfiles"))
+        }
+        if !catalog.configDirectory.isEmpty {
+            let folder = URL(fileURLWithPath: catalog.configDirectory, isDirectory: true)
+            result.append(
+                PaletteEntry(
+                    title: "Reveal Config in Finder", detail: Self.abbreviate(folder.path), group: .neovim,
+                    keywords: "dotfiles show"
+                ) {
+                    NSWorkspace.shared.activateFileViewerSelecting([folder])
+                })
+        }
+        // Workspaces are Neovim tab pages, with or without the native strip.
+        result.append(
+            PaletteEntry(title: "New Workspace", detail: ":tabnew", group: .app, keywords: "tab create") {
+                [weak self] in
+                if self?.session.submit(.workspace(.create)) != true { NSSound.beep() }
+            })
+        result.append(command("Next Workspace", "tabnext", .app, keywords: "tab switch"))
+        result.append(command("Previous Workspace", "tabprevious", .app, keywords: "tab switch"))
+        result.append(command("Close Workspace", "tabclose", .app, keywords: "tab"))
+        result.append(command("Check Health", "checkhealth", keywords: "diagnose doctor"))
+        result.append(command("Show Messages", "messages", keywords: "errors log notifications"))
+        result.append(command("LSP Status", "checkhealth vim.lsp", keywords: "language server info"))
+        result.append(command("Neovim Version", "version"))
+
+        // Plugin managers that this configuration actually has.
+        if commands.contains("Lazy") {
+            for (title, line) in [
+                ("Lazy: Open", "Lazy"), ("Lazy: Sync Plugins", "Lazy sync"), ("Lazy: Update Plugins", "Lazy update"),
+                ("Lazy: Check for Updates", "Lazy check"), ("Lazy: Clean Unused", "Lazy clean"),
+                ("Lazy: Profile Startup", "Lazy profile"), ("Lazy: Health", "Lazy health"),
+            ] {
+                result.append(command(title, line, .plugins, keywords: "plugins package manager lazy.nvim"))
+            }
+        }
+        if commands.contains("Mason") {
+            result.append(command("Mason: Open", "Mason", .plugins, keywords: "lsp servers formatters install"))
+            if commands.contains("MasonUpdate") {
+                result.append(command("Mason: Update Registries", "MasonUpdate", .plugins))
+            }
+            if commands.contains("MasonLog") { result.append(command("Mason: Log", "MasonLog", .plugins)) }
+        }
+        if commands.contains("PackerSync") {
+            for (title, line) in [
+                ("Packer: Sync Plugins", "PackerSync"), ("Packer: Status", "PackerStatus"),
+                ("Packer: Compile", "PackerCompile"), ("Packer: Clean", "PackerClean"),
+            ] where commands.contains(line) {
+                result.append(command(title, line, .plugins, keywords: "plugins package manager packer.nvim"))
+            }
+        }
+        if commands.contains("PaqSync") {
+            result.append(command("Paq: Sync Plugins", "PaqSync", .plugins, keywords: "plugins package manager"))
+        }
+        if catalog.hasPack {
+            result.append(
+                command("vim.pack: Update Plugins", "lua vim.pack.update()", .plugins, keywords: "plugins builtin"))
+        }
+        if commands.contains("TSUpdate") {
+            result.append(command("Treesitter: Update Parsers", "TSUpdate", .plugins, keywords: "syntax"))
+        }
+
+        // Every user command and normal-mode mapping.
+        for entry in catalog.entries {
+            switch entry.kind {
+            case .command:
+                result.append(
+                    PaletteEntry(title: ":" + entry.name, detail: entry.definition, group: .command) { [weak self] in
+                        self?.runPalette(command: entry.name)
+                    })
+            case .mapping:
+                // A described mapping reads by its description; others by their keys.
+                let named = !entry.detail.isEmpty
+                result.append(
+                    PaletteEntry(
+                        title: named ? entry.detail : entry.name, detail: named ? entry.name : entry.definition,
+                        group: .mapping, keywords: named ? entry.name : ""
+                    ) { [weak self] in
+                        self?.runPalette(mapping: entry.name)
+                    })
+            }
+        }
+        return result
+    }
+
     var typography: Typography {
         get { editorView.typography }
         set { editorView.typography = newValue }
     }
 
-    func zoom(by points: Double?) {
-        var next = editorView.typography
-        next.zoom = points.map { max(-8, min(48, next.zoom + $0)) } ?? 0
-        editorView.typography = next
-    }
+    func zoom(by points: Double?) { editorView.zoom(by: points) }
 
     var nativeShortcuts: Bool {
         get { editorView.nativeShortcuts }
@@ -205,12 +400,12 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     func windowDidBecomeKey(_ notification: Notification) {
         session.focus(true)
-        editorView.needsDisplay = true
+        editorView.focusChanged()
     }
 
     func windowDidResignKey(_ notification: Notification) {
         session.focus(false)
-        editorView.needsDisplay = true
+        editorView.focusChanged()
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -342,4 +537,53 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 extension LaunchOptions.Mode {
     /// Demo and smoke windows run disposable profiles.
     var isolated: Bool { self != .normal }
+}
+
+/// The whole window, title bar included: blur at the back, the title bar
+/// strip in the editor's colour, and the editor below it. Top-left origin,
+/// so overlays such as the palette stay at the top while the window resizes.
+@MainActor
+final class WindowContainer: NSView {
+    private let host: NSView
+    private let backdrop: NSView
+    private let titleBar = NSView()
+
+    init(host: NSView, backdrop: NSView) {
+        self.host = host
+        self.backdrop = backdrop
+        super.init(frame: .zero)
+        titleBar.wantsLayer = true
+        addSubview(backdrop)
+        addSubview(titleBar)
+        addSubview(host)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { return nil }
+
+    override var isFlipped: Bool { true }
+
+    /// The editor's background, with the window's opacity.
+    var titleColor: CGColor? {
+        didSet { titleBar.layer?.backgroundColor = titleColor }
+    }
+
+    /// Zero in full screen, where the title bar slides over the content.
+    var titleHeight: CGFloat {
+        guard let window, !window.styleMask.contains(.fullScreen) else { return 0 }
+        return max(0, window.frame.height - window.contentLayoutRect.height)
+    }
+
+    override func layout() {
+        super.layout()
+        let top = titleHeight
+        backdrop.frame = bounds
+        titleBar.frame = CGRect(x: 0, y: 0, width: bounds.width, height: top)
+        host.frame = CGRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        needsLayout = true
+    }
 }

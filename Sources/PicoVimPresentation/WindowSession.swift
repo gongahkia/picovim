@@ -228,6 +228,34 @@ package final class WindowSession {
         return true
     }
 
+    /// The palette's Neovim entries. nil before Neovim is ready or if it is
+    /// waiting at a prompt that does not answer in time.
+    package func paletteCatalog() async -> PaletteCatalog? {
+        guard phase == .running, let editor else { return nil }
+        return try? await editor.paletteCatalog()
+    }
+
+    package func completeCommandLine(_ line: String) async -> [String] {
+        guard phase == .running, let editor else { return [] }
+        return (try? await editor.completeCommandLine(line)) ?? []
+    }
+
+    /// Runs a palette choice. Returns false before Neovim is ready. Errors
+    /// from the command itself appear as Neovim messages.
+    @discardableResult
+    package func runPalette(command: String? = nil, mapping: String? = nil, failed: @escaping () -> Void = {}) -> Bool {
+        guard phase == .running, let editor else { return false }
+        Task { @MainActor in
+            do {
+                if let command { try await editor.runPalette(command: command) }
+                if let mapping { try await editor.runPalette(mapping: mapping) }
+            } catch {
+                failed()
+            }
+        }
+        return true
+    }
+
     package func focus(_ focused: Bool) {
         pendingFocus = focused
         sendFocusIfNeeded()

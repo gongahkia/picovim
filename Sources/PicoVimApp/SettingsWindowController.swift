@@ -17,6 +17,22 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         checkboxWithTitle: "Read PATH and variables from the login shell", target: nil, action: nil)
     private let openFiles = NSPopUpButton()
     private let quitLast = NSButton(checkboxWithTitle: "Quit when the last window closes", target: nil, action: nil)
+    private let optionMeta = NSButton(
+        checkboxWithTitle: "Option sends Meta (<M-x>) instead of special characters", target: nil, action: nil)
+    private let weight = NSPopUpButton()
+    private let padding = NSTextField()
+    private let paddingStepper = NSStepper()
+    private let opacity = NSSlider(value: 1, minValue: 0.3, maxValue: 1, target: nil, action: nil)
+    private let opacityValue = NSTextField(labelWithString: "100%")
+    private let blur = NSButton(
+        checkboxWithTitle: "Blur the desktop behind translucent windows", target: nil, action: nil)
+    private let useBackground = NSButton(
+        checkboxWithTitle: "Background when Neovim sets none:", target: nil, action: nil)
+    private let backgroundWell = NSColorWell()
+    private let animate = NSButton(checkboxWithTitle: "Animate cursor movement", target: nil, action: nil)
+    private let speed = NSSlider(value: 0.12, minValue: 0.04, maxValue: 0.4, target: nil, action: nil)
+    private let trail = NSSlider(value: 0.7, minValue: 0, maxValue: 1, target: nil, action: nil)
+    private let ghosttyNote = NSTextField(labelWithString: "")
 
     private static let systemFont = "System Monospaced"
     private static let tabLabels: [TabPolicy: String] = [
@@ -33,7 +49,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         self.preferences = preferences
         self.changed = changed
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 360), styleMask: [.titled, .closable],
+            contentRect: NSRect(x: 0, y: 0, width: 600, height: 380), styleMask: [.titled, .closable],
             backing: .buffered, defer: false)
         window.title = "PicoVim Settings"
         window.isReleasedWhenClosed = false
@@ -60,6 +76,25 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         shell.state = preferences.shellEnvironment ? .on : .off
         openFiles.selectItem(withTitle: Self.openLabels[preferences.openFiles] ?? "")
         quitLast.state = preferences.quitWithLastWindow ? .on : .off
+        optionMeta.state = preferences.optionAsMeta ? .on : .off
+        weight.selectItem(withTitle: preferences.fontWeight.rawValue.capitalized)
+        padding.doubleValue = preferences.padding
+        paddingStepper.doubleValue = preferences.padding
+        opacity.doubleValue = preferences.opacity
+        opacityValue.stringValue = "\(Int((preferences.opacity * 100).rounded()))%"
+        blur.state = preferences.blur ? .on : .off
+        blur.isEnabled = preferences.opacity < 1
+        useBackground.state = preferences.backgroundRGB == nil ? .off : .on
+        backgroundWell.isEnabled = preferences.backgroundRGB != nil
+        let rgb = preferences.backgroundRGB ?? 0x2e3440
+        backgroundWell.color = NSColor(
+            srgbRed: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+            blue: CGFloat(rgb & 255) / 255, alpha: 1)
+        animate.state = preferences.cursorAnimation ? .on : .off
+        speed.doubleValue = preferences.cursorDuration
+        trail.doubleValue = preferences.cursorTrail
+        speed.isEnabled = preferences.cursorAnimation
+        trail.isEnabled = preferences.cursorAnimation
     }
 
     private func build() {
@@ -90,7 +125,29 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         neovim.placeholderString = "Automatic: PATH, Homebrew, ~/.local/bin"
         neovim.widthAnchor.constraint(greaterThanOrEqualToConstant: 280).isActive = true
         let choose = NSButton(title: "Choose…", target: self, action: #selector(chooseNeovim(_:)))
-        for control in [font, tabs, commandKeys, openFiles, shell, quitLast, sizeStepper] as [NSControl] {
+        weight.addItems(withTitles: Preferences.FontWeight.allCases.map { $0.rawValue.capitalized })
+        padding.formatter = {
+            let formatter = NumberFormatter()
+            formatter.minimum = NSNumber(value: Preferences.paddings.lowerBound)
+            formatter.maximum = NSNumber(value: Preferences.paddings.upperBound)
+            formatter.maximumFractionDigits = 0
+            return formatter
+        }()
+        padding.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        paddingStepper.minValue = Preferences.paddings.lowerBound
+        paddingStepper.maxValue = Preferences.paddings.upperBound
+        paddingStepper.increment = 1
+        for slider in [opacity, speed, trail] {
+            slider.isContinuous = true
+            slider.widthAnchor.constraint(equalToConstant: 220).isActive = true
+        }
+        opacityValue.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        backgroundWell.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        let ghostty = NSButton(title: "Import from Ghostty", target: self, action: #selector(importGhostty(_:)))
+        for control in [
+            font, tabs, commandKeys, openFiles, shell, quitLast, sizeStepper, optionMeta, weight, padding,
+            paddingStepper, opacity, blur, useBackground, backgroundWell, animate, speed, trail,
+        ] as [NSControl] {
             control.target = self
             control.action = #selector(controlChanged(_:))
         }
@@ -116,31 +173,70 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             field.textColor = .secondaryLabelColor
             return field
         }
-        let grid = NSGridView(views: [
-            [label("Font:"), row(font, size, sizeStepper)],
-            [NSGridCell.emptyContentView, note("Your guifont option takes priority. ⌘+ and ⌘− zoom one window.")],
+        func grid(_ rows: [[NSView]]) -> NSView {
+            let grid = NSGridView(views: rows)
+            grid.rowSpacing = 8
+            grid.columnSpacing = 10
+            grid.column(at: 0).xPlacement = .trailing
+            grid.rowAlignment = .firstBaseline
+            grid.translatesAutoresizingMaskIntoConstraints = false
+            let content = NSView()
+            content.addSubview(grid)
+            NSLayoutConstraint.activate([
+                grid.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
+                grid.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor, constant: -16),
+                grid.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
+                grid.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -16),
+            ])
+            return content
+        }
+        let empty = NSGridCell.emptyContentView
+        let general = grid([
             [label("Tabs:"), tabs],
             [label("Command keys:"), commandKeys],
+            [label("Option key:"), optionMeta],
             [label("Neovim:"), row(neovim, choose)],
-            [NSGridCell.emptyContentView, note("PICOVIM_NVIM and PICOVIM_COMMAND_KEYS override these.")],
+            [empty, note("PICOVIM_NVIM and PICOVIM_COMMAND_KEYS override these.")],
             [label("Environment:"), shell],
-            [NSGridCell.emptyContentView, note("Applies when PicoVim starts from Finder or the Dock.")],
+            [empty, note("Applies when PicoVim starts from Finder or the Dock.")],
             [label("Open files in:"), openFiles],
             [label("Windows:"), quitLast],
-            [NSGridCell.emptyContentView, note("Tab, Neovim and environment changes apply to new windows.")],
+            [empty, note("Tab, Neovim and environment changes apply to new windows.")],
         ])
-        grid.rowSpacing = 8
-        grid.columnSpacing = 10
-        grid.column(at: 0).xPlacement = .trailing
-        grid.rowAlignment = .firstBaseline
-        grid.translatesAutoresizingMaskIntoConstraints = false
+        ghosttyNote.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        ghosttyNote.textColor = .secondaryLabelColor
+        let appearance = grid([
+            [label("Font:"), row(font, size, sizeStepper)],
+            [label("Weight:"), weight],
+            [empty, note("Your guifont option takes priority. ⌘+ and ⌘− zoom one window.")],
+            [label("Padding:"), row(padding, paddingStepper, note("points"))],
+            [label("Opacity:"), row(opacity, opacityValue)],
+            [empty, blur],
+            [label("Background:"), row(useBackground, backgroundWell)],
+            [empty, note("For transparent.nvim and similar: shown instead of black.")],
+            [empty, row(ghostty, ghosttyNote)],
+        ])
+        let cursor = grid([
+            [label("Cursor:"), animate],
+            [label("Duration:"), row(note("Quick"), speed, note("Slow"))],
+            [label("Trail:"), row(note("Rigid"), trail, note("Long"))],
+            [empty, note("Follows guicursor shapes and blinking. Reduce Motion turns movement off.")],
+        ])
+        let tabsView = NSTabView()
+        for (title, view) in [("General", general), ("Appearance", appearance), ("Cursor", cursor)] {
+            let item = NSTabViewItem(identifier: title)
+            item.label = title
+            item.view = view
+            tabsView.addTabViewItem(item)
+        }
+        tabsView.translatesAutoresizingMaskIntoConstraints = false
         let content = NSView()
-        content.addSubview(grid)
+        content.addSubview(tabsView)
         NSLayoutConstraint.activate([
-            grid.topAnchor.constraint(equalTo: content.topAnchor, constant: 20),
-            grid.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -20),
-            grid.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
-            grid.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+            tabsView.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
+            tabsView.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16),
+            tabsView.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
+            tabsView.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
         ])
         window?.contentView = content
     }
@@ -162,8 +258,50 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         next.neovimPath = neovim.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         next.shellEnvironment = shell.state == .on
         next.quitWithLastWindow = quitLast.state == .on
+        next.optionAsMeta = optionMeta.state == .on
+        next.fontWeight = Preferences.FontWeight(rawValue: weight.titleOfSelectedItem?.lowercased() ?? "") ?? .regular
+        let gap = (sender as? NSStepper) === paddingStepper ? paddingStepper.doubleValue : padding.doubleValue
+        next.padding = min(Preferences.paddings.upperBound, max(Preferences.paddings.lowerBound, gap.rounded()))
+        padding.doubleValue = next.padding
+        paddingStepper.doubleValue = next.padding
+        next.opacity = (opacity.doubleValue * 100).rounded() / 100
+        opacityValue.stringValue = "\(Int((next.opacity * 100).rounded()))%"
+        next.blur = blur.state == .on
+        blur.isEnabled = next.opacity < 1
+        if useBackground.state == .on, let color = backgroundWell.color.usingColorSpace(.sRGB) {
+            let rgb =
+                Int((color.redComponent * 255).rounded()) << 16 | Int((color.greenComponent * 255).rounded()) << 8
+                | Int((color.blueComponent * 255).rounded())
+            next.background = String(format: "#%06x", rgb)
+        } else {
+            next.background = ""
+        }
+        backgroundWell.isEnabled = useBackground.state == .on
+        next.cursorAnimation = animate.state == .on
+        next.cursorDuration = (speed.doubleValue * 1000).rounded() / 1000
+        next.cursorTrail = (trail.doubleValue * 100).rounded() / 100
+        speed.isEnabled = next.cursorAnimation
+        trail.isEnabled = next.cursorAnimation
         guard next != preferences else { return }
         preferences = next
+        changed(next)
+    }
+
+    @objc private func importGhostty(_ sender: Any?) {
+        guard let imported = GhosttyImport.load(), !imported.isEmpty else {
+            ghosttyNote.stringValue = "No Ghostty configuration found."
+            return
+        }
+        var next = preferences
+        imported.apply(to: &next)
+        var parts: [String] = []
+        if let name = imported.fontName { parts.append(name) }
+        if let size = imported.fontSize { parts.append("\(Int(size)) pt") }
+        if let opacity = imported.opacity { parts.append("\(Int((opacity * 100).rounded()))%") }
+        if let theme = imported.theme { parts.append(theme) }
+        ghosttyNote.stringValue = parts.isEmpty ? "Imported." : "Imported " + parts.joined(separator: ", ") + "."
+        guard next != preferences else { return }
+        reload(next)
         changed(next)
     }
 

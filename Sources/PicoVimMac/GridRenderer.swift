@@ -33,7 +33,7 @@ package final class GridRenderer {
             font = GridFont(option: requested, typography: typography)
         }
         lineSpace = spacing
-        geometry = font.metrics(scale: scale, lineSpace: spacing)
+        geometry = font.metrics(scale: scale, lineSpace: spacing, padding: typography.padding)
     }
 
     private func color(_ rgb: Int) -> CGColor {
@@ -50,7 +50,8 @@ package final class GridRenderer {
     /// may be smaller than the view. Clear the entire exposed area, including
     /// edges vacated by an old grid during a live resize.
     package func draw(
-        _ screen: Screen, in context: CGContext, bounds: CGRect, focused: Bool, layout: FileStripLayout? = nil
+        _ screen: Screen, in context: CGContext, bounds: CGRect, focused: Bool, layout: FileStripLayout? = nil,
+        cursor drawsCursor: Bool = true
     ) {
         let matrix = context.textMatrix
         let position = context.textPosition
@@ -62,11 +63,17 @@ package final class GridRenderer {
         }
         context.clip(to: bounds)
         let background = screen.palette.normal.background
-        context.setFillColor(color(background))
+        if let clear = clearBackground {
+            // A translucent window: the Normal colour only where Neovim set none.
+            context.clear(bounds)
+            context.setFillColor(clear)
+        } else {
+            context.setFillColor(color(background))
+        }
         context.fill(bounds)
 
         guard let layout, !layout.slices.isEmpty else {
-            drawGrid(screen, in: context, focused: focused)
+            drawGrid(screen, in: context, focused: focused, cursor: drawsCursor)
             return
         }
         for slice in layout.slices {
@@ -75,12 +82,16 @@ package final class GridRenderer {
             context.saveGState()
             context.clip(to: slice.destination)
             context.translateBy(x: 0, y: slice.offset)
-            drawGrid(screen, in: context, focused: focused)
+            drawGrid(screen, in: context, focused: focused, cursor: drawsCursor)
             context.restoreGState()
         }
     }
 
-    private func drawGrid(_ screen: Screen, in context: CGContext, focused: Bool) {
+    /// Set for a translucent window: the colour drawn where a cell uses the
+    /// default background. Cells with their own colour stay opaque.
+    package var clearBackground: CGColor?
+
+    private func drawGrid(_ screen: Screen, in context: CGContext, focused: Bool, cursor drawsCursor: Bool) {
         let background = screen.palette.normal.background
         let frame = screen.frame
         let clip = context.boundingBoxOfClipPath
@@ -110,7 +121,31 @@ package final class GridRenderer {
                 decorate(style, in: box, context: context)
             }
         }
-        if let cursor = screen.cursor { drawCursor(cursor, screen: screen, focused: focused, context: context) }
+        if drawsCursor, let cursor = screen.cursor {
+            drawCursor(cursor, screen: screen, focused: focused, context: context)
+        }
+    }
+
+    /// The animated cursor, in view coordinates. The glyph under a block
+    /// cursor appears once the shape has landed, at the target cell moved by
+    /// that cell's file strip `offset`.
+    package func drawCursor(
+        _ screen: Screen, shape: CursorQuad, landed: Bool, offset: CGFloat, focused: Bool, context: CGContext
+    ) {
+        guard let cursor = screen.cursor else { return }
+        guard focused, !landed else {
+            context.saveGState()
+            context.translateBy(x: 0, y: offset)
+            drawCursor(cursor, screen: screen, focused: focused, context: context)
+            context.restoreGState()
+            return
+        }
+        context.saveGState()
+        defer { context.restoreGState() }
+        if cursor.blend > 0 { context.setAlpha(CGFloat(100 - cursor.blend) / 100) }
+        context.addPath(shape.path)
+        context.setFillColor(color(cursor.background))
+        context.fillPath()
     }
 
     private func decorate(_ style: Style, in box: CGRect, context: CGContext) {

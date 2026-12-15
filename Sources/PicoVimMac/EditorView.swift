@@ -20,6 +20,143 @@ package final class EditorView: NSView {
     package var sendAction: (EditorAction) -> Bool = { _ in false }
     package var didDraw: ((Screen) -> Void)?
     package var nativeShortcuts = true
+    package var optionAsMeta = false
+
+    // MARK: Cursor animation and blink
+
+    /// The animated cursor. macOS Reduce Motion turns movement off.
+    package var cursorMotion = CursorMotion() {
+        didSet { if cursorMotion != oldValue { jumpCursor() } }
+    }
+    private var animator = CursorAnimator()
+    private var cursorTimer: Timer?
+    private var cursorMoved: TimeInterval = 0
+    private var cursorVisible = true
+    private var cursorOffset: CGFloat = 0
+    private var drawnCursor = CGRect.null
+    private var cursorKey: CursorKey?
+
+    /// What makes the cursor move or change shape.
+    private struct CursorKey: Equatable {
+        let row: Int
+        let column: Int
+        let width: Int
+        let shape: Frame.CursorStyle
+    }
+
+    private var effectiveMotion: CursorMotion {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? .off : cursorMotion
+    }
+
+    /// The cursor's cell in view points, moved past any file strip above it.
+    private func cursorTarget(_ screen: Screen) -> (rect: CGRect, offset: CGFloat)? {
+        guard let cursor = screen.cursor else { return nil }
+        let rect = renderer.geometry.cursorRect(cursor)
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let offset = fileLayout.slices.first { $0.source.contains(center) }?.offset ?? 0
+        return (rect.offsetBy(dx: 0, dy: offset), offset)
+    }
+
+    private func updateCursor(jump: Bool) {
+        guard let screen, let cursor = screen.cursor, let target = cursorTarget(screen) else {
+            cursorKey = nil
+            stopCursorTimer()
+            return
+        }
+        let key = CursorKey(row: cursor.row, column: cursor.column, width: cursor.width, shape: cursor.style)
+        let now = ProcessInfo.processInfo.systemUptime
+        if key != cursorKey || target.rect != animator.target || jump {
+            animator.move(to: target.rect, at: now, motion: effectiveMotion, jump: jump || cursorKey == nil)
+            cursorKey = key
+            cursorOffset = target.offset
+            cursorMoved = now
+            cursorVisible = true
+        }
+        scheduleCursor()
+    }
+
+    private func jumpCursor() { updateCursor(jump: true) }
+
+    private func scheduleCursor() {
+        let now = ProcessInfo.processInfo.systemUptime
+        var delay = Double.infinity
+        if !animator.settled(at: now) { delay = 1.0 / 120 }
+        if let cursor = screen?.cursor, window?.isKeyWindow == true {
+            let blink = CursorBlink(wait: cursor.style.blinkWait, on: cursor.style.blinkOn, off: cursor.style.blinkOff)
+            let phase = blink.phase(after: now - cursorMoved)
+            if phase.visible != cursorVisible {
+                cursorVisible = phase.visible
+                invalidateCursor()
+            }
+            delay = min(delay, phase.next)
+        } else if !cursorVisible {
+            cursorVisible = true
+            invalidateCursor()
+        }
+        guard delay.isFinite else {
+            stopCursorTimer()
+            return
+        }
+        cursorTimer?.invalidate()
+        let timer = Timer(timeInterval: max(delay, 1.0 / 240), repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.invalidateCursor()
+                self.scheduleCursor()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        cursorTimer = timer
+    }
+
+    private func stopCursorTimer() {
+        cursorTimer?.invalidate()
+        cursorTimer = nil
+    }
+
+    private func invalidateCursor() {
+        let now = ProcessInfo.processInfo.systemUptime
+        let shape = animator.quad(at: now).bounds
+        let dirty = drawnCursor.union(shape)
+        guard !dirty.isNull else { return }
+        setNeedsDisplay(dirty.insetBy(dx: -2, dy: -2))
+    }
+
+    /// Focus changes redraw the outline and restart the blink.
+    package func focusChanged() {
+        cursorMoved = ProcessInfo.processInfo.systemUptime
+        cursorVisible = true
+        scheduleCursor()
+        needsDisplay = true
+    }
+
+    // MARK: Background
+
+    /// `#rrggbb` drawn where Neovim reports no default background.
+    package var fallbackBackground: Int? {
+        didSet { if fallbackBackground != oldValue { refreshBackground() } }
+    }
+    /// 1 is opaque.
+    package var opacity: Double = 1 {
+        didSet { if opacity != oldValue { refreshBackground() } }
+    }
+    /// Notifies the window to update its transparency and blur.
+    package var backgroundChanged: (_ rgb: Int, _ opacity: Double) -> Void = { _, _ in }
+
+    /// The editor's background as drawn, opacity included. The window
+    /// paints its title bar with it.
+    package private(set) var canvasColor: CGColor?
+
+    private func refreshBackground() {
+        background = nil
+        if let screen { display(screen) }
+    }
+
+    private func resolvedBackground(_ screen: Screen) -> (rgb: Int, explicit: Bool) {
+        let reported = screen.frame.highlights[0]?.background.flatMap { (0...0xff_ffff).contains($0) ? $0 : nil }
+        if let reported { return (reported, true) }
+        return (fallbackBackground ?? screen.palette.normal.background, false)
+    }
 
     package init(demo: Bool, scale: CGFloat, typography: Typography = Typography()) {
         let renderer = GridRenderer(scale: scale)
@@ -29,13 +166,15 @@ package final class EditorView: NSView {
         self.demo = demo
         let size = renderer.geometry.viewport(for: GridSize(columns: 112, rows: 32))
         super.init(frame: CGRect(origin: .zero, size: size))
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
     }
 
     @available(*, unavailable)
     package required init?(coder: NSCoder) { return nil }
 
     package override var isFlipped: Bool { true }
-    package override var isOpaque: Bool { true }
+    package override var isOpaque: Bool { opacity >= 1 }
     package override var acceptsFirstResponder: Bool { true }
     package var fileStripCount: Int { strips.count }
     package var gridSize: GridSize {
@@ -74,6 +213,7 @@ package final class EditorView: NSView {
         }
         if old != fileLayout.reserved { viewportChanged(gridSize) }
         if hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
+        updateCursor(jump: false)
         needsDisplay = true
     }
 
@@ -93,7 +233,8 @@ package final class EditorView: NSView {
             dragging = nil
             scroll = ScrollAccumulator()
         }
-        let rgb = next.palette.normal.background
+        let resolved = resolvedBackground(next)
+        let rgb = resolved.rgb
         if background != rgb {
             background = rgb
             let r = CGFloat((rgb >> 16) & 255) / 255
@@ -101,12 +242,20 @@ package final class EditorView: NSView {
             let b = CGFloat(rgb & 255) / 255
             let dark = 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.5
             window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-            window?.backgroundColor = NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
+            let alpha = CGFloat(opacity)
+            window?.backgroundColor = alpha < 1 ? .clear : NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
+            // Default cells take the canvas colour. Cells with their own colour stay opaque.
+            let custom = !resolved.explicit && fallbackBackground != nil
+            renderer.clearBackground =
+                alpha < 1 || custom ? CGColor(srgbRed: r, green: g, blue: b, alpha: alpha) : nil
+            canvasColor = CGColor(srgbRed: r, green: g, blue: b, alpha: alpha)
+            backgroundChanged(rgb, opacity)
             for strip in strips.values { strip.needsDisplay = true }
         }
         updateMetrics()
         if reflow && workspace != nil { layoutFiles() }
         if moved && hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
+        updateCursor(jump: reflow)
         needsDisplay = true
     }
 
@@ -119,12 +268,56 @@ package final class EditorView: NSView {
         }
     }
 
+    // MARK: Zoom
+
+    private var pinch: CGFloat = 0
+
+    /// Changes the zoom by whole points, or resets it with nil. The text
+    /// grows or shrinks smoothly from its old size; the grid reflows at once.
+    package func zoom(by points: Double?) {
+        var next = typography
+        next.zoom = points.map { max(-8, min(48, next.zoom + $0)) } ?? 0
+        guard next != typography else { return }
+        let before = renderer.geometry.cell.height
+        typography = next
+        let after = renderer.geometry.cell.height
+        guard after > 0, before != after, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+            let layer
+        else { return }
+        let ratio = before / after
+        // Scale about the top-left corner, where the grid starts.
+        let height = bounds.height
+        // The anchor is the layer's origin: the top-left in a flipped parent,
+        // otherwise the bottom-left, which must move to keep the top still.
+        let flipped = layer.superlayer?.isGeometryFlipped ?? false
+        var start = CATransform3DMakeTranslation(0, flipped ? 0 : height * (1 - ratio), 0)
+        start = CATransform3DScale(start, ratio, ratio, 1)
+        let animation = CABasicAnimation(keyPath: "transform")
+        animation.fromValue = start
+        animation.toValue = CATransform3DIdentity
+        animation.duration = 0.16
+        animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        layer.add(animation, forKey: "zoom")
+    }
+
+    /// Trackpad pinch: one point per step, each step animated.
+    package override func magnify(with event: NSEvent) {
+        if event.phase.contains(.began) { pinch = 0 }
+        pinch += event.magnification
+        while abs(pinch) >= 0.08 {
+            zoom(by: pinch > 0 ? 1 : -1)
+            pinch -= pinch > 0 ? 0.08 : -0.08
+        }
+        if event.phase.contains(.ended) || event.phase.contains(.cancelled) { pinch = 0 }
+    }
+
     private func updateMetrics() {
         guard let window else { return }
         let old = renderer.geometry
         renderer.configure(frame: screen?.frame, scale: window.backingScaleFactor)
         if renderer.geometry != old {
             if workspace != nil { layoutFiles() }
+            jumpCursor()
             if hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
             viewportChanged(gridSize)
             needsDisplay = true
@@ -151,7 +344,17 @@ package final class EditorView: NSView {
     package override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         if let screen {
-            renderer.draw(screen, in: context, bounds: bounds, focused: window?.isKeyWindow == true, layout: fileLayout)
+            let focused = window?.isKeyWindow == true
+            renderer.draw(screen, in: context, bounds: bounds, focused: focused, layout: fileLayout, cursor: false)
+            drawnCursor = .null
+            if cursorVisible || !focused, screen.cursor != nil {
+                let now = ProcessInfo.processInfo.systemUptime
+                let shape = animator.quad(at: now)
+                renderer.drawCursor(
+                    screen, shape: shape, landed: animator.settled(at: now), offset: cursorOffset, focused: focused,
+                    context: context)
+                drawnCursor = shape.bounds
+            }
             if hasMarkedText() { drawComposition() }
             didDraw?(screen)
         } else {
@@ -288,7 +491,7 @@ package final class EditorView: NSView {
             if stroke.key == .escape { cancelOperation(nil) } else { interpretKeyEvents([event]) }
             return
         }
-        switch stroke.route(nativeShortcuts: nativeShortcuts) {
+        switch stroke.route(nativeShortcuts: nativeShortcuts, optionAsMeta: optionAsMeta) {
         case .text(let text):
             if demo {
                 if text == " " && !sendInput(" ") { NSSound.beep() }

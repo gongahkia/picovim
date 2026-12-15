@@ -41,9 +41,15 @@ package enum KeyboardAdapter {
             }
         }
         let flags = modifiers(event.modifierFlags)
-        let base =
-            flags.isDisjoint(with: [.command, .control])
-            ? text : (event.characters(byApplyingModifiers: []) ?? event.charactersIgnoringModifiers ?? text)
+        let base: String
+        if flags.contains(.option) && flags.isDisjoint(with: [.command, .control]) {
+            // For Option as Meta: the character without Option's composition.
+            base = event.characters(byApplyingModifiers: flags.contains(.shift) ? .shift : []) ?? text
+        } else if flags.isDisjoint(with: [.command, .control]) {
+            base = text
+        } else {
+            base = event.characters(byApplyingModifiers: []) ?? event.charactersIgnoringModifiers ?? text
+        }
         return KeyStroke(key, text: text, base: base, modifiers: flags, isRepeat: event.isARepeat)
     }
 }

@@ -201,7 +201,15 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             result.nativeShortcuts = nativeShortcuts
         } else {
             result.nativeShortcuts = preferences.resolvedCommandKeys(windowEnvironment) == .mac
-            result.typography = Typography(name: preferences.fontName, size: preferences.fontSize)
+            result.typography = typography(preferences)
+        }
+        if options.mode == .normal {
+            result.look = look(preferences)
+        } else if options.mode != .verify {
+            // Disposable sessions keep fixture colours but show the cursor motion.
+            result.look.cursorMotion = preferences.cursorMotion
+        } else {
+            result.look.cursorMotion = .off
         }
         result.executable = preferences.executable(windowEnvironment)
         if let environment {
@@ -211,6 +219,18 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             result.environment = { await task.value }
         }
         return result
+    }
+
+    private func typography(_ preferences: Preferences) -> Typography {
+        Typography(
+            name: preferences.fontName, size: preferences.fontSize,
+            weight: Typography.weight(preferences.fontWeight), padding: preferences.padding)
+    }
+
+    private func look(_ preferences: Preferences) -> WindowLook {
+        WindowLook(
+            cursorMotion: preferences.cursorMotion, opacity: preferences.opacity, blur: preferences.blur,
+            background: preferences.backgroundRGB, optionAsMeta: preferences.optionAsMeta)
     }
 
     @discardableResult
@@ -279,6 +299,13 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
 
     private var frontEditor: EditorWindowController? {
         (NSApp.keyWindow ?? NSApp.mainWindow)?.windowController as? EditorWindowController
+    }
+
+    /// The palette may be asked for while no window is key, for example from
+    /// the menu bar with every window on another Space.
+    private var paletteEditor: EditorWindowController? {
+        frontEditor
+            ?? NSApp.orderedWindows.lazy.compactMap { $0.windowController as? EditorWindowController }.first
     }
 
     // MARK: - Command-line launcher
@@ -413,6 +440,72 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         controller.window?.makeKeyAndOrderFront(nil)
     }
 
+    @objc func showPalette(_ sender: Any?) {
+        guard let editor = paletteEditor else {
+            NSSound.beep()
+            return
+        }
+        editor.window?.makeKeyAndOrderFront(nil)
+        editor.togglePalette(appEntries: paletteEntries())
+    }
+
+    /// Every enabled menu command, then recent files.
+    private func paletteEntries() -> [PaletteEntry] {
+        var result: [PaletteEntry] = []
+        func walk(_ menu: NSMenu, _ path: [String]) {
+            menu.update()
+            for item in menu.items where !item.isSeparatorItem && !item.isHidden {
+                if let submenu = item.submenu {
+                    // Open Recent is listed below with full paths.
+                    if submenu.delegate == nil { walk(submenu, path + [item.title]) }
+                    continue
+                }
+                guard let action = item.action, item.isEnabled, action != #selector(showPalette(_:)) else { continue }
+                let shortcut = Self.shortcut(item)
+                let target = item.target
+                let tag = item.tag
+                let represented = item.representedObject
+                let title = item.title.replacingOccurrences(of: "…", with: "")
+                result.append(
+                    PaletteEntry(
+                        title: title, detail: shortcut, group: .app, keywords: path.joined(separator: " ")
+                    ) {
+                        // A stand-in sender keeps tag-based handlers working.
+                        let sender = NSMenuItem(title: title, action: action, keyEquivalent: "")
+                        sender.tag = tag
+                        sender.representedObject = represented
+                        NSApp.sendAction(action, to: target, from: sender)
+                    })
+            }
+        }
+        if let main = NSApp.mainMenu {
+            for top in main.items {
+                if let submenu = top.submenu { walk(submenu, []) }
+            }
+        }
+        for url in NSDocumentController.shared.recentDocumentURLs.prefix(20) {
+            result.append(
+                PaletteEntry(
+                    title: url.lastPathComponent, detail: EditorWindowController.abbreviate(url.path), group: .recent,
+                    keywords: "open recent"
+                ) { [weak self] in
+                    self?.open([url.path])
+                })
+        }
+        return result
+    }
+
+    private static func shortcut(_ item: NSMenuItem) -> String {
+        guard !item.keyEquivalent.isEmpty else { return "" }
+        var text = ""
+        let flags = item.keyEquivalentModifierMask
+        if flags.contains(.control) { text += "⌃" }
+        if flags.contains(.option) { text += "⌥" }
+        if flags.contains(.shift) || item.keyEquivalent != item.keyEquivalent.lowercased() { text += "⇧" }
+        if flags.contains(.command) { text += "⌘" }
+        return text + item.keyEquivalent.uppercased()
+    }
+
     @objc func zoomIn(_ sender: Any?) { frontEditor?.zoom(by: 1) }
     @objc func zoomOut(_ sender: Any?) { frontEditor?.zoom(by: -1) }
     @objc func actualSize(_ sender: Any?) { frontEditor?.zoom(by: nil) }
@@ -431,11 +524,17 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         let shortcuts = preferences.commandKeys != next.commandKeys
         preferences = next
         preferences.save(to: .standard)
-        for controller in controllers where !controller.configuration.options.mode.isolated {
-            var typography = controller.typography
-            typography.name = next.fontName
-            typography.size = next.fontSize
+        for controller in controllers {
+            guard !controller.configuration.options.mode.isolated else {
+                if controller.configuration.options.mode != .verify {
+                    controller.look.cursorMotion = next.cursorMotion
+                }
+                continue
+            }
+            var typography = typography(next)
+            typography.zoom = controller.typography.zoom
             controller.typography = typography
+            controller.look = look(next)
             if shortcuts { controller.nativeShortcuts = nativeShortcuts }
         }
         if shortcuts { installMenus() }
@@ -507,6 +606,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         command(edit, "Paste", .paste)
         command(edit, "Select All", .selectAll)
         let view = menu("View")
+        item(view, "Command Palette…", #selector(showPalette(_:)), "p", [.command, .shift], target: self)
+        view.addItem(.separator())
         item(view, "Bigger", #selector(zoomIn(_:)), "=", target: self)
         item(view, "Smaller", #selector(zoomOut(_:)), "-", target: self)
         item(view, "Actual Size", #selector(actualSize(_:)), "0", target: self)
