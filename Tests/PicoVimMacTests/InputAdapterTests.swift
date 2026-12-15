@@ -32,6 +32,38 @@ struct InputAdapterTests {
         #expect(sent == ["字", "<D-Left>"])
     }
 
+    /// Snippet plugins (LuaSnip, nvim-cmp) jump with Tab and Shift-Tab. macOS
+    /// reports Shift-Tab as a back-tab character; the key code names it.
+    @Test func tabAndShiftTabReachNeovimAsNotation() throws {
+        _ = NSApplication.shared
+        let view = EditorView(demo: false, scale: 2)
+        let window = NSWindow(contentRect: view.bounds, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = view
+        try #require(window.makeFirstResponder(view))
+        var sent: [String] = []
+        view.sendInput = {
+            sent.append($0)
+            return true
+        }
+        func press(_ characters: String, _ flags: NSEvent.ModifierFlags) throws {
+            let event = try #require(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: flags,
+                    timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                    characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: 48))
+            view.keyDown(with: event)
+        }
+        try press("\t", [])
+        try press("\u{19}", .shift)
+        try press("\t", .control)
+        view.optionKey = .both
+        try press("\t", .option)
+        #expect(sent == ["<Tab>", "<S-Tab>", "<C-Tab>", "<M-Tab>"])
+        #expect(window.firstResponder === view, "Tab stays in the editor instead of moving key focus")
+    }
+
     @Test func textInputClientCommitsExactlyOnceAndCancelsLocally() {
         _ = NSApplication.shared
         let view = EditorView(demo: false, scale: 2)

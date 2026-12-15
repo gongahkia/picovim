@@ -30,8 +30,8 @@ lazy.nvim, Telescope (with plenary), Snacks, nvim-tree, Neo-tree (with nui), Oil
 | # | Plugin | Usage rank | Owner | Surfaces | Status |
 | --- | --- | --- | --- | --- | --- |
 | 1 | nvim-lspconfig, mason.nvim, mason-lspconfig | 2, 12 | yes | D F T | Done 15 Dec 2026, no defects |
-| 2 | LuaSnip, friendly-snippets, cmp_luasnip | 10, 14 | yes | K X | Next |
-| 3 | nvim-autopairs | 16 | yes | K | |
+| 2 | LuaSnip, friendly-snippets, cmp_luasnip | 10, 14 | yes | K X | Done 16 Dec 2026, no defects |
+| 3 | nvim-autopairs | 16 | yes | K | Next |
 | 4 | Comment.nvim | 29 | yes | K | |
 | 5 | indent-blankline | 24 | yes | X | |
 | 6 | Colour schemes (catppuccin, tokyonight, kanagawa, gruvbox, rose-pine, nord) and transparent.nvim | 22, 27, 59, 60, 66 | yes | H | |
@@ -66,3 +66,10 @@ A plugin's row is finished when all of these hold:
 - The pinned `lspconfig` scenario replaces only lua_ls's command, so attachment proves lspconfig's filetypes and root markers work. The diagnostic, sign and a bordered hover follow.
 - F, T: the pinned `mason` scenario opens and closes the Mason window offline and finds mason's `bin` directory on Neovim's `PATH`, which `:terminal` and jobs inherit. A Finder launch already passes the login `PATH` into Neovim (checked on hardware the same day), so tools mason installs and those from the shell both resolve.
 - Results on Neovim 0.12.4 (Intel MacBook, macOS 15.8.3): 15/15 pinned interactions in both native and composed UI modes, and 4/4 plugin surface tests. No PicoVim defect found. The 0.10 legacy path and 0.11, 0.13 still need the Linux matrix.
+
+**LuaSnip, friendly-snippets, cmp_luasnip (16 December 2026).** Pinned LuaSnip `8f449f0`, friendly-snippets `7a1c9f7` and cmp_luasnip `98d9cb5`. LuaSnip supports Neovim 0.9 and later, so no legacy pin is needed.
+
+- K: a native test builds real AppKit key events and checks Tab, Shift-Tab (which macOS reports as a back-tab character), Ctrl-Tab and Option-Tab reach Neovim as `<Tab>`, `<S-Tab>`, `<C-Tab>` and `<M-Tab>`, and that Tab never moves key focus out of the editor.
+- The pinned `luasnip` scenario loads friendly-snippets' Lua snippets, completes `forp` through nvim-cmp and expands it. The first placeholder is in Select mode (Neovim reports the visual cursor to the UI). Typing replaces each placeholder, Tab and Shift-Tab jump forwards and back, and the body is indented with the buffer's settings.
+- LuaSnip runs `silent! foldopen!` on each jump, which leaves `E490: No fold found` in `v:errmsg` in a buffer without folds, in a terminal too. Nothing is shown. The test clears only that message.
+- Results on Neovim 0.12.4: 16/16 pinned interactions in native and composed modes, full suite 168/168. No PicoVim defect found.
