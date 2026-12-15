@@ -29,6 +29,7 @@ Set `PICOVIM_COMMAND_KEYS=neovim` before launching to send Command chords to map
 | ⇧⌘N | Open another window with its own Neovim, in the front window's folder and environment. |
 | ⌘+ / ⌘− / ⌘0, pinch | Zoom the front window's font by a point, or reset it. The text scales smoothly from its old size and Neovim's grid resizes to fit. A trackpad pinch zooms a point per step. |
 | ⇧⌘P | Open the [command palette](#command-palette). Also in **View ▸ Command Palette…**. |
+| ⇧⌘X | Open [Packages](#packages). Also in **View ▸ Packages…** and the palette. |
 | ⌃⌘F / ⌘, | Enter full screen, or open Settings. |
 
 Quit closes windows one at a time through the same protected path. The first refusal stops it and leaves that window and any remaining windows open. Windows already closed stay closed.
@@ -56,6 +57,17 @@ PicoVim refuses Neovim options that would replace the embedded UI, such as `--he
 - **Any Ex command.** Start with `:` to run a command line. Neovim's own completion fills the list and Tab accepts the chosen line.
 
 Commands run as if typed. Errors appear as one line in Neovim's message area.
+
+## Packages
+
+⇧⌘X opens a native panel listing what your plugin managers manage. It reads lazy.nvim, Neovim 0.12's `vim.pack` and mason.nvim through their own Lua functions and changes nothing by looking.
+
+- **Plugins.** lazy.nvim and `vim.pack` plugins with their commit and source, and whether each is loaded, loaded on demand, working, failed (with the error on the row) or has an update after a check. Check, Update All, Sync and Clean run lazy.nvim's own commands with its window closed. A row with an update has its own Update button. Update vim.pack appears when `vim.pack` manages something.
+- **Tools.** mason.nvim's installed tools with their version, an Update button when mason knows a newer one, and Uninstall. Search finds every tool mason can install; until something is installed, all are listed.
+- **Keyboard.** ↑↓ choose, Return updates or installs the chosen row (never uninstalls), ⌘1 and ⌘2 switch section, Escape clears the search and then closes.
+- **The managers' own windows stay.** Open :Lazy and Open :Mason close the panel and open the plugin's window. `:Lazy` and `:Mason` work as before.
+
+The list refreshes every 3 seconds, and faster while something is working. Without lazy.nvim or mason the panel says so.
 
 ## Settings
 

@@ -205,6 +205,34 @@ function setup.mason()
   })
   require('mason-lspconfig').setup(modern_lsp and {automatic_enable=false} or {})
 end
+function setup.packages()
+  -- Real lazy.nvim and mason with local plugins and an offline registry
+  -- whose tool builds with a shell command, for the native Packages panel.
+  load('lazy.nvim', 'mason.nvim')
+  require('lazy').setup({
+    {dir=root .. '/oil.nvim', name='oil.nvim', cmd='Oil', opts={default_file_explorer=false}},
+    {dir=root .. '/nvim-autopairs', name='nvim-autopairs'},
+  }, {
+    install={missing=false}, checker={enabled=false}, change_detection={enabled=false},
+    pkg={enabled=false}, rocks={enabled=false}, readme={enabled=false},
+  })
+  package.preload['picovim-mason-registry'] = function()
+    return {picotool='picovim-mason-picotool', picolint='picovim-mason-picolint'}
+  end
+  for _, name in ipairs({'picotool', 'picolint'}) do
+    package.preload['picovim-mason-' .. name] = function()
+      return {
+        name=name, description='PicoVim fixture tool', homepage='https://example.invalid',
+        licenses={'MIT'}, languages={'Lua'}, categories={'Formatter'},
+        source={id='pkg:generic/picovim/' .. name .. '@1.2.0',
+                build={run='printf "#!/bin/sh\\necho ' .. name .. '\\n" > ' .. name .. ' && chmod +x ' .. name}},
+        bin={[name]=name},
+      }
+    end
+  end
+  require('mason').setup({registries={'lua:picovim-mason-registry'}})
+  require('mason-registry').refresh()
+end
 function setup.lazy()
   load('lazy.nvim')
   require('lazy').setup({

@@ -32,6 +32,7 @@ Run `:vsplit` and change a line. Both views of the file should update. Switch wo
 | 🔌 **Plugin windows** | Neovim draws floating windows into the same grid. An integration test opens and dismisses one from a Lua plugin. |
 | 💾 **Unsaved changes** | If Neovim refuses a normal quit, the session stays open with your edits intact. |
 | 🔎 **Command palette** | **⇧⌘P** searches PicoVim's menu commands, your config, plugin managers such as lazy.nvim and Mason, your own commands and described keymaps. Start with `:` to run any Ex command with Neovim's completion. |
+| 📦 **Packages** | **⇧⌘X** lists lazy.nvim, `vim.pack` and mason.nvim packages natively: what is loaded, failing or out of date, with Check, Update, Sync, Clean, Install and Uninstall through the managers' own functions. `:Lazy` and `:Mason` still work. |
 | ✨ **Motion** | The cursor glides with a short trail and blinks as `guicursor` says. Zoom scales smoothly, a trackpad pinch zooms too, and tabs grow, collapse and slide. Reduce Motion turns it off. |
 | 🎛️ **Looks like your terminal** | On first launch PicoVim adopts your Ghostty font, weight, size, padding, opacity and theme background. Translucent windows blur the desktop, and transparent.nvim shows your theme colour instead of black. |
 
