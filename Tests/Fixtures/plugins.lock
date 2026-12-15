@@ -15,6 +15,12 @@ Saghen/blink.cmp 78336bc89ee5365633bcf754d93df01678b5c08f
 lewis6991/gitsigns.nvim 851a051e2bd2caba97e23314c68d69f1b1cf5d19
 nvim-treesitter/nvim-treesitter 04f17886f75416dfdc25374c950a52c63f0e98fe
 nvim-tree/nvim-web-devicons ff24e6b2dca4468aceb55418aa6938273dadb8eb
-# Compatibility pins for Neovim 0.10 (Gitsigns) and pre-0.12 (Tree-sitter).
+neovim/nvim-lspconfig e9e80b9682822afeadcc25d4aa44b574bddcf975
+mason-org/mason.nvim 2a6940af80375532e5e9e7c1f2fc6319a1b7a69d
+mason-org/mason-lspconfig.nvim 761d376b5fbe6b21f659432ffadc1205c660176c
+# Compatibility pins for Neovim 0.10 (Gitsigns, lspconfig v2.5.0, mason-lspconfig v1.32.0)
+# and pre-0.12 (Tree-sitter). lspconfig's newest revision needs 0.11.3.
 lewis6991/gitsigns.nvim 7010000889bfb6c26065e0b0f7f1e6aa9163edd9 gitsigns-legacy
 nvim-treesitter/nvim-treesitter 42fc28ba918343ebfd5565147a42a26580579482 treesitter-legacy
+neovim/nvim-lspconfig 5bfcc89fd155b4ffc02d18ab3b7d19c2d4e246a7 lspconfig-legacy
+mason-org/mason-lspconfig.nvim 1a31f824b9cd5bc6f342fc29e9a53b60d74af245 mason-lspconfig-legacy

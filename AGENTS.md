@@ -1,6 +1,6 @@
 # PicoVim engineering guide
 
-Start with the [living handoff](docs/handoff.md) and [MacBook acceptance guide](docs/macos-acceptance.md). The handoff sets the next task. The [roadmap](docs/roadmap.md) defines when a milestone is done.
+Start with the [living handoff](docs/handoff.md) and [MacBook acceptance guide](docs/macos-acceptance.md). The handoff sets the next task. The [roadmap](docs/roadmap.md) defines when a milestone is done. The [plugin queue](docs/plugins.md) orders plugin-by-plugin work and defines when each plugin is done.
 
 ## Resuming work
 
