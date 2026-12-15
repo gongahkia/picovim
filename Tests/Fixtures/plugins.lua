@@ -67,6 +67,22 @@ function setup.luasnip()
   vim.keymap.set({'i','s'}, '<Tab>', function() ls.jump(1) end)
   vim.keymap.set({'i','s'}, '<S-Tab>', function() ls.jump(-1) end)
 end
+function setup.autopairs()
+  load('nvim-cmp', 'nvim-autopairs')
+  local cmp = require('cmp')
+  -- A function candidate, so confirming it lets autopairs add the brackets.
+  cmp.register_source('pico_function', {complete=function(_, _, callback)
+    callback({{label='PicoFunc', kind=require('cmp.types').lsp.CompletionItemKind.Function}})
+  end})
+  cmp.setup({
+    completion={autocomplete=false}, sources={{name='pico_function'}},
+    mapping={['<C-Space>']=cmp.mapping.complete(),['<CR>']=cmp.mapping.confirm({select=true})},
+  })
+  require('nvim-autopairs').setup({fast_wrap={}})
+  cmp.event:on('confirm_done', require('nvim-autopairs.completion.cmp').on_confirm_done())
+  -- Fast wrap labels use Search; a distinct colour lets the test find them.
+  api.nvim_set_hl(0, 'Search', {fg='#000000', bg='#ff00ff'})
+end
 function setup.mason()
   load('mason.nvim', modern_lsp and 'nvim-lspconfig' or 'lspconfig-legacy',
        modern_lsp and 'mason-lspconfig.nvim' or 'mason-lspconfig-legacy')

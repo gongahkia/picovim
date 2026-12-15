@@ -19,7 +19,7 @@ Use the [handoff](handoff.md) for current results and the next task. Implementat
 | M4B | Optional native workspaces, overflow, move, close and custom tabline fallback. | Hosted button and window tests passed. Verify clicks, keyboard sync and retained focus/layout after switches. Keep composed UI as default. |
 | M4C | Optional split-local file strips reserving space in grid 1. | Geometry and Mac drawing tests passed. Inspect shared edits, mixed splits, spare space, overlays and clicks. Prefer `--workspaces` or `--no-tabs` on conflict. Revisit multigrid only for demonstrated gaps. |
 | M5A | Composed plugin UI, built-in LSP hover, Tree-sitter, completion and command-line fixtures. | Offline integrations passed. Compare real overlays, input and dismissal with terminal Neovim. Keep plugin UI in Neovim. |
-| M5B | [13 pinned interactions](testing.md#plugin-compatibility) in both tab policies on Linux and hosted Mac. 16 since December 2026, with the [plugin queue](plugins.md) setting the order of further work. | Exercise the daily plugin set on real projects. Record revisions, actions, visual results and any fallback. Add focused reproductions for conflicts. Coverage remains specific to tested workflows. |
+| M5B | [13 pinned interactions](testing.md#plugin-compatibility) in both tab policies on Linux and hosted Mac. 17 since December 2026, with the [plugin queue](plugins.md) setting the order of further work. | Exercise the daily plugin set on real projects. Record revisions, actions, visual results and any fallback. Add focused reproductions for conflicts. Coverage remains specific to tested workflows. |
 
 ## Desktop acceptance
 
