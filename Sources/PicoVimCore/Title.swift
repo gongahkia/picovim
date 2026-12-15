@@ -49,7 +49,11 @@ extension NeovimSession {
           vim.schedule(function()
             pending = false
             if vim.v.exiting ~= vim.NIL then return end
+            -- Floating pickers and prompts (Telescope, Lazy, Mason) keep the
+            -- title of the file underneath.
+            if api.nvim_win_get_config(0).relative ~= '' then return end
             local buf = api.nvim_get_current_buf()
+            if vim.bo[buf].buftype == 'prompt' then return end
             local name = api.nvim_buf_get_name(buf)
             if name ~= '' and vim.bo[buf].buftype == '' then name = vim.fn.fnamemodify(name, ':p') end
             local title = { path = name, kind = vim.bo[buf].buftype, modified = vim.bo[buf].modified,

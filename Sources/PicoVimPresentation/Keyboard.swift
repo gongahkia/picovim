@@ -99,9 +99,23 @@ package struct KeyStroke: Sendable {
         self.isRepeat = isRepeat
     }
 
-    package func route(nativeShortcuts: Bool = true) -> KeyRoute {
+    package func route(nativeShortcuts: Bool = true, optionAsMeta: Bool = false) -> KeyRoute {
         if let name = key.name { return .notation("<\(modifiers.notation)\(name)>") }
         guard key == .character else { return .system }
+        if optionAsMeta, modifiers.contains(.option), modifiers.isDisjoint(with: [.control, .command]),
+            base.unicodeScalars.count == 1, let scalar = base.unicodeScalars.first, scalar.value >= 32
+        {
+            // The layout's unmodified character, case kept, so <M-A> is Option-Shift-A.
+            let name =
+                switch base {
+                case " ": "Space"
+                case "<": "LT"
+                case "\\": "Bslash"
+                case "|": "Bar"
+                default: base
+                }
+            return .notation("<M-\(name)>")
+        }
         if modifiers.isDisjoint(with: [.control, .command]) {
             // The layout and input method resolve printable Shift and Option.
             return .text(text)
@@ -114,7 +128,8 @@ package struct KeyStroke: Sendable {
             if ["h", "m", "q", "w", ",", " "].contains(lower) { return .system }
             // View zoom, New Window and Full Screen belong to the menus.
             if modifiers.isSubset(of: [.command, .shift]), ["=", "+", "-", "0"].contains(lower) { return .system }
-            if modifiers == [.command, .shift], lower == "n" { return .system }
+            // New Window and Command Palette.
+            if modifiers == [.command, .shift], ["n", "p"].contains(lower) { return .system }
             if modifiers == [.command, .control], lower == "f" { return .system }
         }
         let name: String

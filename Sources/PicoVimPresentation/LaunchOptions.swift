@@ -234,8 +234,43 @@ package struct Preferences: Equatable, Sendable {
     package var shellEnvironment = true
     package var openFiles = OpenTarget.newWindow
     package var quitWithLastWindow = true
+    /// Regular, or a heavier or lighter face of the same family.
+    package var fontWeight = FontWeight.regular
+    /// Space between the grid and the window edge, in points.
+    package var padding = 4.0
+    /// 1 is opaque. Lower values show the desktop through default backgrounds.
+    package var opacity = 1.0
+    package var blur = true
+    /// `#rrggbb` drawn when Neovim reports no background, as with
+    /// transparent.nvim. Empty keeps black.
+    package var background = ""
+    package var cursorAnimation = true
+    package var cursorDuration = 0.12
+    package var cursorTrail = 0.7
+    /// Option sends Meta (`<M-x>`) instead of composing special characters.
+    package var optionAsMeta = false
 
     package static let fontSizes = 6.0...96.0
+    package static let paddings = 0.0...40.0
+    package static let opacities = 0.3...1.0
+
+    package enum FontWeight: String, Sendable, CaseIterable {
+        case light, regular, medium, semibold, bold
+    }
+
+    package var cursorMotion: CursorMotion {
+        cursorAnimation ? CursorMotion(duration: cursorDuration, trail: cursorTrail) : .off
+    }
+
+    /// The background as RGB, if valid.
+    package var backgroundRGB: Int? { Self.rgb(background) }
+
+    package static func rgb(_ text: String) -> Int? {
+        var hex = text.trimmingCharacters(in: .whitespaces)
+        if hex.hasPrefix("#") { hex.removeFirst() }
+        guard hex.count == 6, let value = Int(hex, radix: 16) else { return nil }
+        return value
+    }
 
     package init() {}
 
@@ -253,6 +288,23 @@ package struct Preferences: Equatable, Sendable {
         if defaults.object(forKey: Stored.quitWithLastWindow) != nil {
             quitWithLastWindow = defaults.bool(forKey: Stored.quitWithLastWindow)
         }
+        if let value = defaults.string(forKey: Stored.fontWeight).flatMap(FontWeight.init) { fontWeight = value }
+        func number(_ key: String, in range: ClosedRange<Double>) -> Double? {
+            guard defaults.object(forKey: key) != nil else { return nil }
+            let value = defaults.double(forKey: key)
+            return range.contains(value) ? value : nil
+        }
+        func flag(_ key: String) -> Bool? { defaults.object(forKey: key) == nil ? nil : defaults.bool(forKey: key) }
+        padding = number(Stored.padding, in: Self.paddings) ?? padding
+        opacity = number(Stored.opacity, in: Self.opacities) ?? opacity
+        blur = flag(Stored.blur) ?? blur
+        if let value = defaults.string(forKey: Stored.background), value.isEmpty || Self.rgb(value) != nil {
+            background = value
+        }
+        cursorAnimation = flag(Stored.cursorAnimation) ?? cursorAnimation
+        cursorDuration = number(Stored.cursorDuration, in: 0.01...1) ?? cursorDuration
+        cursorTrail = number(Stored.cursorTrail, in: 0...1) ?? cursorTrail
+        optionAsMeta = flag(Stored.optionAsMeta) ?? optionAsMeta
     }
 
     package func save(to defaults: UserDefaults) {
@@ -264,6 +316,15 @@ package struct Preferences: Equatable, Sendable {
         defaults.set(shellEnvironment, forKey: Stored.shellEnvironment)
         defaults.set(openFiles.rawValue, forKey: Stored.openFiles)
         defaults.set(quitWithLastWindow, forKey: Stored.quitWithLastWindow)
+        defaults.set(fontWeight.rawValue, forKey: Stored.fontWeight)
+        defaults.set(padding, forKey: Stored.padding)
+        defaults.set(opacity, forKey: Stored.opacity)
+        defaults.set(blur, forKey: Stored.blur)
+        defaults.set(background, forKey: Stored.background)
+        defaults.set(cursorAnimation, forKey: Stored.cursorAnimation)
+        defaults.set(cursorDuration, forKey: Stored.cursorDuration)
+        defaults.set(cursorTrail, forKey: Stored.cursorTrail)
+        defaults.set(optionAsMeta, forKey: Stored.optionAsMeta)
     }
 
     /// `PICOVIM_COMMAND_KEYS=neovim`, or `mac` (also `native`), overrides the setting.
@@ -290,5 +351,14 @@ package struct Preferences: Equatable, Sendable {
         static let shellEnvironment = "ShellEnvironment"
         static let openFiles = "OpenFiles"
         static let quitWithLastWindow = "QuitWithLastWindow"
+        static let fontWeight = "FontWeight"
+        static let padding = "Padding"
+        static let opacity = "Opacity"
+        static let blur = "Blur"
+        static let background = "Background"
+        static let cursorAnimation = "CursorAnimation"
+        static let cursorDuration = "CursorDuration"
+        static let cursorTrail = "CursorTrail"
+        static let optionAsMeta = "OptionAsMeta"
     }
 }

@@ -10,11 +10,26 @@ package struct Typography: Equatable, Sendable {
     package var name: String
     package var size: Double
     package var zoom: Double
+    /// NSFontManager weight: 3 light, 5 regular, 6 medium, 8 semibold, 9 bold.
+    package var weight: Int
+    package var padding: Double
 
-    package init(name: String = "", size: Double = 14, zoom: Double = 0) {
+    package init(name: String = "", size: Double = 14, zoom: Double = 0, weight: Int = 5, padding: Double = 4) {
         self.name = name
         self.size = size
         self.zoom = zoom
+        self.weight = min(max(weight, 1), 14)
+        self.padding = min(max(padding.isFinite ? padding : 4, 0), 40)
+    }
+
+    package static func weight(_ value: Preferences.FontWeight) -> Int {
+        switch value {
+        case .light: 3
+        case .regular: 5
+        case .medium: 6
+        case .semibold: 8
+        case .bold: 9
+        }
     }
 }
 
@@ -83,14 +98,29 @@ final class GridFont {
         }
         if !typography.name.isEmpty { families.append(typography.name) }
         let size = CGFloat(min(range.upperBound, max(range.lowerBound, pointSize + typography.zoom)))
+        let manager = NSFontManager.shared
         for family in families {
+            // A weighted face of the family first, so "Medium" works with a family name.
+            if typography.weight != 5,
+                let weighted = manager.font(withFamily: family, traits: [], weight: typography.weight, size: size)
+            {
+                return weighted
+            }
             if let selected = NSFont(name: family, size: size)
-                ?? NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: size)
+                ?? manager.font(withFamily: family, traits: [], weight: 5, size: size)
             {
                 return selected
             }
         }
-        return NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
+        let system: NSFont.Weight =
+            switch typography.weight {
+            case ...3: .light
+            case 6: .medium
+            case 7...8: .semibold
+            case 9...: .bold
+            default: .regular
+            }
+        return NSFont.monospacedSystemFont(ofSize: size, weight: system)
     }
 
     private func clusterFont(_ text: String, face: Int) -> CTFont {
@@ -104,11 +134,11 @@ final class GridFont {
         return symbols as CTFont
     }
 
-    func metrics(scale: CGFloat, lineSpace: Int) -> GridGeometry {
+    func metrics(scale: CGFloat, lineSpace: Int, padding: Double = 4) -> GridGeometry {
         let font = faces[0].font
         return GridGeometry(
             advance: advance, ascent: CTFontGetAscent(font), descent: CTFontGetDescent(font),
-            leading: CTFontGetLeading(font) + 1, scale: scale, lineSpace: lineSpace)
+            leading: CTFontGetLeading(font) + 1, scale: scale, lineSpace: lineSpace, inset: CGFloat(padding))
     }
 
     /// Position every ASCII glyph explicitly. Font advances, kerning and

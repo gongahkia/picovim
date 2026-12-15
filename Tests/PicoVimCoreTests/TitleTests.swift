@@ -76,9 +76,15 @@ struct EditorTitleNeovimTests {
             _ = try await editor.lua("vim.api.nvim_buf_set_lines(0, 0, 0, false, {'x'})")
             _ = try await next("modified") { $0.modified && name($0.path) == "second.md" }
 
+            // A floating window keeps the title of the file underneath.
+            _ = try await editor.lua(
+                "local b = vim.api.nvim_create_buf(false, true); vim.api.nvim_open_win(b, true, {relative='editor', row=1, col=1, width=10, height=2})"
+            )
+            _ = try await editor.lua("vim.cmd('close')")
             _ = try await editor.lua("vim.cmd('enew')")
             let unnamed = try await next("unnamed buffer") { $0.path.isEmpty }
             #expect(!unnamed.isFile)
+            #expect(await recorder.count(where: { $0.path.isEmpty }) == 1, "the float sent no title")
         } catch {
             try? await editor.discardFixture()
             throw error
@@ -89,7 +95,12 @@ struct EditorTitleNeovimTests {
 
 private actor TitleRecorder {
     private var titles: [EditorTitle] = []
-    func append(_ title: EditorTitle) { titles.append(title) }
+    private var all: [EditorTitle] = []
+    func append(_ title: EditorTitle) {
+        titles.append(title)
+        all.append(title)
+    }
+    func count(where matching: (EditorTitle) -> Bool) -> Int { all.filter(matching).count }
     /// Removes and returns the first match, dropping everything before it.
     func take(_ matching: (EditorTitle) -> Bool) -> EditorTitle? {
         guard let index = titles.firstIndex(where: matching) else { return nil }

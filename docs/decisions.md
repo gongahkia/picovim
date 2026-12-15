@@ -71,6 +71,12 @@ The Mac renderer handles common `guifont` names and point sizes. Full option esc
 - Build Open Recent from `NSDocumentController.recentDocumentURLs` instead of the private menu name AppKit's nibs use.
 - Draw the icon in code at packaging time so the repository holds no binary artwork and the design stays original.
 
+- Animate the cursor as four independently eased corners, as Neovide does, but drive it with a one-shot `Timer` only while it moves or blinks. macOS 13 has no `NSView` display link and an always-running link would cost battery on an idle editor.
+- Zoom changes the real font immediately and animates a layer transform from the old scale. Interpolating the font size would resize Neovim's grid on every frame.
+- Translucency applies to default-background cells only, like Ghostty's `background-opacity-cells`. Painting every cell translucent made highlighted text hard to read.
+- The palette lists menu items found at open time instead of a second command registry, and Neovim items from one read-only request. It never edits configuration: Edit Neovim Config opens the file in Neovim like any other.
+- Option stays a text key by default because accented input matters more than `<M-…>` for most layouts. Ghostty and iTerm make the same choice.
+
 ## Design research
 
 - [Nvmm](https://github.com/sfsam/Nvmm) illustrates native presentation, a helper CLI and buffer-oriented workflows. Preserve distinct workspace and file controls in PicoVim.

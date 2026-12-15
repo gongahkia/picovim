@@ -19,6 +19,24 @@ public struct Frame: Sendable, Equatable {
         public let shape: Shape
         public let percentage: Int
         public let highlight: Int
+        /// 'guicursor' blink timings in milliseconds. Zero means no blinking.
+        public let blinkWait: Int
+        public let blinkOn: Int
+        public let blinkOff: Int
+
+        public init(
+            shape: Shape, percentage: Int, highlight: Int, blinkWait: Int = 0, blinkOn: Int = 0, blinkOff: Int = 0
+        ) {
+            self.shape = shape
+            self.percentage = percentage
+            self.highlight = highlight
+            self.blinkWait = blinkWait
+            self.blinkOn = blinkOn
+            self.blinkOff = blinkOff
+        }
+
+        /// Neovim blinks only when all three timings are positive.
+        public var blinks: Bool { blinkWait > 0 && blinkOn > 0 && blinkOff > 0 }
 
         static let block = Self(shape: .block, percentage: 100, highlight: 0)
     }
@@ -206,7 +224,10 @@ struct LineGrid {
         guard percent >= 0, highlight >= 0 else { throw NeovimError.malformed("cursor style") }
         // Neovim accepts e.g. ver150. Preserve its value and clip at draw time.
         // A block generally arrives with percentage zero. Some modes have no shape fields.
-        return .init(shape: shape, percentage: shape == .block || percent == 0 ? 100 : percent, highlight: highlight)
+        func timing(_ key: String) throws -> Int { max(0, min(60_000, try info[key]?.number ?? 0)) }
+        return .init(
+            shape: shape, percentage: shape == .block || percent == 0 ? 100 : percent, highlight: highlight,
+            blinkWait: try timing("blinkwait"), blinkOn: try timing("blinkon"), blinkOff: try timing("blinkoff"))
     }
 
     private mutating func scroll(_ args: [Value]) throws {

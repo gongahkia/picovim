@@ -8,8 +8,20 @@ final class TabStrip: NSView {
     private var projection: WorkspaceProjection?
     private var split: EditorState.Window?
     private var viewport = TabViewport()
-    private var slots: [TabButton] = []
+    /// Buttons by workspace or buffer handle, so a tab keeps its view as
+    /// neighbours open, close or move, and can animate in and out.
+    private var buttons: [AnyHashable: TabButton] = [:]
+    private var order: [AnyHashable] = []
+    private let indicator = NSView()
+    private var laidOutWidth: CGFloat?
     private var scroll: CGFloat = 0
+
+    /// Tab motion is short and skipped for Reduce Motion and live resizing.
+    private var animates: Bool {
+        !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && window?.inLiveResize != true
+            && laidOutWidth == bounds.width
+    }
+    private static let duration = 0.18
     private lazy var previous = tool("chevron.left", "Previous tabs", #selector(back))
     private lazy var next = tool("chevron.right", "Next tabs", #selector(forward))
     private lazy var create = tool("plus", "New Workspace", #selector(newWorkspace))
@@ -26,6 +38,23 @@ final class TabStrip: NSView {
         button.contentTintColor = .secondaryLabelColor
         addSubview(button)
         return button
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        indicator.wantsLayer = true
+        indicator.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+        indicator.isHidden = true
+        addSubview(indicator)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { return nil }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        indicator.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
     }
 
     func update(_ projection: WorkspaceProjection?, split: EditorState.Window? = nil) {
@@ -47,10 +76,14 @@ final class TabStrip: NSView {
     override func layout() {
         super.layout()
         guard let projection else {
-            for item in slots { item.removeFromSuperview() }
-            slots.removeAll()
+            for item in buttons.values { item.removeFromSuperview() }
+            buttons.removeAll()
+            order.removeAll()
+            indicator.isHidden = true
             return
         }
+        let animated = animates
+        defer { laidOutWidth = bounds.width }
         let active: Int?
         let count: Int
         if let split {
@@ -71,36 +104,91 @@ final class TabStrip: NSView {
         previous.isEnabled = viewport.canScrollLeft
         next.isEnabled = viewport.canScrollRight
 
-        while slots.count > viewport.visible.count { slots.removeLast().removeFromSuperview() }
-        for (position, index) in viewport.visible.enumerated() {
-            if position == slots.count {
-                let item = TabButton(frame: .zero)
-                item.submit = { [weak self] action in self?.submit(action) }
-                addSubview(item)
-                slots.append(item)
-            }
-            let item = slots[position]
-            let left = (CGFloat(position) * viewport.width).rounded()
-            let right = (CGFloat(position + 1) * viewport.width).rounded()
-            item.frame = CGRect(x: left, y: 0, width: right - left, height: bounds.height)
-            if let split {
-                let buffer = projection.files[index]
-                let title = projection.title(for: buffer.id)
-                item.configure(
-                    title: buffer.readOnly ? "[RO] " + title : title,
-                    detail: buffer.name.isEmpty ? title : buffer.name,
-                    active: active == index, modified: buffer.modified,
-                    select: .show(buffer.id, in: split.id), close: .closeFile(buffer.id, in: split.id),
-                    restriction: projection.closeRestriction(buffer, in: split.id))
-                continue
-            }
-            let tab = projection.tabs[index]
-            item.configure(
-                title: tab.title, detail: "Workspace \(index+1) · \(tab.title)",
-                active: active == index, modified: tab.modified,
-                select: .select(tab.id), close: .close(tab.id),
-                restriction: projection.tabs.count > 1 ? nil : "Use Close Window for the last workspace.")
+        func key(_ index: Int) -> AnyHashable {
+            split == nil ? AnyHashable(projection.tabs[index].id) : AnyHashable(projection.files[index].id)
         }
+        let visible = viewport.visible.map(key)
+        let wanted = Set(visible)
+        var activeFrame: CGRect?
+
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = animated ? Self.duration : 0
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            context.allowsImplicitAnimation = animated
+
+            // Closing tabs collapse towards their left edge and fade.
+            for (id, item) in buttons where !wanted.contains(id) {
+                buttons[id] = nil
+                guard animated else {
+                    item.removeFromSuperview()
+                    continue
+                }
+                item.isEnabled = false
+                var collapsed = item.frame
+                collapsed.size.width = 0
+                item.animator().frame = collapsed
+                item.animator().alphaValue = 0
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.duration) { [weak item] in
+                    item?.removeFromSuperview()
+                }
+            }
+
+            for (position, index) in viewport.visible.enumerated() {
+                let id = visible[position]
+                let left = (CGFloat(position) * viewport.width).rounded()
+                let right = (CGFloat(position + 1) * viewport.width).rounded()
+                let frame = CGRect(x: left, y: 0, width: right - left, height: bounds.height)
+                let item: TabButton
+                if let existing = buttons[id] {
+                    item = existing
+                    (animated ? item.animator() : item).frame = frame
+                } else {
+                    item = TabButton(frame: frame)
+                    item.submit = { [weak self] action in self?.submit(action) }
+                    addSubview(item, positioned: .below, relativeTo: indicator)
+                    buttons[id] = item
+                    if animated && !order.isEmpty {
+                        // New tabs grow from nothing at their slot.
+                        item.frame = CGRect(x: left, y: 0, width: 0, height: bounds.height)
+                        item.alphaValue = 0
+                        item.animator().frame = frame
+                        item.animator().alphaValue = 1
+                    }
+                }
+                if active == index { activeFrame = frame }
+                if let split {
+                    let buffer = projection.files[index]
+                    let title = projection.title(for: buffer.id)
+                    item.configure(
+                        title: buffer.readOnly ? "[RO] " + title : title,
+                        detail: buffer.name.isEmpty ? title : buffer.name,
+                        active: active == index, modified: buffer.modified,
+                        select: .show(buffer.id, in: split.id), close: .closeFile(buffer.id, in: split.id),
+                        restriction: projection.closeRestriction(buffer, in: split.id))
+                    continue
+                }
+                let tab = projection.tabs[index]
+                item.configure(
+                    title: tab.title, detail: "Workspace \(index+1) · \(tab.title)",
+                    active: active == index, modified: tab.modified,
+                    select: .select(tab.id), close: .close(tab.id),
+                    restriction: projection.tabs.count > 1 ? nil : "Use Close Window for the last workspace.")
+            }
+
+            // One accent bar glides to the selected tab.
+            if let activeFrame {
+                let bar = CGRect(x: activeFrame.minX, y: bounds.height - 2, width: activeFrame.width, height: 2)
+                if indicator.isHidden {
+                    indicator.frame = bar
+                    indicator.isHidden = false
+                } else {
+                    (animated ? indicator.animator() : indicator).frame = bar
+                }
+            } else {
+                indicator.isHidden = true
+            }
+        }
+        order = visible
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -170,8 +258,19 @@ private final class TabButton: NSButton {
         self.restriction = restriction
         closeButton.isEnabled = restriction == nil
         closeButton.toolTip = restriction ?? "Close"
-        closeButton.frame = CGRect(x: bounds.width - 23, y: (bounds.height - 18) / 2, width: 18, height: 18)
+        placeClose()
         updateHover()
+    }
+
+    // Follows the frame while it animates.
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        placeClose()
+    }
+
+    private func placeClose() {
+        closeButton.frame = CGRect(x: bounds.width - 23, y: (bounds.height - 18) / 2, width: 18, height: 18)
+        closeButton.isHidden = !(active || hovered) || bounds.width < 64
     }
 
     override func updateTrackingAreas() {
@@ -209,10 +308,6 @@ private final class TabButton: NSButton {
         }
         NSColor.separatorColor.setFill()
         CGRect(x: bounds.maxX - 1, y: 5, width: 1, height: max(0, bounds.height - 10)).fill()
-        if active {
-            NSColor.controlAccentColor.setFill()
-            CGRect(x: 0, y: isFlipped ? bounds.height - 2 : 0, width: bounds.width, height: 2).fill()
-        }
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingMiddle
         let label = NSAttributedString(

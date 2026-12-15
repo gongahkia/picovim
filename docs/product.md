@@ -27,7 +27,8 @@ Set `PICOVIM_COMMAND_KEYS=neovim` before launching to send Command chords to map
 | ⌘S / ⌘N / ⌘O | Write the current file, open an empty buffer or edit the picked file in the current split. Use `:write filename` to name a new buffer. |
 | ⌘W / ⌘Q | Close the window or request app termination through the same protected quit path, including during startup. |
 | ⇧⌘N | Open another window with its own Neovim, in the front window's folder and environment. |
-| ⌘+ / ⌘− / ⌘0 | Zoom the front window's font by a point, or reset it. Neovim's grid resizes to fit. |
+| ⌘+ / ⌘− / ⌘0, pinch | Zoom the front window's font by a point, or reset it. The text scales smoothly from its old size and Neovim's grid resizes to fit. A trackpad pinch zooms a point per step. |
+| ⇧⌘P | Open the [command palette](#command-palette). Also in **View ▸ Command Palette…**. |
 | ⌃⌘F / ⌘, | Enter full screen, or open Settings. |
 
 Quit closes windows one at a time through the same protected path. The first refusal stops it and leaves that window and any remaining windows open. Windows already closed stay closed.
@@ -44,9 +45,21 @@ Each window owns one `nvim --embed`. The title bar follows Neovim's current buff
 
 PicoVim refuses Neovim options that would replace the embedded UI, such as `--headless`, `--listen`, `-es` or `--remote`.
 
+## Command palette
+
+⇧⌘P opens a search field over the front window. Type to filter, ↑↓ to choose, Return to run, Escape or a click elsewhere to close. Matching is fuzzy and favours word starts, so `lsy` finds **Lazy: Sync Plugins**.
+
+- **PicoVim.** Every enabled menu command (Settings, New Window, zoom, full screen, Open Recent files and so on), plus New, Next, Previous and Close Workspace.
+- **Neovim.** Edit Neovim Config (`$MYVIMRC`), Browse Config Folder, Find File in Config (with Telescope), Reveal Config in Finder, Check Health, Show Messages, LSP Status and Version.
+- **Plugins.** Shown only when installed: lazy.nvim (open, sync, update, check, clean, profile, health), Mason, packer.nvim, paq, Neovim 0.12's `vim.pack` and Treesitter parser updates.
+- **Your commands and mappings.** Every user command and normal-mode mapping. Mappings with a `desc` read by their description.
+- **Any Ex command.** Start with `:` to run a command line. Neovim's own completion fills the list and Tab accepts the chosen line.
+
+Commands run as if typed. Errors appear as one line in Neovim's message area.
+
 ## Settings
 
-**⌘,** opens a small settings window. Nothing in it writes Neovim configuration.
+**⌘,** opens a small settings window with General, Appearance and Cursor tabs. Nothing in it writes Neovim configuration.
 
 | Setting | Effect |
 | --- | --- |
@@ -57,6 +70,12 @@ PicoVim refuses Neovim options that would replace the embedded UI, such as `--he
 | Environment | Read the login shell's environment for Finder and Dock launches. |
 | Open files in | A new window or the front window, for Finder opens. |
 | Quit when the last window closes | Otherwise the app stays open with its menus. Clicking the Dock icon opens a window. |
+| Option key | Off by default: Option types special characters and dead keys. On: Option chords reach Neovim as `<M-x>`. |
+| Weight and padding | The fallback font's weight, and the space around the grid in points. |
+| Opacity and blur | Below 100%, cells using Neovim's default background let the desktop show through, optionally blurred. Highlighted cells stay opaque. |
+| Background | Drawn where Neovim reports no background, for example with transparent.nvim. Without it those cells are black. |
+| Import from Ghostty | Reads font, size, style, padding, opacity, blur and the theme background from Ghostty's configuration. It only reads files. |
+| Cursor | Animate movement with a trail, its duration and trail length. Shapes and blinking follow `guicursor`. macOS Reduce Motion turns movement off. |
 
 ## Closing a visual file tab
 
