@@ -54,6 +54,19 @@ function setup.lspconfig()
     require('lspconfig').lua_ls.setup({cmd=cmd})
   end
 end
+function setup.luasnip()
+  load('nvim-cmp', 'cmp_luasnip', 'LuaSnip', 'friendly-snippets')
+  local ls, cmp = require('luasnip'), require('cmp')
+  require('luasnip.loaders.from_vscode').load({paths={root .. '/friendly-snippets'}, include={'lua'}})
+  cmp.setup({
+    snippet={expand=function(args) ls.lsp_expand(args.body) end},
+    completion={autocomplete=false}, sources={{name='luasnip'}},
+    mapping={['<C-Space>']=cmp.mapping.complete(),['<CR>']=cmp.mapping.confirm({select=true})},
+  })
+  -- The usual pair: Tab forward and Shift-Tab back through placeholders.
+  vim.keymap.set({'i','s'}, '<Tab>', function() ls.jump(1) end)
+  vim.keymap.set({'i','s'}, '<S-Tab>', function() ls.jump(-1) end)
+end
 function setup.mason()
   load('mason.nvim', modern_lsp and 'nvim-lspconfig' or 'lspconfig-legacy',
        modern_lsp and 'mason-lspconfig.nvim' or 'mason-lspconfig-legacy')

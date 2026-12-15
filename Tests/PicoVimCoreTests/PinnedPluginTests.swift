@@ -11,7 +11,7 @@ private let pluginRoot = ProcessInfo.processInfo.environment["PICOVIM_PLUGIN_ROO
 struct PinnedPluginTests {
     enum Scenario: String, CaseIterable, Sendable {
         case lazy, telescope, snacks, nvimtree, neotree, oil, whichkey, bufferline, lualine, cmp, blink, gitsigns,
-            treesitter, lspconfig, mason
+            treesitter, lspconfig, mason, luasnip
     }
 
     @Test(arguments: Scenario.allCases)
@@ -185,6 +185,32 @@ struct PinnedPluginTests {
             }
             try await editor.input("j")
             _ = try await nextMatch(in: editor.frames, "hover dismissed") { !$0.contains("Hover from PicoVim fixture") }
+            return
+        case .luasnip:
+            try await editor.input("Goforp")
+            _ = try await nextMatch(in: editor.frames, "snippet prefix") { $0.mode == "insert" && $0.contains("forp") }
+            try await editor.input("<C-Space>")
+            _ = try await nextMatch(in: editor.frames, "snippet suggestion") {
+                $0.rows.filter { $0.map(\.text).joined().contains("forp") }.count >= 2
+            }
+            try await editor.input("<CR>")
+            let expanded = try await nextMatch(in: editor.frames, "snippet expanded") {
+                $0.contains("for k, v in pairs(t) do")
+            }
+            // Select mode, which Neovim's UI reports with the visual cursor.
+            #expect(expanded.mode == "visual")
+            #expect(try await editor.lua("return vim.fn.mode()") == .string("s"))
+            // Each placeholder is selected; typing replaces it.
+            try await editor.input("key<Tab>value<Tab>tbl<S-Tab>val<Tab><Tab>print(key)<Esc>")
+            _ = try await nextMatch(in: editor.frames, "snippet filled") {
+                $0.mode == "normal" && $0.contains("for key, val in pairs(tbl) do") && $0.contains("print(key)")
+            }
+            let lines = try await editor.lua("return vim.api.nvim_buf_get_lines(0, 4, -1, false)")
+            #expect(
+                lines == .array([.string("for key, val in pairs(tbl) do"), .string("  print(key)"), .string("end")]))
+            // LuaSnip runs `silent! foldopen!` on every jump, which records E490
+            // in a buffer without folds, in a terminal too. Nothing is shown.
+            _ = try await editor.lua("if vim.v.errmsg:find('^E490') then vim.v.errmsg = '' end")
             return
         case .mason:
             let path = try await editor.lua("return vim.env.PATH")
