@@ -83,6 +83,10 @@ function setup.autopairs()
   -- Fast wrap labels use Search; a distinct colour lets the test find them.
   api.nvim_set_hl(0, 'Search', {fg='#000000', bg='#ff00ff'})
 end
+function setup.comment()
+  load('Comment.nvim')
+  require('Comment').setup()
+end
 function setup.mason()
   load('mason.nvim', modern_lsp and 'nvim-lspconfig' or 'lspconfig-legacy',
        modern_lsp and 'mason-lspconfig.nvim' or 'mason-lspconfig-legacy')

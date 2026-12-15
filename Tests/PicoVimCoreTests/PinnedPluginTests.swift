@@ -11,7 +11,7 @@ private let pluginRoot = ProcessInfo.processInfo.environment["PICOVIM_PLUGIN_ROO
 struct PinnedPluginTests {
     enum Scenario: String, CaseIterable, Sendable {
         case lazy, telescope, snacks, nvimtree, neotree, oil, whichkey, bufferline, lualine, cmp, blink, gitsigns,
-            treesitter, lspconfig, mason, luasnip, autopairs
+            treesitter, lspconfig, mason, luasnip, autopairs, comment
     }
 
     @Test(arguments: Scenario.allCases)
@@ -265,6 +265,38 @@ struct PinnedPluginTests {
                 lines
                     == .array(
                         ["local t = {", "  x = 1", "}", "print()", "(wrap me)", "PicoFunc()"].map { .string($0) }))
+            return
+        case .comment:
+            let original = ["local PicoCandidate = 42", "if true then", "print(PicoCandidate)", "end"]
+            // Type the keys, wait for every changed line to be drawn, then
+            // compare the whole buffer and undo back to the original.
+            func toggle(_ keys: String, _ expected: [String], undo: Int = 1) async throws {
+                try await editor.input(keys)
+                let changed = expected.filter { !original.contains($0) }
+                try #require(!changed.isEmpty)
+                _ = try await nextMatch(in: editor.frames, "after \(keys)") { frame in
+                    frame.mode == "normal" && changed.allSatisfy { frame.contains($0) }
+                }
+                let lines = try await editor.lua("return vim.api.nvim_buf_get_lines(0, 0, -1, false)")
+                #expect(lines == .array(expected.map { .string($0) }), "after \(keys)")
+                try await editor.input(String(repeating: "u", count: undo) + "gg")
+                _ = try await nextMatch(in: editor.frames, "undo \(keys)") { frame in
+                    frame.mode == "normal" && !changed.contains { frame.contains($0) }
+                }
+            }
+            // Comment.nvim replaces Neovim's built-in gc mappings (0.10 and later).
+            let owner = try await editor.lua("return vim.fn.maparg('gcc', 'n', false, true).desc or ''")
+            guard case .string(let description) = owner else { throw NeovimError.malformed("gcc mapping") }
+            #expect(description.contains("Comment"), "gcc belongs to Comment.nvim: \(description)")
+            try await toggle("gcc", ["-- local PicoCandidate = 42"] + original[1...])
+            try await toggle("gccj.", ["-- local PicoCandidate = 42", "-- if true then"] + original[2...], undo: 2)
+            try await toggle("2GVjgc", [original[0], "-- if true then", "-- print(PicoCandidate)", original[3]])
+            try await toggle("2gcc", ["-- local PicoCandidate = 42", "-- if true then"] + original[2...])
+            try await toggle("gcip", original.map { "-- " + $0 })
+            try await toggle("gbc", ["--[[ local PicoCandidate = 42 ]]"] + original[1...])
+            try await toggle("gcoPico note<Esc>", [original[0], "-- Pico note"] + original[1...])
+            let restored = try await editor.lua("return vim.api.nvim_buf_get_lines(0, 0, -1, false)")
+            #expect(restored == .array(original.map { .string($0) }), "every change undone")
             return
         case .mason:
             let path = try await editor.lua("return vim.env.PATH")

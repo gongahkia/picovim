@@ -64,7 +64,7 @@ Git and Homebrew need network access for setup. Python 3 runs the LSP fixture, p
 
 ## Run automated checks
 
-Run from the package root in a logged-in Mac session. Check that `PICOVIM_COMMAND_KEYS` and `PICOVIM_NVIM` are unset unless testing overrides. Start with the full check. It fetches 28 [locked revisions](../Tests/Fixtures/plugins.lock) from GitHub, runs them in temporary profiles and removes the checkouts. The following commands are alternatives.
+Run from the package root in a logged-in Mac session. Check that `PICOVIM_COMMAND_KEYS` and `PICOVIM_NVIM` are unset unless testing overrides. Start with the full check. It fetches 29 [locked revisions](../Tests/Fixtures/plugins.lock) from GitHub, runs them in temporary profiles and removes the checkouts. The following commands are alternatives.
 
 ```sh
 PICOVIM_VERIFY_PLUGINS=1 ./Scripts/verify-macos
