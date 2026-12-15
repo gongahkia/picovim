@@ -453,6 +453,15 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         editor.togglePalette(appEntries: paletteEntries())
     }
 
+    @objc func showPackages(_ sender: Any?) {
+        guard let editor = paletteEditor else {
+            NSSound.beep()
+            return
+        }
+        editor.window?.makeKeyAndOrderFront(nil)
+        editor.togglePackages()
+    }
+
     /// Every enabled menu command, then recent files.
     private func paletteEntries() -> [PaletteEntry] {
         var result: [PaletteEntry] = []
@@ -611,6 +620,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         command(edit, "Select All", .selectAll)
         let view = menu("View")
         item(view, "Command Palette…", #selector(showPalette(_:)), "p", [.command, .shift], target: self)
+        item(view, "Packages…", #selector(showPackages(_:)), "x", [.command, .shift], target: self)
         view.addItem(.separator())
         item(view, "Bigger", #selector(zoomIn(_:)), "=", target: self)
         item(view, "Smaller", #selector(zoomOut(_:)), "-", target: self)

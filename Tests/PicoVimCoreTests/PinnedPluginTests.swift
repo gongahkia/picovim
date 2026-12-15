@@ -13,7 +13,7 @@ struct PinnedPluginTests {
         case lazy, telescope, snacks, nvimtree, neotree, oil, whichkey, bufferline, lualine, cmp, blink, gitsigns,
             treesitter, lspconfig, mason, luasnip, autopairs, comment, ibl, colors, conform, trouble, todo, notify,
             noice, fidget, fugitive, diffview, dap, flash, toggleterm, fzflua, lazygit, zenmode, twilight, undotree,
-            markdown
+            markdown, packages
     }
 
     @Test(arguments: Scenario.allCases)
@@ -57,6 +57,23 @@ struct PinnedPluginTests {
                 print("Plugin \(scenario) failed: \(error), state: \(String(describing:info))")
                 throw error
             }
+        }
+    }
+
+    /// The first package snapshot within 15 seconds that satisfies `predicate`.
+    private func packages(
+        _ editor: NeovimSession, _ label: String, _ predicate: (PackageSnapshot) -> Bool
+    ) async throws -> PackageSnapshot {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(15)
+        while true {
+            let snapshot = try await editor.packageSnapshot()
+            if predicate(snapshot) { return snapshot }
+            guard clock.now < deadline else {
+                Issue.record("Timed out waiting for \(label): \(snapshot.tools)")
+                return snapshot
+            }
+            try await Task.sleep(for: .milliseconds(100))
         }
     }
 
@@ -671,6 +688,39 @@ struct PinnedPluginTests {
             _ = try await nextMatch(in: editor.frames, "folded section") { frame in
                 frame.contains("# Heading") && !frame.contains("Some bold text")
                     && frame.rows.contains { $0.map(\.text).joined().contains("lines") }
+            }
+            return
+        case .packages:
+            // The native Packages panel's snapshot and actions against the real managers.
+            var snapshot = try await editor.packageSnapshot()
+            #expect(snapshot.managers.isSuperset(of: [.lazy, .mason]))
+            let lazy = Dictionary(
+                snapshot.plugins.filter { $0.manager == .lazy }.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
+            let oil = try #require(lazy["oil.nvim"])
+            #expect(oil.installed && oil.onDemand && !oil.loaded && oil.error.isEmpty && !oil.working)
+            #expect(try #require(lazy["nvim-autopairs"]).loaded)
+            #expect(snapshot.tools.map(\.name).sorted() == ["picolint", "picotool"])
+            #expect(snapshot.tools.allSatisfy { !$0.installed && $0.latest == "1.2.0" })
+            try await editor.runPackage(.install(tool: "picotool"))
+            snapshot = try await packages(editor, "picotool installed") {
+                $0.tools.contains { $0.name == "picotool" && $0.installed && !$0.installing }
+            }
+            let tool = try #require(snapshot.tools.first { $0.name == "picotool" })
+            #expect(tool.version == "1.2.0" && !tool.outdated)
+            #expect(
+                try await editor.lua("return vim.fn.system('picotool')") == .string("picotool\n"),
+                "mason's bin folder is on PATH")
+            // lazy.nvim's check runs with its window closed.
+            try await editor.runPackage(.check)
+            // Like lazy.nvim's own window, a failure is final, never working forever.
+            _ = try await packages(editor, "check settled") {
+                $0.plugins.filter { $0.manager == .lazy }.allSatisfy { !$0.working || !$0.error.isEmpty }
+            }
+            #expect(try await editor.lua("return vim.bo.filetype") != .string("lazy"))
+            #expect(try await editor.state().tabpages[0].windows.allSatisfy { !$0.floating })
+            try await editor.runPackage(.uninstall(tool: "picotool"))
+            _ = try await packages(editor, "picotool removed") {
+                $0.tools.allSatisfy { !$0.installed && !$0.installing }
             }
             return
         case .mason:

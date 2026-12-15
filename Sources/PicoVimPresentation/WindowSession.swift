@@ -235,6 +235,23 @@ package final class WindowSession {
         return try? await editor.paletteCatalog()
     }
 
+    /// What the package managers report. nil before Neovim is ready or while
+    /// it is blocked at a prompt.
+    package func packageSnapshot() async -> PackageSnapshot? {
+        guard phase == .running, let editor else { return nil }
+        return try? await editor.packageSnapshot()
+    }
+
+    /// Starts a package action. Returns false before Neovim is ready.
+    @discardableResult
+    package func runPackage(_ action: PackageAction, failed: @escaping () -> Void = {}) -> Bool {
+        guard phase == .running, let editor else { return false }
+        Task { @MainActor in
+            do { try await editor.runPackage(action) } catch { failed() }
+        }
+        return true
+    }
+
     package func completeCommandLine(_ line: String) async -> [String] {
         guard phase == .running, let editor else { return [] }
         return (try? await editor.completeCommandLine(line)) ?? []

@@ -19,7 +19,7 @@ Use the [handoff](handoff.md) for current results and the next task. Implementat
 | M4B | Optional native workspaces, overflow, move, close and custom tabline fallback. | Hosted button and window tests passed. Verify clicks, keyboard sync and retained focus/layout after switches. Keep composed UI as default. |
 | M4C | Optional split-local file strips reserving space in grid 1. | Geometry and Mac drawing tests passed. Inspect shared edits, mixed splits, spare space, overlays and clicks. Prefer `--workspaces` or `--no-tabs` on conflict. Revisit multigrid only for demonstrated gaps. |
 | M5A | Composed plugin UI, built-in LSP hover, Tree-sitter, completion and command-line fixtures. | Offline integrations passed. Compare real overlays, input and dismissal with terminal Neovim. Keep plugin UI in Neovim. |
-| M5B | [13 pinned interactions](testing.md#plugin-compatibility) in both tab policies on Linux and hosted Mac. 39 since December 2026, with the [plugin queue](plugins.md) setting the order of further work. | Exercise the daily plugin set on real projects. Record revisions, actions, visual results and any fallback. Add focused reproductions for conflicts. Coverage remains specific to tested workflows. |
+| M5B | [13 pinned interactions](testing.md#plugin-compatibility) in both tab policies on Linux and hosted Mac. 40 since December 2026, with the [plugin queue](plugins.md) setting the order of further work. | Exercise the daily plugin set on real projects. Record revisions, actions, visual results and any fallback. Add focused reproductions for conflicts. Coverage remains specific to tested workflows. |
 
 ## Desktop acceptance
 
@@ -47,4 +47,4 @@ Still open: signing, notarization, dependency notices and distribution with the 
 
 ## M8 · Optional experiments after V1
 
-Evaluate a specific benefit before prototyping a native Lazy or Telescope integration. Compare the same mappings, custom actions, options and results against the original UI. Proceed only with opt-in behavior and a tested way back to the unmodified plugin. Drop the experiment if parity or reversibility fails.
+Native plugin interfaces are now planned work (owner decision, 16 December 2026). [Native UI](native-ui.md) sets the rules and the order: Packages, notifications and progress, Problems, then Go to File. Each keeps the plugin's own UI available.

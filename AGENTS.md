@@ -1,6 +1,6 @@
 # PicoVim engineering guide
 
-Start with the [living handoff](docs/handoff.md) and [MacBook acceptance guide](docs/macos-acceptance.md). The handoff sets the next task. The [roadmap](docs/roadmap.md) defines when a milestone is done. The [plugin queue](docs/plugins.md) orders plugin-by-plugin work and defines when each plugin is done.
+Start with the [living handoff](docs/handoff.md) and [MacBook acceptance guide](docs/macos-acceptance.md). The handoff sets the next task. The [roadmap](docs/roadmap.md) defines when a milestone is done. The [plugin queue](docs/plugins.md) orders plugin-by-plugin work and defines when each plugin is done. [Native UI](docs/native-ui.md) sets the rules and order for native plugin interfaces.
 
 ## Resuming work
 
@@ -13,7 +13,7 @@ Start with the [living handoff](docs/handoff.md) and [MacBook acceptance guide](
 - Write PicoVim independently. Reference applications are for design research. Record dependencies and their licenses in [decisions](docs/decisions.md).
 - Neovim owns text, editing, modes, buffers, windows and tabpages. Use public APIs. Never modify a user's Neovim configuration or silently discard edits.
 - Launch `nvim --embed` with the normal environment in production. The demo, probes and integration tests use `Sources/IsolatedNeovim` and disposable profiles. Never substitute headless startup for an embedded UI test.
-- Keep `PicoVimCore` and `PicoVimPresentation` independent of AppKit, SwiftUI, Core Text and Metal. Keep AppKit on the main actor. No cell views, browser engine, GUI for Linux, plugin replacements or alternative editor state.
+- Keep `PicoVimCore` and `PicoVimPresentation` independent of AppKit, SwiftUI, Core Text and Metal. Keep AppKit on the main actor. No cell views, browser engine, GUI for Linux or alternative editor state. [Native UI for plugins](docs/native-ui.md) reads through public plugin APIs, acts through the plugin's own functions and leaves the plugin's own UI available.
 - Consume RPC traffic in order. Keep mutable connection state on its serial queue. Publish only at `flush`. A slow consumer may miss complete snapshots. Apply every underlying delta. Keep input ordered and bounded, advance only by acknowledged bytes and never replay accepted input.
 - Workspace tabs are tabpages. Each split projects the same listed buffers. Follow [the close policy](docs/product.md#closing-a-visual-file-tab). Keep the Neovim-composited fallback.
 - Mac-specific claims require a real Mac and Xcode. Distinguish protocol timings from visible latency and record measurement conditions.

@@ -32,6 +32,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private var container: WindowContainer?
     private var host: EditorHost?
     private var palette: CommandPalette?
+    private var packages: PackagesPanel?
     private let editorView: EditorView
     private let session: WindowSession
     private var isolatedProfile: Profile?
@@ -252,6 +253,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             palette.close()
             return
         }
+        packages?.close()
         guard let container else { return }
         let palette = CommandPalette(entries: appEntries)
         self.palette = palette
@@ -268,6 +270,30 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             guard let self, let catalog = await session.paletteCatalog(), let palette else { return }
             palette.add(self.neovimEntries(catalog))
         }
+    }
+
+    // MARK: - Packages
+
+    /// Opens the Packages panel at `section`, or closes it if it is already open there.
+    func togglePackages(_ section: PackageList.Section = .plugins) {
+        if let packages {
+            packages.close()
+            return
+        }
+        palette?.close()
+        guard let container else { return }
+        let panel = PackagesPanel()
+        packages = panel
+        let session = session
+        panel.load = { await session.packageSnapshot() }
+        panel.run = { action in session.runPackage(action) { NSSound.beep() } }
+        panel.openCommand = { [weak self] command in self?.runPalette(command: command) }
+        panel.dismissed = { [weak self] in self?.packages = nil }
+        panel.present(in: container) { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self.editorView)
+        }
+        if section != .plugins { panel.select(section) }
     }
 
     func runPalette(command: String? = nil, mapping: String? = nil) {
