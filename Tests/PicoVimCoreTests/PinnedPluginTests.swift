@@ -11,7 +11,7 @@ private let pluginRoot = ProcessInfo.processInfo.environment["PICOVIM_PLUGIN_ROO
 struct PinnedPluginTests {
     enum Scenario: String, CaseIterable, Sendable {
         case lazy, telescope, snacks, nvimtree, neotree, oil, whichkey, bufferline, lualine, cmp, blink, gitsigns,
-            treesitter, lspconfig, mason, luasnip
+            treesitter, lspconfig, mason, luasnip, autopairs
     }
 
     @Test(arguments: Scenario.allCases)
@@ -211,6 +211,60 @@ struct PinnedPluginTests {
             // LuaSnip runs `silent! foldopen!` on every jump, which records E490
             // in a buffer without folds, in a terminal too. Nothing is shown.
             _ = try await editor.lua("if vim.v.errmsg:find('^E490') then vim.v.errmsg = '' end")
+            return
+        case .autopairs:
+            func line(_ number: Int) async throws -> Value { try await editor.lua("return vim.fn.getline(\(number))") }
+            // Opening a bracket pairs it, and Return splits the pair with indentation.
+            try await editor.input("Golocal t = {")
+            _ = try await nextMatch(in: editor.frames, "paired brace") { $0.contains("local t = {}") }
+            try await editor.input("<CR>x = 1<Esc>")
+            _ = try await nextMatch(in: editor.frames, "split pair") { $0.mode == "normal" && $0.contains("  x = 1") }
+            // Backspace inside an empty pair removes both halves.
+            try await editor.input("Goprint(<BS>(<Esc>")
+            _ = try await nextMatch(in: editor.frames, "pair deleted and retyped") {
+                $0.mode == "normal" && $0.contains("print()")
+            }
+            #expect(try await line(8) == .string("print()"))
+            // Fast wrap (<M-e>, Option-E with Option as Meta) labels targets and waits; $ wraps to the end.
+            try await editor.input("owrap me<Esc>0i(")
+            _ = try await nextMatch(in: editor.frames, "unpaired before a word") { $0.contains("(wrap me") }
+            try await editor.input("<M-e>")
+            // The labels sit on a virtual line under the text, in Search colours.
+            _ = try await nextMatch(in: editor.frames, "fast wrap labels") { frame in
+                guard let row = frame.rows.firstIndex(where: { $0.map(\.text).joined().hasPrefix("(wrap me") }),
+                    row + 1 < frame.height
+                else { return false }
+                let labels = frame.rows[row + 1].filter { frame.highlights[$0.highlight]?.background == 0xff00ff }
+                return labels.map(\.text) == ["q", "$"]
+            }
+            // Fast wrap draws first and reads its key 10 ms later, from a timer
+            // Neovim does not report as blocking. Press at human speed.
+            try await Task.sleep(for: .milliseconds(300))
+            try await editor.input("$")
+            // Fast wrap moves the bracket and returns to Insert mode.
+            _ = try await nextMatch(in: editor.frames, "fast wrapped") {
+                $0.mode == "insert" && $0.contains("(wrap me)")
+            }
+            try await editor.input("<Esc>")
+            _ = try await nextMatch(in: editor.frames, "left insert") { $0.mode == "normal" }
+            // nvim-cmp's Return confirms without a stray newline, and autopairs
+            // adds the call brackets after a function.
+            try await editor.input("oPico<C-Space>")
+            _ = try await nextMatch(in: editor.frames, "function suggestion") {
+                $0.rows.filter { $0.map(\.text).joined().contains("PicoFunc") }.count >= 1 && $0.mode == "insert"
+            }
+            // Confirmation and the added brackets run as scheduled steps.
+            try await editor.input("<CR>")
+            _ = try await nextMatch(in: editor.frames, "function confirmed") {
+                $0.mode == "insert" && $0.contains("PicoFunc()")
+            }
+            try await editor.input("<Esc>")
+            _ = try await nextMatch(in: editor.frames, "left insert after completion") { $0.mode == "normal" }
+            let lines = try await editor.lua("return vim.api.nvim_buf_get_lines(0, 4, -1, false)")
+            #expect(
+                lines
+                    == .array(
+                        ["local t = {", "  x = 1", "}", "print()", "(wrap me)", "PicoFunc()"].map { .string($0) }))
             return
         case .mason:
             let path = try await editor.lua("return vim.env.PATH")

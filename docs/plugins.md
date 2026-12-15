@@ -31,8 +31,8 @@ lazy.nvim, Telescope (with plenary), Snacks, nvim-tree, Neo-tree (with nui), Oil
 | --- | --- | --- | --- | --- | --- |
 | 1 | nvim-lspconfig, mason.nvim, mason-lspconfig | 2, 12 | yes | D F T | Done 15 Dec 2026, no defects |
 | 2 | LuaSnip, friendly-snippets, cmp_luasnip | 10, 14 | yes | K X | Done 16 Dec 2026, no defects |
-| 3 | nvim-autopairs | 16 | yes | K | Next |
-| 4 | Comment.nvim | 29 | yes | K | |
+| 3 | nvim-autopairs | 16 | yes | K | Done 16 Dec 2026, no defects |
+| 4 | Comment.nvim | 29 | yes | K | Next |
 | 5 | indent-blankline | 24 | yes | X | |
 | 6 | Colour schemes (catppuccin, tokyonight, kanagawa, gruvbox, rose-pine, nord) and transparent.nvim | 22, 27, 59, 60, 66 | yes | H | |
 | 7 | conform.nvim | 15 | | T | |
@@ -73,3 +73,10 @@ A plugin's row is finished when all of these hold:
 - The pinned `luasnip` scenario loads friendly-snippets' Lua snippets, completes `forp` through nvim-cmp and expands it. The first placeholder is in Select mode (Neovim reports the visual cursor to the UI). Typing replaces each placeholder, Tab and Shift-Tab jump forwards and back, and the body is indented with the buffer's settings.
 - LuaSnip runs `silent! foldopen!` on each jump, which leaves `E490: No fold found` in `v:errmsg` in a buffer without folds, in a terminal too. Nothing is shown. The test clears only that message.
 - Results on Neovim 0.12.4: 16/16 pinned interactions in native and composed modes, full suite 168/168. No PicoVim defect found.
+
+**nvim-autopairs (16 December 2026).** Pinned `3172f40`. It supports Neovim 0.7 and later, so one pin covers the matrix.
+
+- The pinned `autopairs` scenario checks that an opening brace pairs, that Return splits the pair onto an indented line, and that Backspace in an empty pair removes both halves.
+- Fast wrap (`<M-e>`, which Option-E sends when Option is set to Meta): this revision draws its labels on a virtual line under the text. The test finds the `q` and `$` labels there in the Search colour, presses `$` and checks the bracket moves to the end and Insert mode returns.
+- nvim-cmp: a test source offers a function. Return through nvim-cmp's own mapping confirms it without a stray newline, and autopairs' `confirm_done` handler adds `()`.
+- Timing, not defects: fast wrap reads its key from a 10 ms timer after drawing, and `nvim_get_mode()` does not report that wait as blocking. cmp's confirmation and autopairs' brackets also run as scheduled steps. Keys sent with no gap at all can reach Neovim before those steps run, in a terminal too, so the test waits as a person would. Results on Neovim 0.12.4: 17/17 pinned interactions in native mode three times and once in composed mode. No PicoVim defect found.
