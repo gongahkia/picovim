@@ -44,7 +44,7 @@ The historical M2B checkpoint predates M3–M5 and passed 58 portable tests. Its
 
 The owner asked for M7 implementation before desktop acceptance. Desktop acceptance of M2B–M5 is still pending as described above.
 
-**Machine.** MacBook Pro 15,2 (2018), Intel Core i5, 8 GB, macOS 15.8.3, Command Line Tools only (no full Xcode), Swift 6.1.2, msgpack-c 7.0.2 from Homebrew, Neovim 0.12.4. Base `e9f9f01`, changes uncommitted.
+**Machine.** MacBook Pro 15,2 (2018), Intel Core i5, 8 GB, macOS 15.8.3, Command Line Tools only (no full Xcode), Swift 6.1.2, msgpack-c 7.0.2 from Homebrew, Neovim 0.12.4. Base `e9f9f01`. Committed on the local branch `feat/m7-daily-driver`, not pushed.
 
 **Delivered.** See [M7 in the roadmap](roadmap.md#m7--daily-driver-v1), [opening files](product.md#opening-files), [settings](product.md#settings), [architecture](architecture.md#windows-the-launcher-and-the-environment) and [decisions](decisions.md#m7).
 
@@ -55,6 +55,8 @@ The owner asked for M7 implementation before desktop acceptance. Desktop accepta
 - Manual, with disposable XDG config: two simultaneous launcher requests produced two windows in one app. A folder argument set the working directory. `open -a` from a minimal environment launched Neovim with the file, the file's folder and the login shell's `PATH`.
 - Computer use: View ▸ Bigger, a live Settings font change, ⇧⌘N inheriting the folder and environment, and ⌘Q refusing with E37 on an unsaved buffer while closing the clean window. The app quit after the last window closed.
 - One real-configuration launch happened during testing, on a nonexistent scratch path. It made no edits and quit cleanly.
+
+**Second pass (M7D).** An original app icon, Open Recent, a title bar that follows the current buffer and a remembered window frame. Debug `swift test -Xswiftc -warnings-as-errors` 151/151 (plugin suite skipped), lint clean, `Scripts/verify-bundle` passed. With computer use and disposable XDG config: `:bnext` moved the title, subtitle and proxy icon to the second file; an unsaved change showed the edited dot; Open Recent listed both files newest first and opened one in a new window; after Quit the next window opened at the saved frame. AppKit did not fill a programmatic Open Recent menu, so PicoVim now builds it.
 
 **Found and fixed.** A launcher crash (SIGILL, Swift main-actor check on Launch Services' queue). Login-shell capture timing out at 3 s against a 3.5 s zsh profile (now 10 s). The Settings layout gap. New Window losing a launcher window's environment.
 

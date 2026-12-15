@@ -31,6 +31,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     var onFinished: (EditorWindowController, Int) -> Void = { _, _ in }
     /// The user picked a Neovim executable after a failed start.
     var onChooseNeovim: (EditorWindowController, URL) -> Void = { _, _ in }
+    /// A file became current in this window, for Open Recent.
+    var onRecent: (URL) -> Void = { _ in }
+    private var current: EditorTitle?
+    private var neovimTitle = ""
     var finished: Bool { session.phase == .finished }
     private var reported = false
 
@@ -72,6 +76,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         view.sendInput = { [weak session] keys in session?.input(keys) ?? false }
         view.nativeShortcuts = configuration.nativeShortcuts
         view.sendAction = { [weak session] action in session?.submit(action) ?? false }
+        if mode == .normal {
+            session.onTitle = { [weak self] title in self?.follow(title) }
+        }
         if configuration.tabs.observesWorkspace {
             session.onWorkspace = { [weak host] model in host?.update(model) }
         }
@@ -97,6 +104,40 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             return URL(fileURLWithPath: directory, isDirectory: true)
         }
         return FileManager.default.homeDirectoryForCurrentUser
+    }
+
+    // MARK: - Title
+
+    private func follow(_ title: EditorTitle) {
+        let entered = title.path != current?.path
+        current = title
+        updateTitle()
+        if entered && title.isFile && FileManager.default.fileExists(atPath: title.path) {
+            onRecent(URL(fileURLWithPath: title.path))
+        }
+    }
+
+    /// The file name, its folder, the proxy icon and the edited dot follow
+    /// Neovim's current buffer. A 'titlestring' the user enabled wins for the text.
+    private func updateTitle() {
+        guard let window, let title = current else { return }
+        window.isDocumentEdited = title.modified
+        let name: String
+        if title.isFile {
+            name = (title.path as NSString).lastPathComponent
+            window.subtitle = Self.abbreviate((title.path as NSString).deletingLastPathComponent)
+            let exists = FileManager.default.fileExists(atPath: title.path)
+            window.representedURL = exists ? URL(fileURLWithPath: title.path) : nil
+        } else {
+            switch title.kind {
+            case "terminal": name = "Terminal"
+            case _ where title.path.isEmpty: name = "[No Name]"
+            default: name = (title.path as NSString).lastPathComponent
+            }
+            window.subtitle = Self.abbreviate(title.directory)
+            window.representedURL = nil
+        }
+        window.title = neovimTitle.isEmpty ? name : neovimTitle
     }
 
     private static func abbreviate(_ path: String) -> String {
@@ -193,7 +234,12 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         if let smoke, smoke.handled(event, in: editorView) { return }
         switch event {
-        case .display(let screen): editorView.display(screen)
+        case .display(let screen):
+            editorView.display(screen)
+            if screen.frame.title != neovimTitle && configuration.options.mode == .normal {
+                neovimTitle = screen.frame.title
+                updateTitle()
+            }
         case .operationFailed(let error):
             alert("Neovim could not complete the request", details: String(describing: error))
         case .closeRequiresInput:

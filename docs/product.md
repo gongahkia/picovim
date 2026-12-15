@@ -36,7 +36,7 @@ Return to an editing mode before using file, selection or history commands from 
 
 ## Opening files
 
-Each window owns one `nvim --embed`. The window title shows the opened file and its folder.
+Each window owns one `nvim --embed`. The title bar follows Neovim's current buffer: its name, its folder, a proxy icon for real files and the edited dot while it is modified. Terminals and unnamed buffers show Neovim's working directory. With `:set title`, Neovim's own `titlestring` replaces the name. Files a window enters, and folders opened from Finder or `picovim`, appear in **File ▸ Open Recent**, which opens them in a new window. A new window reopens where the last one closed, unless that display is gone.
 
 - **Terminal.** `picovim [options] [file ...]` opens a window in the running app, or starts it. Relative paths and Neovim's working directory follow the shell. The shell's environment reaches Neovim, including virtualenv, direnv or version manager changes. `+N`, `+/pattern`, `+cmd`, `-c cmd`, `-o`, `-O`, `-p`, `-d`, `-R` and `--` work as in Neovim. A single folder becomes the working directory. `--wait` (or `-f`) returns when the window closes, with Neovim's exit status, so `:cq` aborts a commit. `picovim --help` lists the rest.
 - **Finder and the Dock.** PicoVim registers as an alternate editor for text, source and folders. It never claims the default. The folder of the first file becomes the working directory. Settings choose a new window or the front window. A Finder or Dock launch inherits launchd's minimal environment, so PicoVim reads `PATH` and other variables once from an interactive login shell (`$SHELL -l -i`), allowing up to 10 seconds. Turn this off in Settings if the shell profile misbehaves without a terminal.

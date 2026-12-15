@@ -40,6 +40,8 @@ public struct Frame: Sendable, Equatable {
     package fileprivate(set) var externalTabline = false
     public fileprivate(set) var mode = ""
     public fileprivate(set) var guiFont = ""
+    /// Neovim's 'titlestring' result. Sent only when the user enables 'title'.
+    public fileprivate(set) var title = ""
     public fileprivate(set) var lineSpace = 0
     public fileprivate(set) var highlights: [Int: Highlight] = [:]
     package fileprivate(set) var highlightRevision = 0
@@ -173,6 +175,8 @@ struct LineGrid {
                 return info["tab"]
             }
             if handles.count == tabs.count { tabOrder = handles }
+        case "set_title":
+            frame.title = try tuple.elements(1)[0].text
         case "option_set":
             let args = try tuple.elements(2)
             switch args[0] {

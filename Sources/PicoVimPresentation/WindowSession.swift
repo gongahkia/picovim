@@ -42,6 +42,8 @@ package final class WindowSession {
     package private(set) var phase: Phase = .idle
     package var onEvent: (Event) -> Void = { _ in }
     package var onWorkspace: ((WorkspaceProjection?) -> Void)?
+    /// Set before start to follow the current buffer for the title bar.
+    package var onTitle: ((EditorTitle) -> Void)?
     private var editor: NeovimSession?
     private var screen: Screen?
     private var sizes: ResizeQueue
@@ -53,6 +55,7 @@ package final class WindowSession {
     private var pendingFocus: Bool?
     private var reader: Task<Void, Never>?
     private var workspaceReader: Task<Void, Never>?
+    private var titleReader: Task<Void, Never>?
     private var resizeTask: Task<Void, Never>?
     private var focusTask: Task<Void, Never>?
     private var inputTask: Task<Void, Never>?
@@ -66,6 +69,7 @@ package final class WindowSession {
     deinit {
         reader?.cancel()
         workspaceReader?.cancel()
+        titleReader?.cancel()
         resizeTask?.cancel()
         focusTask?.cancel()
         inputTask?.cancel()
@@ -108,6 +112,7 @@ package final class WindowSession {
     private func attached(_ editor: NeovimSession) {
         self.editor = editor
         if onWorkspace != nil && editor.capabilities.uiOptions.contains("ext_tabline") { observeWorkspace(editor) }
+        if onTitle != nil { observeTitle(editor) }
         inputTask = Task { [weak self, wake] in
             for await _ in wake {
                 guard !Task.isCancelled, let self else { return }
@@ -121,6 +126,23 @@ package final class WindowSession {
             sendResizeIfNeeded()
             sendFocusIfNeeded()
             drainInput()
+        }
+    }
+
+    private func observeTitle(_ editor: NeovimSession) {
+        titleReader = Task { [weak self] in
+            do {
+                try await editor.watchTitle()
+            } catch NeovimError.timeout {
+                // Queued behind a startup prompt. The notification still follows.
+            } catch {
+                // A title is cosmetic. Never surface or retry a failure here.
+                return
+            }
+            for await title in editor.titles {
+                guard !Task.isCancelled, let self else { return }
+                self.onTitle?(title)
+            }
         }
     }
 
@@ -317,6 +339,7 @@ package final class WindowSession {
         waker.finish()
         reader?.cancel()
         workspaceReader?.cancel()
+        titleReader?.cancel()
         resizeTask?.cancel()
         focusTask?.cancel()
         inputTask?.cancel()
