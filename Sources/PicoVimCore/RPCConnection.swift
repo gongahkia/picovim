@@ -60,10 +60,12 @@ final class RPCConnection: @unchecked Sendable {
         workspaceSink.yield(workspaceRevision)
     }
 
-    static func start(executable: URL, environment: [String: String], directory: URL?, timeout: TimeInterval)
-        async throws -> RPCConnection
-    {
-        let child = try EmbeddedProcess(executable: executable, environment: environment, directory: directory)
+    static func start(
+        executable: URL, arguments: [String] = [], environment: [String: String], directory: URL?,
+        timeout: TimeInterval
+    ) async throws -> RPCConnection {
+        let child = try EmbeddedProcess(
+            executable: executable, arguments: arguments, environment: environment, directory: directory)
         let connection = try RPCConnection(child: child, timeout: timeout)
         // Process.run is synchronous. Keep it and its Foundation run loop off
         // the cooperative pool, with no dedicated thread left behind at idle.

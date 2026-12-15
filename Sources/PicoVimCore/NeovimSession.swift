@@ -14,8 +14,10 @@ public final class NeovimSession: Sendable {
     }
 
     /// Returns after UI attachment, so even a blocking startup prompt can receive input.
+    /// `arguments` follow `--embed`, for example `["+42", "--", "/path/file"]`.
+    /// Neovim loads them after attachment, as in a terminal.
     public static func launch(
-        executable: URL? = nil,
+        executable: URL? = nil, arguments: [String] = [],
         environment: [String: String] = ProcessInfo.processInfo.environment,
         directory: URL? = nil, width: Int = 80, height: Int = 24, requestTimeout: TimeInterval = 5
     ) async throws -> NeovimSession {
@@ -23,10 +25,12 @@ public final class NeovimSession: Sendable {
         guard requestTimeout.isFinite, requestTimeout > 0 else {
             throw NeovimError.transport("invalid request timeout")
         }
+        try validateArguments(arguments)
         let url = try resolveExecutable(executable, environment: environment)
 
         let rpc = try await RPCConnection.start(
-            executable: url, environment: environment, directory: directory, timeout: requestTimeout)
+            executable: url, arguments: arguments, environment: environment, directory: directory,
+            timeout: requestTimeout)
         do {
             let capabilities = try await Capabilities(rpc.call("nvim_get_api_info"))
             try await rpc.attach(capabilities, width: width, height: height)
@@ -45,11 +49,7 @@ public final class NeovimSession: Sendable {
             guard override.hasPrefix("/") else { throw NeovimError.executableNotFound(override) }
             candidates = [URL(fileURLWithPath: override)]
         } else {
-            var directories = environment["PATH", default: ""].split(separator: ":").map(String.init)
-            #if os(macOS)
-                // A Finder launch may lack Homebrew's bin directory.
-                directories += ["/opt/homebrew/bin", "/usr/local/bin"]
-            #endif
+            let directories = searchPath(environment)
             candidates = directories.map { URL(fileURLWithPath: $0, isDirectory: true).appendingPathComponent("nvim") }
         }
         let files = FileManager.default
@@ -58,6 +58,43 @@ public final class NeovimSession: Sendable {
             if files.fileExists(atPath: url.path, isDirectory: &directory), !directory.boolValue { return url }
         }
         throw NeovimError.executableNotFound(executable?.path ?? environment["PICOVIM_NVIM"] ?? "nvim in PATH")
+    }
+
+    /// PATH first, then common install locations. A Finder launch may have
+    /// only the system directories, and version managers live in the home folder.
+    static func searchPath(_ environment: [String: String]) -> [String] {
+        var directories = environment["PATH", default: ""].split(separator: ":").map(String.init)
+        #if os(macOS)
+            directories += ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"]
+        #endif
+        if let home = environment["HOME"], home.hasPrefix("/") {
+            for relative in [".local/bin", ".local/share/bob/nvim-bin", "bin", ".nix-profile/bin"] {
+                directories.append((home as NSString).appendingPathComponent(relative))
+            }
+        }
+        directories.append("/run/current-system/sw/bin")
+        var seen = Set<String>()
+        return directories.filter { $0.hasPrefix("/") && seen.insert($0).inserted }
+    }
+
+    /// Options that replace the embedded UI, start a server or exit at once
+    /// cannot share the RPC channel. Files and commands are fine.
+    static func validateArguments(_ arguments: [String]) throws {
+        let refused: Set<String> = [
+            "--embed", "--headless", "--listen", "--api-info", "-e", "-E", "-es", "-Es", "-s", "-l", "-v", "-h",
+            "--version", "--help", "-",
+        ]
+        var options = true
+        for argument in arguments {
+            guard !argument.contains("\0") else {
+                throw NeovimError.incompatible("Neovim arguments cannot contain NUL bytes")
+            }
+            if options && argument == "--" {
+                options = false
+            } else if options && (refused.contains(argument) || argument.hasPrefix("--remote")) {
+                throw NeovimError.incompatible("PicoVim cannot pass \(argument) to an embedded Neovim")
+            }
+        }
     }
 
     package func setFocus(_ focused: Bool) async throws {

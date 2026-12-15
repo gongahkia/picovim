@@ -4,6 +4,20 @@ import CoreText
 import PicoVimCore
 import PicoVimPresentation
 
+/// The preferred font, used when `guifont` is empty or unavailable, and a
+/// per-window zoom in points.
+package struct Typography: Equatable, Sendable {
+    package var name: String
+    package var size: Double
+    package var zoom: Double
+
+    package init(name: String = "", size: Double = 14, zoom: Double = 0) {
+        self.name = name
+        self.size = size
+        self.zoom = zoom
+    }
+}
+
 /// Font-dependent data lives for one guifont selection. Backing scale changes
 /// only recompute the device-aligned cell metrics.
 @MainActor
@@ -37,8 +51,8 @@ final class GridFont {
         return NSFont(name: "SymbolsNFM", size: size) ?? NSFont(name: "Symbols Nerd Font Mono", size: size)
     }()
 
-    init(option: String) {
-        base = Self.select(option)
+    init(option: String, typography: Typography = Typography()) {
+        base = Self.select(option, typography: typography)
         let font = base as CTFont
         let face = Face(font)
         let variants: [CTFontSymbolicTraits] = [.traitBold, .traitItalic, [.traitBold, .traitItalic]]
@@ -53,23 +67,30 @@ final class GridFont {
         advance = size.width > 0 ? size.width : CTFontGetSize(font) * 0.6
     }
 
-    private static func select(_ option: String) -> NSFont {
-        var pointSize: CGFloat = 14
+    /// `guifont` wins over the preferred font. Zoom applies to either size.
+    static func select(_ option: String, typography: Typography = Typography()) -> NSFont {
+        let range = 6.0...96.0
+        var pointSize = range.contains(typography.size) ? typography.size : 14
+        var families: [String] = []
         for candidate in option.split(separator: ",") {
             let fields = candidate.split(separator: ":")
             guard let name = fields.first else { continue }
             for field in fields.dropFirst() where field.hasPrefix("h") {
-                if let value = Double(field.dropFirst()), (6...96).contains(value) { pointSize = CGFloat(value) }
+                if let value = Double(field.dropFirst()), range.contains(value) { pointSize = value }
             }
-            let family = String(name).replacingOccurrences(of: "_", with: " ").replacingOccurrences(
-                of: "\\ ", with: " ")
-            if let selected = NSFont(name: family, size: pointSize)
-                ?? NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: pointSize)
+            families.append(
+                String(name).replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "\\ ", with: " "))
+        }
+        if !typography.name.isEmpty { families.append(typography.name) }
+        let size = CGFloat(min(range.upperBound, max(range.lowerBound, pointSize + typography.zoom)))
+        for family in families {
+            if let selected = NSFont(name: family, size: size)
+                ?? NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: size)
             {
                 return selected
             }
         }
-        return NSFont.monospacedSystemFont(ofSize: pointSize, weight: .regular)
+        return NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
     }
 
     private func clusterFont(_ text: String, face: Int) -> CTFont {

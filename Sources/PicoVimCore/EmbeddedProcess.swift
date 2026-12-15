@@ -11,7 +11,7 @@ struct EmbeddedProcess {
     let channel: FileHandle
     let diagnostics: FileHandle
 
-    init(executable: URL, environment: [String: String], directory: URL?) throws {
+    init(executable: URL, arguments: [String] = [], environment: [String: String], directory: URL?) throws {
         // A private duplex pair gives the child ordinary stdin/stdout and lets
         // the parent suppress SIGPIPE locally without changing app signal handlers.
         var descriptors: [Int32] = [-1, -1]
@@ -43,7 +43,7 @@ struct EmbeddedProcess {
         process.executableURL = executable
         process.environment = environment
         if let directory { process.currentDirectoryURL = directory }
-        process.arguments = ["--embed"]
+        process.arguments = ["--embed"] + arguments
         process.standardInput = child
         process.standardOutput = child
         process.standardError = errors

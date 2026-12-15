@@ -112,6 +112,10 @@ package struct KeyStroke: Sendable {
             if modifiers == [.command, .shift], lower == "z" { return .shortcut(.redo) }
             if modifiers == .command, let shortcut = Shortcut(rawValue: lower) { return .shortcut(shortcut) }
             if ["h", "m", "q", "w", ",", " "].contains(lower) { return .system }
+            // View zoom, New Window and Full Screen belong to the menus.
+            if modifiers.isSubset(of: [.command, .shift]), ["=", "+", "-", "0"].contains(lower) { return .system }
+            if modifiers == [.command, .shift], lower == "n" { return .system }
+            if modifiers == [.command, .control], lower == "f" { return .system }
         }
         let name: String
         switch base {

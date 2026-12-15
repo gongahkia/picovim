@@ -55,6 +55,18 @@ The Mac renderer handles common `guifont` names and point sizes. Full option esc
 - ThreadSanitizer reported a race on the RPC queue reference when a detached launcher constructed the entire connection. Allocate the connection before starting the worker, keeping only synchronous launch and reader setup on it. Signal process collection independently of the RPC queue. A stuck `VimLeavePre` exposed a separate leak after a disposable quit timed out. Only test and probe cleanup may escalate that failure.
 - Keep the original deadlines. Run cases inside the busiest process suites serially while suites still overlap. Unrestricted simultaneous launches on a loaded host left already exited peers awaiting Foundation collection for seconds. One explicit four-session test checks independent mappings and PIDs under concurrent launch.
 
+## M7
+
+- Pass files and startup commands as `nvim --embed` arguments rather than `:edit` after attachment. Neovim then applies `+N`, `-O` and swap file handling exactly as in a terminal. Only a parsed subset is forwarded, after `--` for paths, and options that would replace the embedded UI are refused in the core.
+- Use one app process with a window per Neovim. The command line talks to the running app through distributed notifications with a request ID, instead of a URL scheme. A web page can trigger a URL scheme, and file paths plus startup commands should not be reachable that way. The launcher forwards its environment so project-local `PATH` changes reach Neovim.
+- Launch the app with `createsNewApplicationInstance` only when no instance runs. The launcher is the same bundle executable, and Launch Services could otherwise mistake it for the running app.
+- Capture the login shell once per app launch with `-l -i`, because many users set `PATH` in interactive startup files. A measured interactive zsh with nvm took 3.5 s on the Intel MacBook Pro, so the limit is 10 s and starts at app launch. Skip capture when `TERM` is present.
+- Quit closes windows sequentially through each window's existing protected path. It stops at the first refusal. Checking every buffer first would duplicate Neovim's own quit logic and miss autocommands.
+- In Mac shortcut mode ⌘=, ⌘−, ⌘0, ⇧⌘N and ⌃⌘F reach the menus. Users who map those chords can choose Neovim command keys.
+- Keep the SwiftPM resource bundle in `Contents/Resources`. The generated `Bundle.module` accessor looks only at the bundle root, which code signing rejects, and traps when it finds nothing. `IsolatedNeovim` checks the packaged location first.
+- Bundle msgpack-c with `@rpath` and sign ad hoc. Hardened runtime and notarization wait for an owner signing decision. The bundle identifier `io.github.gongahkia.picovim` is a placeholder the owner can change with `PICOVIM_BUNDLE_ID`.
+- Swift 6 inferred main-actor isolation for an `NSWorkspace.openApplication` completion written inside a main-actor method. Launch Services calls it on its own queue and the runtime check trapped. Completions that cross queues are explicitly `@Sendable` and hand over through a lock.
+
 ## Design research
 
 - [Nvmm](https://github.com/sfsam/Nvmm) illustrates native presentation, a helper CLI and buffer-oriented workflows. Preserve distinct workspace and file controls in PicoVim.

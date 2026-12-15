@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Build PicoVim.app and check it end to end: the bundled smoke workspace, then
+# the picovim launcher with --wait, a +N line, a path with a space and the
+# exit status of :cquit. Neovim runs with disposable XDG folders, so no
+# personal configuration loads. Requires a logged-in Mac session.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+Scripts/bundle-macos
+app="$(pwd -P)/build/PicoVim.app"
+codesign --verify --strict --deep "$app"
+if xcrun otool -L "$app/Contents/MacOS/PicoVim" | grep -E '^\s+/(usr/local|opt)/'; then
+    echo "The app links libraries outside the bundle." >&2
+    exit 1
+fi
+
+work=$(mktemp -d /tmp/picovim-bundle.XXXXXX)
+trap 'rm -rf "$work"' EXIT
+python3 - "$app/Contents/MacOS/PicoVim" "$app/Contents/Resources/bin/picovim" "$work" <<'PY'
+import os, signal, subprocess, sys
+executable, launcher, work = sys.argv[1:4]
+
+def run(command, limit, **options):
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                               start_new_session=True, **options)
+    try:
+        output, _ = process.communicate(timeout=limit)
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGKILL)
+        output, _ = process.communicate()
+        sys.exit(f"Timed out: {command}\n{output}")
+    return process.returncode, output
+
+os.environ["PICOVIM_COMMAND_KEYS"] = "native"
+status, output = run([executable, "--smoke-test", "--tabs"], 60)
+print(output, end="")
+if status or "PicoVim native smoke passed" not in output:
+    sys.exit(f"Bundled smoke failed (status {status})")
+print("Verified bundled smoke workspace")
+
+status, output = run([launcher, "--help"], 10)
+if status or "Usage: picovim" not in output:
+    sys.exit("Launcher help failed")
+status, output = run([launcher, "--bogus"], 10)
+if status != 2 or "Unknown option --bogus" not in output:
+    sys.exit(f"Launcher accepted an unknown option (status {status})")
+
+project = os.path.join(work, "my project")
+for name in ("config", "data", "state", "cache"):
+    os.makedirs(os.path.join(work, name))
+os.makedirs(project)
+with open(os.path.join(project, "notes file.txt"), "w") as handle:
+    handle.write("one\ntwo\nthree\nfour\n")
+report = os.path.join(work, "report")
+environment = dict(os.environ, XDG_CONFIG_HOME=f"{work}/config", XDG_DATA_HOME=f"{work}/data",
+                   XDG_STATE_HOME=f"{work}/state", XDG_CACHE_HOME=f"{work}/cache", PICOVIM_BUNDLE_CHECK="1")
+command = [launcher, "--wait", "+3",
+           "-c", f"call writefile([line('.'), getcwd(), expand('%:p'), $PICOVIM_BUNDLE_CHECK], '{report}')",
+           "-c", "call timer_start(1000, {-> execute('cquit 3')})", "notes file.txt"]
+status, output = run(command, 60, cwd=project, env=environment)
+print(output, end="")
+if status != 3:
+    sys.exit(f"Launcher --wait returned {status}, expected Neovim's :cquit status 3")
+with open(report) as handle:
+    line, directory, path, marker = handle.read().splitlines()
+real = os.path.realpath
+if line != "3" or real(directory) != real(project) or real(path) != real(os.path.join(project, "notes file.txt")) \
+        or marker != "1":
+    sys.exit(f"Unexpected launch state: {line!r} {directory!r} {path!r} {marker!r}")
+print("Verified launcher wait, line, working directory, environment and exit status")
+PY

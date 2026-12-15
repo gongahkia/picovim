@@ -18,13 +18,19 @@ package final class GridRenderer {
         geometry = font.metrics(scale: scale, lineSpace: 0)
     }
 
+    package var typography = Typography() {
+        didSet { if typography != oldValue { stale = true } }
+    }
+    private var stale = false
+
     package func configure(frame: Frame?, scale: CGFloat) {
         let requested = frame?.guiFont ?? ""
         let spacing = frame?.lineSpace ?? 0
-        guard requested != option || spacing != lineSpace || scale != geometry.scale else { return }
-        if requested != option {
+        guard stale || requested != option || spacing != lineSpace || scale != geometry.scale else { return }
+        if stale || requested != option {
             option = requested
-            font = GridFont(option: requested)
+            stale = false
+            font = GridFont(option: requested, typography: typography)
         }
         lineSpace = spacing
         geometry = font.metrics(scale: scale, lineSpace: spacing)
