@@ -72,6 +72,20 @@ struct PresentationTests {
         #expect(Palette(frame, background: -5).normal.background == 0)
         let screen = Screen(frame, palette: nord)
         #expect(screen.palette.normal.background == 0x2e3440 && screen.frame.sequence == frame.sequence)
+
+        // What Neovim actually sends for a cleared Normal with a dark
+        // 'background': black. The view passes the fallback only when the
+        // title observer says Normal has no background, so it must win.
+        let reported = try #require(
+            try frames([
+                event("default_colors_set", .int(0xd8dee9), .int(0), .int(0xff0000)),
+                event("hl_attr_define", .int(2), .map(["reverse": .bool(true)])), flush,
+            ]).last)
+        #expect(Palette(reported).normal.background == 0, "without a fallback, Neovim's report stands")
+        let overridden = Palette(reported, background: 0x2e3440)
+        #expect(overridden.normal.background == 0x2e3440)
+        #expect(overridden[2].foreground == 0x2e3440, "reverse video under transparent.nvim")
+        #expect(overridden.normal.foreground == 0xd8dee9 && overridden.normal.special == 0xff0000)
     }
 
     @Test func paletteTracksDefaultsRedefinitionsAndSkippedFlushes() throws {

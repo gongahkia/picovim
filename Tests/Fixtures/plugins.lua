@@ -24,7 +24,7 @@ local function git(args)
   fn.system(vim.list_extend(cmd, args))
   assert(vim.v.shell_error == 0, 'fixture git failed')
 end
-if scenario == 'gitsigns' or scenario == 'telescope' then
+if scenario == 'gitsigns' or scenario == 'telescope' or scenario == 'fugitive' or scenario == 'diffview' then
   git({'init', '-q'})
   git({'add', 'alpha.lua', 'zeta.lua'})
   git({'commit', '-qm', 'Disposable fixture'})
@@ -98,6 +98,101 @@ function setup.ibl()
   api.nvim_set_hl(0, 'IblIndent', {fg='#00ff00'})
   api.nvim_set_hl(0, 'IblScope', {fg='#ff8800'})
   require('ibl').setup({indent={char='│'}, scope={enabled=true, show_start=false, show_end=false}})
+end
+function setup.colors()
+  load('catppuccin', 'tokyonight.nvim', 'kanagawa.nvim', 'gruvbox.nvim', 'rose-pine', 'nord.nvim', 'transparent.nvim')
+  require('transparent').setup({})
+end
+function setup.conform()
+  load('conform.nvim')
+  -- A formatter conform must find by name on PATH, run as a job.
+  fn.mkdir('bin')
+  fn.writefile({'#!/bin/sh', "exec sed 's/  */ /g'"}, 'bin/picofmt')
+  fn.setfperm('bin/picofmt', 'rwxr-xr-x')
+  vim.env.PATH = fn.getcwd() .. '/bin:' .. vim.env.PATH
+  fn.writefile({'local  spaced  =  1'}, 'format.lua')
+  require('conform').setup({
+    formatters_by_ft={lua={'picofmt'}},
+    formatters={picofmt={command='picofmt', stdin=true}},
+  })
+end
+function setup.trouble()
+  load('trouble.nvim')
+  require('trouble').setup({icons={indent={}, folder_closed='', folder_open='', kinds={}}})
+end
+function setup.todo()
+  load('plenary.nvim', 'todo-comments.nvim')
+  fn.writefile({'local x = 1', '-- TODO: pico task'}, 'todo.lua')
+  vim.wo.signcolumn = 'yes'
+  require('todo-comments').setup({
+    colors={info={'#2563eb'}},
+    keywords={TODO={icon='T', color='info'}},
+  })
+end
+function setup.notify()
+  load('nvim-notify')
+  require('notify').setup({background_colour='#000000', stages='fade', timeout=false})
+  vim.notify = require('notify')
+end
+function setup.noice()
+  load('nui.nvim', 'nvim-notify', 'noice.nvim')
+  require('notify').setup({background_colour='#000000', stages='static', timeout=false})
+  require('noice').setup({cmdline={view='cmdline_popup'}, messages={view='notify'}})
+end
+function setup.fidget()
+  load('fidget.nvim')
+  require('fidget').setup({})
+end
+function setup.fugitive()
+  load('vim-fugitive')
+  api.nvim_set_hl(0, 'DiffText', {bg='#aa00aa'})
+end
+function setup.diffview()
+  load('diffview.nvim')
+  require('diffview').setup({use_icons=false})
+end
+function setup.dap()
+  load('nvim-dap', 'nvim-nio', 'nvim-dap-ui')
+  vim.wo.signcolumn = 'yes'
+  require('dapui').setup()
+end
+function setup.flash()
+  load('flash.nvim')
+  require('flash').setup({})
+  api.nvim_set_hl(0, 'FlashLabel', {fg='#000000', bg='#ff00ff'})
+  vim.keymap.set({'n', 'x', 'o'}, 's', function() require('flash').jump() end)
+end
+function setup.toggleterm()
+  load('toggleterm.nvim')
+  require('toggleterm').setup({direction='float', shell='/bin/sh'})
+end
+function setup.fzflua()
+  load('fzf-lua')
+  require('fzf-lua').setup({
+    files={raw_cmd='ls -1 *.lua', previewer=false, git_icons=false, file_icons=false,
+           multiprocess=false},
+    winopts={preview={hidden=true}},
+  })
+end
+function setup.lazygit()
+  load('plenary.nvim', 'lazygit.nvim')
+end
+function setup.zenmode()
+  load('zen-mode.nvim')
+  require('zen-mode').setup({window={width=60, backdrop=0.9}})
+end
+function setup.twilight()
+  load('twilight.nvim')
+  fn.writefile({'local function first()', '  return 1', 'end', '', 'local function second()', '  return 2', 'end'},
+               'twilight.lua')
+  require('twilight').setup({context=0, treesitter=true})
+end
+function setup.undotree()
+  load('undotree')
+end
+function setup.markdown()
+  load('vim-markdown')
+  fn.writefile({'# Heading', '', 'Some **bold** text', '', '## Second', '', 'More text'}, 'notes.md')
 end
 function setup.mason()
   load('mason.nvim', modern_lsp and 'nvim-lspconfig' or 'lspconfig-legacy',

@@ -57,7 +57,7 @@ The same [Lua demo](../Sources/IsolatedNeovim/Demo.lua) drives the window and th
 
 ## Plugin compatibility
 
-The ordinary suite stays offline. Run `./Scripts/verify-plugins` with Git, Python 3, Swift and network access to fetch 30 [locked commits](../Tests/Fixtures/plugins.lock) into a disposable directory and exercise the debug scenarios. On Mac, `PICOVIM_VERIFY_PLUGINS=1 ./Scripts/verify-macos` adds both UI modes in debug and release. CI uses this path. Without `PICOVIM_PLUGIN_ROOT`, [PinnedPluginTests](../Tests/PicoVimCoreTests/PinnedPluginTests.swift) reports a skip even if the summary counts the parameterized test. An invalid configured cache is an error.
+The ordinary suite stays offline. Run `./Scripts/verify-plugins` with Git, Python 3, Swift and network access to fetch 56 [locked commits](../Tests/Fixtures/plugins.lock) into a disposable directory and exercise the debug scenarios. On Mac, `PICOVIM_VERIFY_PLUGINS=1 ./Scripts/verify-macos` adds both UI modes in debug and release. CI uses this path. Without `PICOVIM_PLUGIN_ROOT`, [PinnedPluginTests](../Tests/PicoVimCoreTests/PinnedPluginTests.swift) reports a skip even if the summary counts the parameterized test. An invalid configured cache is an error.
 
 For local repeats, create a fresh directory with `./Scripts/verify-plugins --prepare-only "$PWD/.toolchain/plugins"`. Export `PICOVIM_PLUGIN_ROOT="$PWD/.toolchain/plugins"` and run `swift test --filter PinnedPluginTests`. Repeat with `PICOVIM_PLUGIN_UI=composed`. Use only a trusted cache. Each [scenario](../Tests/Fixtures/plugins.lua) has its own home, working files and runtime path. Native mode exercises the session's tabline negotiation and workspace events. A custom tabline stays in Neovim.
 
@@ -76,6 +76,12 @@ For local repeats, create a fresh directory with `./Scripts/verify-plugins --pre
 | nvim-autopairs | Pair a brace, split it with Return, delete an empty pair with Backspace, fast wrap with `<M-e>` (labels on the virtual line, then `$`) and confirm an nvim-cmp function candidate with Return so autopairs adds `()`. |
 | Comment.nvim | Check `gcc` belongs to Comment.nvim, then toggle a line with `gcc` and `.`, a Visual selection, `2gcc`, `gcip`, a `gbc` block comment and `gco`, comparing the buffer and undoing each. |
 | indent-blankline | Check guide columns, scope colour and text position with spaces, tabs and horizontal scrolling, then page through 3,000 nested lines waiting for each page's guides. |
+| Colour schemes, transparent.nvim | Six themes' `Normal` reach Neovim's default colours and PicoVim's palette, `background=light` switches tokyonight, and a cleared `Normal` reaches the title observer and the fallback. |
+| conform, trouble, todo-comments | Format through a `PATH` formatter job and undo; open the trouble list, jump and close; draw the todo keyword and sign. |
+| nvim-notify, noice, fidget | Fade in and dismiss a notification; noice's command-line pop-up and routed message without hit-enter; fidget's pre-blended window and progress. |
+| fugitive, diffview, nvim-dap, nvim-dap-ui | Status and a vertical diff; diffview's own tabpage opening and closing; a breakpoint sign and five dap-ui panels. |
+| flash, toggleterm, fzf-lua, lazygit.nvim | Jump by a label read from the grid; a shell in a float; filter with the real `fzf` and open the file; lazygit only where installed. |
+| zen-mode, twilight, undotree, vim-markdown | A centred float, dimming by colour, the undo tree panels, concealed emphasis and a folded section. |
 | mason.nvim, mason-lspconfig | Open `:Mason` with an empty local registry, so nothing downloads, and close it with `q`. Check mason's `bin` directory is on Neovim's `PATH` and `:LspInstall` exists. |
 
 These checks cover the selected interaction and redraw, not full plugin compatibility or the visual appearance of every overlay. Neovim 0.10 uses Gitsigns v1.0.2, nvim-lspconfig v2.5.0 and mason-lspconfig v1.32.0; the newest lspconfig needs 0.11.3. Versions before 0.12 use nvim-treesitter v0.10.0. The newer revisions failed on those older APIs. The nvim-tree fixture disables both netrw and its redundant hijack, which otherwise left an `E216` in the isolated session.
