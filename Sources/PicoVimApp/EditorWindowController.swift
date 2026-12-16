@@ -26,6 +26,7 @@ struct WindowLook: Equatable {
     var optionKey = Preferences.OptionKey.off
     var notifications = true
     var problems = true
+    var debugToolbar = true
 }
 
 @MainActor
@@ -44,6 +45,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private var fileIndex: (directory: String, index: FileIndex, made: Date)?
     private var lastFind: FindQuery?
     private let problemBadge = ProblemBadge()
+    private let debugBar = DebugToolbar()
+    private var sourceControl: SourceControlPanel?
     private var problemCounts = ProblemCounts()
     private var notices = NoticeCenter()
     private let toasts = NoticeOverlay()
@@ -144,6 +147,14 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             problemBadge.onClick = { [weak self] in self?.toggleProblems() }
             problemBadge.isHidden = true
             container.addSubview(problemBadge)
+            debugBar.isHidden = true
+            debugBar.perform = { [weak self] action in
+                Task { @MainActor in
+                    guard let self, let error = await self.session.debug(action) else { return }
+                    self.report("nvim-dap: \(error)")
+                }
+            }
+            container.addSubview(debugBar)
             progress.isHidden = true
             container.addSubview(toasts)
             container.addSubview(progress)
@@ -266,6 +277,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         editorView.opacity = look.opacity
         session.nativeNotifications = look.notifications
         session.nativeProblems = look.problems
+        session.nativeDebug = look.debugToolbar
+        if !look.debugToolbar {
+            _ = debugBar.show(DebugState())
+        }
         if !look.problems {
             problemCounts = ProblemCounts()
             layoutNotices()
@@ -315,6 +330,12 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     // MARK: - Notifications
 
     private func receive(_ notice: EditorNotice) {
+        if case .debug(let state) = notice {
+            guard look.debugToolbar else { return }
+            _ = debugBar.show(state)
+            layoutNotices()
+            return
+        }
         if case .problems(let counts) = notice {
             guard look.problems else { return }
             problemCounts = counts
@@ -351,6 +372,11 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             findBar.frame = CGRect(
                 x: container.bounds.width - width - 12, y: top + 8, width: width, height: findBar.height)
             below = findBar.frame.maxY + 8
+        }
+        if !debugBar.isHidden {
+            let width = debugBar.show(debugBar.state)
+            debugBar.frame = CGRect(
+                x: (container.bounds.width - width) / 2, y: top + 8, width: width, height: DebugToolbar.height)
         }
         let width = min(NoticeOverlay.width, max(0, container.bounds.width - 24))
         toasts.frame.size.width = width
@@ -428,6 +454,55 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         problemsPanel?.close()
         goToFile?.close()
         findInFiles?.close()
+        sourceControl?.close()
+    }
+
+    /// Opens Source Control, or closes it.
+    func toggleSourceControl() {
+        if let sourceControl {
+            sourceControl.close()
+            return
+        }
+        closePanels()
+        guard let container else { return }
+        let panel = SourceControlPanel()
+        sourceControl = panel
+        let session = session
+        panel.load = {
+            guard let context = await session.searchContext(),
+                let root = await Git.root(of: URL(fileURLWithPath: context.directory)),
+                let status = await Git.status(root)
+            else { return nil }
+            return (root, status)
+        }
+        panel.openFile = { [weak self] url in
+            Task { @MainActor in
+                guard let error = await session.open(url.path) else { return }
+                self?.report("Could not open \(url.lastPathComponent): \(error)")
+            }
+        }
+        panel.diff = { [weak self] path, root, staged in
+            Task { @MainActor in
+                guard let error = await session.diff(path, root: root.path, staged: staged) else { return }
+                self?.report("Could not diff \(path): \(error)")
+            }
+        }
+        panel.hunk = { [weak self] action in
+            Task { @MainActor in
+                guard let error = await session.hunk(action) else { return }
+                self?.report("gitsigns: \(error)")
+            }
+        }
+        panel.changed = { session.gitChanged() }
+        panel.dismissed = { [weak self] in self?.sourceControl = nil }
+        panel.present(in: container) { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self.editorView)
+        }
+        Task { @MainActor [weak panel] in
+            let present = await session.hasGitsigns()
+            panel?.hasGitsigns = present
+        }
     }
 
     /// Opens Go to File, or closes it.

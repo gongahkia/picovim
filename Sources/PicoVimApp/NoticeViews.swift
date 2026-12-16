@@ -479,10 +479,15 @@ final class NotificationsPanel: NSView, NSTableViewDataSource, NSTableViewDelega
 final class KeyTable: NSTableView {
     var onEscape: () -> Void = {}
     var onCopy: () -> Void = {}
+    /// Return and Space, when a panel uses them; nil leaves them to the table.
+    var onReturn: (() -> Void)?
+    var onSpace: (() -> Void)?
 
     override func cancelOperation(_ sender: Any?) { onEscape() }
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 { return onEscape() }
+        if event.keyCode == 36 || event.keyCode == 76, let onReturn { return onReturn() }
+        if event.keyCode == 49, let onSpace { return onSpace() }
         super.keyDown(with: event)
     }
     @objc func copy(_ sender: Any?) { onCopy() }

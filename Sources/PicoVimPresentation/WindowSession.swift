@@ -64,6 +64,14 @@ package final class WindowSession {
             Task { try? await editor.watchProblems(enabled: native) }
         }
     }
+    /// Follows nvim-dap sessions for the debug toolbar. Live.
+    package var nativeDebug = true {
+        didSet {
+            guard nativeDebug != oldValue, phase == .running, let editor else { return }
+            let native = nativeDebug
+            Task { try? await editor.watchDebug(enabled: native) }
+        }
+    }
     private var editor: NeovimSession?
     private var screen: Screen?
     private var sizes: ResizeQueue
@@ -172,10 +180,12 @@ package final class WindowSession {
     private func observeNotices(_ editor: NeovimSession) {
         let native = nativeNotifications
         let problems = nativeProblems
+        let debug = nativeDebug
         noticeReader = Task { [weak self] in
             do {
                 try await editor.watchNotices(notifications: native)
                 try await editor.watchProblems(enabled: problems)
+                if debug { try await editor.watchDebug(enabled: true) }
                 self?.onReady?()
             } catch NeovimError.timeout {
                 // Queued behind a startup prompt. It still runs after it.
@@ -347,6 +357,34 @@ package final class WindowSession {
     package func sendToQuickfix(_ matches: [WorkspaceSearch.Match], title: String) {
         guard phase == .running, let editor else { return }
         Task { try? await editor.sendToQuickfix(matches, title: title) }
+    }
+
+    package func debug(_ action: DebugAction) async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not ready" }
+        let error = (try? await editor.debug(action)) ?? ""
+        return error.isEmpty ? nil : error
+    }
+
+    package func hunk(_ action: HunkAction) async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not ready" }
+        let error = (try? await editor.hunk(action)) ?? ""
+        return error.isEmpty ? nil : error
+    }
+
+    package func diff(_ path: String, root: String, staged: Bool) async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not ready" }
+        let error = (try? await editor.diff(path, root: root, staged: staged)) ?? ""
+        return error.isEmpty ? nil : error
+    }
+
+    package func hasGitsigns() async -> Bool {
+        guard phase == .running, let editor else { return false }
+        return (try? await editor.hasGitsigns()) ?? false
+    }
+
+    package func gitChanged() {
+        guard phase == .running, let editor else { return }
+        Task { try? await editor.gitChanged() }
     }
 
     package func problemSnapshot() async -> ProblemSnapshot? {

@@ -7,6 +7,8 @@ package enum EditorNotice: Equatable, Sendable {
     case progress(Progress)
     /// Diagnostic totals, for the Problems indicator.
     case problems(ProblemCounts)
+    /// An nvim-dap session started, paused, resumed or ended.
+    case debug(DebugState)
 
     package struct Notification: Equatable, Sendable {
         /// `vim.log.levels`, from trace to error.
@@ -67,6 +69,9 @@ package enum EditorNotice: Equatable, Sendable {
             return String(value.prefix(limit))
         }
         switch method {
+        case "picovim_debug":
+            guard let state = DebugState(arguments) else { return nil }
+            self = .debug(state)
         case "picovim_problems":
             guard let counts = ProblemCounts(arguments) else { return nil }
             self = .problems(counts)

@@ -241,7 +241,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             cursorMotion: preferences.cursorMotion, opacity: preferences.opacity, blur: preferences.blur,
             background: preferences.backgroundRGB, optionKey: preferences.optionKey,
             notifications: preferences.nativeNotifications,
-            problems: preferences.nativeSurfaces.contains(.problems))
+            problems: preferences.nativeSurfaces.contains(.problems),
+            debugToolbar: preferences.nativeSurfaces.contains(.debugToolbar))
     }
 
     @discardableResult
@@ -461,6 +462,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     }
 
     @objc func showFind(_ sender: Any?) { keyEditor { $0.showFind() } }
+    @objc func showSourceControl(_ sender: Any?) { keyEditor { $0.toggleSourceControl() } }
     @objc func showGoToFile(_ sender: Any?) { keyEditor { $0.toggleGoToFile() } }
     @objc func showFindInFiles(_ sender: Any?) { keyEditor { $0.showFindInFiles() } }
     @objc func showFindReplace(_ sender: Any?) { keyEditor { $0.showFind(replace: true) } }
@@ -684,6 +686,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         let surfaces = preferences.nativeSurfaces
         if surfaces.contains(.problems) {
             item(view, "Problems…", #selector(showProblems(_:)), "m", [.command, .shift], target: self)
+        }
+        if surfaces.contains(.sourceControl) {
+            item(view, "Source Control…", #selector(showSourceControl(_:)), "g", [.command, .control], target: self)
         }
         if surfaces.contains(.packages) {
             item(view, "Packages…", #selector(showPackages(_:)), "x", [.command, .shift], target: self)
