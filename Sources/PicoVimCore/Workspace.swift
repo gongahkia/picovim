@@ -10,6 +10,8 @@ package enum WorkspaceAction: Sendable {
     case reorderFile(BufferID, to: Int)
     /// Open dropped files (absolute paths) in a split, or beside it.
     case drop([String], in: WindowID?, split: Bool)
+    /// Show a listed file in a new workspace after the current one.
+    case newWorkspace(BufferID)
     case show(BufferID, in: WindowID)
     case closeFile(BufferID, in: WindowID)
 
@@ -21,6 +23,7 @@ package enum WorkspaceAction: Sendable {
         case .move(let tab, let left): [.string("move"), .int(tab.rawValue), .bool(left)]
         case .reorder(let tab, let position): [.string("reorder"), .int(tab.rawValue), .int(position)]
         case .reorderFile(let buffer, let position): [.string("reorder_file"), .int(buffer.rawValue), .int(position)]
+        case .newWorkspace(let buffer): [.string("tab_buffer"), .int(buffer.rawValue)]
         case .drop(let paths, let window, let split):
             [.string("drop"), .int(window?.rawValue ?? 0), .bool(split), .array(paths.map(Value.string))]
         case .show(let buffer, let window): [.string("show"), .int(buffer.rawValue), .int(window.rawValue)]
@@ -113,6 +116,14 @@ extension NeovimSession {
         local op, id, target, paths = ...
         local api = vim.api
         if op == 'create' then vim.cmd('silent tabnew'); return end
+        if op == 'tab_buffer' then
+          assert(id > 0 and api.nvim_buf_is_valid(id) and vim.bo[id].buflisted, 'Buffer is no longer listed')
+          if api.nvim_win_get_config(0).relative ~= '' then vim.cmd('wincmd p') end
+          -- `:tab split` adds no empty buffer, unlike `:tabnew`.
+          vim.cmd('silent tab split')
+          api.nvim_win_set_buf(0, id)
+          return
+        end
         if op == 'drop' then
           for _, path in ipairs(paths) do
             assert(type(path) == 'string' and path:sub(1, 1) == '/' and not path:find('%z'),

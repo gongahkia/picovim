@@ -18,6 +18,16 @@ package final class EditorHost: NSView {
         bar.isHidden = true
         bar.submit = { [weak editor] action in editor?.workspaceAction(action) }
         addSubview(bar)
+        editor.workspaceBarTarget = { [weak self] point, highlight in
+            guard let self, !self.bar.isHidden, let point,
+                self.bar.frame.contains(self.convert(point, from: nil))
+            else {
+                self?.bar.dropHighlighted = false
+                return false
+            }
+            self.bar.dropHighlighted = highlight
+            return true
+        }
     }
 
     @available(*, unavailable)

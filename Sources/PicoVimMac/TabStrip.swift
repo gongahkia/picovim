@@ -16,14 +16,42 @@ final class TabStrip: NSView {
     private var laidOutWidth: CGFloat?
     private var scroll: CGFloat = 0
 
-    /// A tab being dragged to a new place among the visible tabs.
+    /// A tab being dragged to a new place. Places count across all tabs,
+    /// so the strip can scroll under a drag resting at its edge.
     private struct Drag {
         let key: AnyHashable
         let item: TabButton
+        /// Every tab in the order shown when the drag began.
+        let keys: [AnyHashable]
         let start: Int
         var slot: Int
         /// The pointer's distance from the tab's left edge when it was picked up.
         let grab: CGFloat
+        var pointer: CGPoint = .zero
+        /// A file tab carried out of its strip, over the editor, and the
+        /// picture of it that follows the pointer.
+        var outside = false
+        var ghost: NSView?
+        var arranged: [AnyHashable] {
+            var keys = keys.filter { $0 != key }
+            keys.insert(key, at: min(slot, keys.count))
+            return keys
+        }
+    }
+
+    /// File strips only: a tab dragged out of the strip. Called with the
+    /// pointer in window coordinates while it moves (`commit` false), at the
+    /// drop (true), and with nil when it comes back. Returns whether a drop
+    /// there does something.
+    var dragOutside: ((_ buffer: BufferID, _ point: CGPoint?, _ commit: Bool) -> Bool)?
+
+    /// Lights the strip as a drop target.
+    var dropHighlighted = false {
+        didSet {
+            guard dropHighlighted != oldValue else { return }
+            layer?.borderColor = NSColor.controlAccentColor.cgColor
+            layer?.borderWidth = dropHighlighted ? 2 : 0
+        }
     }
     private var drag: Drag?
     /// The order a drop asked for, shown until Neovim's order agrees (or a
@@ -117,8 +145,6 @@ final class TabStrip: NSView {
 
     override func layout() {
         super.layout()
-        // The dragged tab and its neighbours are placed by the drag itself.
-        if drag != nil { return }
         guard let projection else {
             for item in buttons.values { item.removeFromSuperview() }
             buttons.removeAll()
@@ -128,20 +154,30 @@ final class TabStrip: NSView {
         }
         let animated = animates
         defer { laidOutWidth = bounds.width }
-        let active: Int?
-        let count: Int
-        if let split {
-            active = projection.fileIndex[split.buffer]
-            count = projection.files.count
-        } else {
-            active = projection.tabs.firstIndex { $0.id == projection.active.id }
-            count = projection.tabs.count
+        // The order shown: Neovim's, or one a drag asked for that Neovim has
+        // not reported yet. Indices stay Neovim's, for the tab's data.
+        let natural = allKeys
+        var keys = natural
+        if let drag {
+            keys = drag.arranged
+        } else if let held {
+            if held.order != natural, Set(held.order) == Set(natural), Date() < held.until {
+                keys = held.order
+            } else {
+                self.held = nil
+            }
         }
+        let indexOf = Dictionary(natural.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        let count = keys.count
+        let activeKey: AnyHashable? =
+            split.map { AnyHashable($0.buffer) } ?? AnyHashable(projection.active.id)
+        let active = activeKey.flatMap { keys.firstIndex(of: $0) }
         let trailing = trailWidth
         trail?.isHidden = trailing == 0
         trail?.frame = CGRect(x: bounds.width - trailing, y: 0, width: trailing, height: bounds.height - 1)
         let available = max(0, bounds.width - (split == nil ? 30 : trailing))
-        viewport.update(count: count, selected: active, available: available)
+        // A drag keeps the strip where it is, unless it scrolls it on purpose.
+        viewport.update(count: count, selected: drag == nil ? active : nil, available: available)
         create.isHidden = split != nil
         create.frame = CGRect(x: available, y: 0, width: 30, height: bounds.height)
         previous.frame = CGRect(x: available - 44, y: 0, width: 22, height: bounds.height)
@@ -151,20 +187,9 @@ final class TabStrip: NSView {
         previous.isEnabled = viewport.canScrollLeft
         next.isEnabled = viewport.canScrollRight
 
-        func key(_ index: Int) -> AnyHashable {
-            split == nil ? AnyHashable(projection.tabs[index].id) : AnyHashable(projection.files[index].id)
-        }
-        var indices = Array(viewport.visible)
-        var visible = indices.map(key)
-        if let held {
-            if held.order != visible, Set(held.order) == Set(visible), Date() < held.until {
-                let byKey = Dictionary(uniqueKeysWithValues: zip(visible, indices))
-                indices = held.order.compactMap { byKey[$0] }
-                visible = held.order
-            } else {
-                self.held = nil
-            }
-        }
+        let visible = viewport.visible.map { keys[$0] }
+        let indices = visible.compactMap { indexOf[$0] }
+        guard indices.count == visible.count else { return }
         let wanted = Set(visible)
         var activeFrame: CGRect?
 
@@ -197,7 +222,8 @@ final class TabStrip: NSView {
                 let item: TabButton
                 if let existing = buttons[id] {
                     item = existing
-                    (animated ? item.animator() : item).frame = frame
+                    // The dragged tab follows the pointer instead.
+                    if drag?.item !== item { (animated ? item.animator() : item).frame = frame }
                 } else {
                     item = TabButton(frame: frame)
                     item.submit = { [weak self] action in self?.submit(action) }
@@ -211,14 +237,14 @@ final class TabStrip: NSView {
                         item.animator().alphaValue = 1
                     }
                 }
-                if active == index { activeFrame = frame }
+                if active == viewport.visible.lowerBound + position { activeFrame = frame }
                 if let split {
                     let buffer = projection.files[index]
                     let title = projection.title(for: buffer.id)
                     item.configure(
                         title: buffer.readOnly ? "[RO] " + title : title,
                         detail: buffer.name.isEmpty ? title : buffer.name,
-                        active: active == index, modified: buffer.modified,
+                        active: id == activeKey, modified: buffer.modified,
                         select: .show(buffer.id, in: split.id), close: .closeFile(buffer.id, in: split.id),
                         restriction: projection.closeRestriction(buffer, in: split.id),
                         left: index > 0 ? .reorderFile(buffer.id, to: index - 1) : nil,
@@ -228,7 +254,7 @@ final class TabStrip: NSView {
                 let tab = projection.tabs[index]
                 item.configure(
                     title: tab.title, detail: "Workspace \(index+1) · \(tab.title)",
-                    active: active == index, modified: tab.modified,
+                    active: id == activeKey, modified: tab.modified,
                     select: .select(tab.id), close: .close(tab.id),
                     restriction: projection.tabs.count > 1 ? nil : "Use Close Window for the last workspace.",
                     left: index > 0 ? .reorder(tab.id, to: index - 1) : nil,
@@ -259,87 +285,150 @@ final class TabStrip: NSView {
 
     // MARK: Dragging to reorder
 
-    /// Picks up a tab; false when there is nothing to reorder.
+    private var allKeys: [AnyHashable] {
+        guard let projection else { return [] }
+        return split == nil ? projection.tabs.map { AnyHashable($0.id) } : projection.files.map { AnyHashable($0.id) }
+    }
+
+    /// The order shown, all tabs included.
+    private var shownKeys: [AnyHashable] {
+        let natural = allKeys
+        if let held, Set(held.order) == Set(natural), Date() < held.until { return held.order }
+        return natural
+    }
+
+    /// Picks up a tab; false when there is nothing to reorder or carry.
     func beginDrag(_ item: TabButton, at x: CGFloat) -> Bool {
-        guard drag == nil, order.count > 1, let key = buttons.first(where: { $0.value === item })?.key,
-            let start = order.firstIndex(of: key)
+        let keys = shownKeys
+        guard drag == nil, let key = buttons.first(where: { $0.value === item })?.key,
+            let start = keys.firstIndex(of: key), keys.count > 1 || dragOutside != nil
         else { return false }
         held = nil
-        drag = Drag(key: key, item: item, start: start, slot: start, grab: x - item.frame.minX)
+        drag = Drag(key: key, item: item, keys: keys, start: start, slot: start, grab: x - item.frame.minX)
         // Above its neighbours, below the selection bar, and lifted a little.
         addSubview(item, positioned: .below, relativeTo: indicator)
         item.lifted = true
         return true
     }
 
-    func drag(_ item: TabButton, to x: CGFloat) {
+    func drag(_ item: TabButton, to x: CGFloat) { drag(item, to: CGPoint(x: x, y: bounds.midY)) }
+
+    func drag(_ item: TabButton, to point: CGPoint) {
         guard var drag, drag.item === item else { return }
-        let last = order.count - 1
-        let left = min(max(0, x - drag.grab), slot(last).minX)
-        item.frame.origin.x = left
-        let target = min(last, max(0, Int((left + viewport.width / 2) / viewport.width)))
-        if target != drag.slot {
-            drag.slot = target
-            self.drag = drag
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = animates ? Self.duration : 0
-                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                context.allowsImplicitAnimation = animates
-                for (position, key) in arranged(drag).enumerated() where key != drag.key {
-                    guard let other = buttons[key] else { continue }
-                    (animates ? other.animator() : other).frame = slot(position)
-                }
+        drag.pointer = point
+        // A file tab pulled well above or below its strip leaves it.
+        let away = point.y < -18 || point.y > bounds.height + 18
+        if away, split != nil, let dragOutside, let buffer = drag.key.base as? BufferID {
+            if !drag.outside {
+                drag.outside = true
+                drag.ghost = ghost(of: item)
+                drag.slot = drag.start
+                item.alphaValue = 0.35
             }
+            self.drag = drag
+            let windowPoint = convert(point, to: nil)
+            if let ghost = drag.ghost, let host = ghost.superview {
+                let center = host.convert(windowPoint, from: nil)
+                ghost.frame.origin = CGPoint(x: center.x - drag.grab, y: center.y - ghost.frame.height / 2)
+            }
+            let useful = dragOutside(buffer, windowPoint, false)
+            drag.ghost?.alphaValue = useful ? 0.95 : 0.55
+            relayout()
+            return
         }
+        if drag.outside {
+            // Back in the strip: carry on reordering.
+            drag.ghost?.removeFromSuperview()
+            drag.ghost = nil
+            drag.outside = false
+            item.alphaValue = 1
+            if let buffer = drag.key.base as? BufferID { _ = dragOutside?(buffer, nil, false) }
+        }
+        let shown = viewport.visible
+        let left = min(max(0, point.x - drag.grab), slot(max(0, shown.count - 1)).minX)
+        item.frame.origin.x = left
+        let local = min(shown.count - 1, max(0, Int((left + viewport.width / 2) / viewport.width)))
+        let target = min(drag.keys.count - 1, shown.lowerBound + local)
+        let changed = target != drag.slot
+        drag.slot = target
+        self.drag = drag
+        if changed { relayout() }
         placeIndicator(for: drag)
+    }
+
+    /// Called while a drag rests: scrolls the strip when the tab is held at
+    /// either end of an overflowing strip.
+    func dragRested(_ item: TabButton) {
+        guard let drag, drag.item === item, !drag.outside, viewport.overflow else { return }
+        let edge: CGFloat = 24
+        let right = slot(max(0, viewport.visible.count - 1)).maxX
+        if drag.pointer.x < edge, viewport.canScrollLeft {
+            viewport.scroll(-1)
+        } else if drag.pointer.x > right - edge, viewport.canScrollRight {
+            viewport.scroll(1)
+        } else {
+            return
+        }
+        self.drag(item, to: drag.pointer)
+        relayout()
     }
 
     func endDrag(_ item: TabButton) {
         guard let drag, drag.item === item else { return }
         self.drag = nil
         item.lifted = false
-        let arrangement = arranged(drag)
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = animates ? Self.duration : 0
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            context.allowsImplicitAnimation = animates
-            (animates ? item.animator() : item).frame = slot(drag.slot)
-            placeIndicator(for: nil)
+        item.alphaValue = 1
+        if drag.outside {
+            drag.ghost?.removeFromSuperview()
+            // Over another split or the workspace bar: the file goes there,
+            // and its tab stays where it was.
+            if let buffer = drag.key.base as? BufferID {
+                _ = dragOutside?(buffer, convert(drag.pointer, to: nil), true)
+            }
+            relayout()
+            return
         }
+        let arrangement = drag.arranged
+        if drag.slot != drag.start { held = (arrangement, Date().addingTimeInterval(1.5)) }
+        relayout()
         guard drag.slot != drag.start else { return }
-        held = (arrangement, Date().addingTimeInterval(1.5))
-        order = arrangement
-        let target = viewport.visible.lowerBound + drag.slot
         if let tab = drag.key.base as? TabpageID {
-            submit(.reorder(tab, to: target))
+            submit(.reorder(tab, to: drag.slot))
         } else if let buffer = drag.key.base as? BufferID {
-            submit(.reorderFile(buffer, to: target))
+            submit(.reorderFile(buffer, to: drag.slot))
         }
     }
 
-    private func arranged(_ drag: Drag) -> [AnyHashable] {
-        var keys = order.filter { $0 != drag.key }
-        keys.insert(drag.key, at: min(drag.slot, keys.count))
-        return keys
+    private func relayout() {
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+    }
+
+    /// A picture of the tab that floats over the window while carried out.
+    private func ghost(of item: TabButton) -> NSView? {
+        guard let host = window?.contentView, let picture = item.bitmapImageRepForCachingDisplay(in: item.bounds)
+        else { return nil }
+        item.cacheDisplay(in: item.bounds, to: picture)
+        let image = NSImage(size: item.bounds.size)
+        image.addRepresentation(picture)
+        let view = NSImageView(image: image)
+        view.frame = host.convert(item.bounds, from: item)
+        view.wantsLayer = true
+        view.layer?.shadowOpacity = 0.3
+        view.layer?.shadowRadius = 6
+        view.layer?.shadowOffset = CGSize(width: 0, height: -2)
+        host.addSubview(view)
+        return view
     }
 
     /// The selection bar stays under the selected tab, following it when it
     /// is the one being dragged.
     private func placeIndicator(for drag: Drag?) {
-        guard !indicator.isHidden,
-            let selected = buttons.first(where: { $0.value.isActive })
+        guard !indicator.isHidden, let drag,
+            let selected = buttons.first(where: { $0.value.isActive }), selected.value === drag.item
         else { return }
-        let frame: CGRect
-        if let drag, selected.value === drag.item {
-            frame = drag.item.frame
-            indicator.frame = CGRect(x: frame.minX, y: bounds.height - 2, width: frame.width, height: 2)
-            return
-        }
-        let arrangement = drag.map(arranged) ?? order
-        guard let position = arrangement.firstIndex(of: selected.key) else { return }
-        frame = slot(position)
-        let bar = CGRect(x: frame.minX, y: bounds.height - 2, width: frame.width, height: 2)
-        (animates ? indicator.animator() : indicator).frame = bar
+        let frame = drag.item.frame
+        indicator.frame = CGRect(x: frame.minX, y: bounds.height - 2, width: frame.width, height: 2)
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -473,7 +562,17 @@ final class TabButton: NSButton {
         let start = event.locationInWindow
         var dragging = false
         isHighlighted = true
-        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+        while true {
+            // Wake now and then while the pointer rests, so a drag held at
+            // the strip's edge keeps it scrolling.
+            guard
+                let next = window.nextEvent(
+                    matching: [.leftMouseDragged, .leftMouseUp], until: Date(timeIntervalSinceNow: 0.2),
+                    inMode: .eventTracking, dequeue: true)
+            else {
+                if dragging { strip.dragRested(self) }
+                continue
+            }
             let inside = bounds.contains(convert(next.locationInWindow, from: nil))
             if next.type == .leftMouseUp {
                 isHighlighted = false
@@ -484,12 +583,12 @@ final class TabButton: NSButton {
                 }
                 return
             }
-            if !dragging, abs(next.locationInWindow.x - start.x) > 4 {
+            if !dragging, max(abs(next.locationInWindow.x - start.x), abs(next.locationInWindow.y - start.y)) > 4 {
                 dragging = strip.beginDrag(self, at: strip.convert(start, from: nil).x)
                 if dragging { isHighlighted = false }
             }
             if dragging {
-                strip.drag(self, to: strip.convert(next.locationInWindow, from: nil).x)
+                strip.drag(self, to: strip.convert(next.locationInWindow, from: nil))
             } else {
                 isHighlighted = inside
             }
