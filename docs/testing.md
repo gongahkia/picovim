@@ -156,3 +156,7 @@ Use the [MacBook checklist](macos-acceptance.md#desktop-checklist) for visual, i
 - [ ] In the disposable session, close during startup and again at hit-enter. Check that Return works during focus and resize. Type `iKeep me`, Escape, then Close and Quit. Cancel Neovim's prompt with Escape. Try `:set noconfirm`, close while resizing, verify refusal preserves the edit, `:write kept.txt`, retry and inspect the file.
 - [ ] In a clean disposable buffer run `:sleep 5`. Type `iQueued` and Escape, then immediately Close. If input is still queued, expect a refusal. Return to the editor, confirm the edit arrived, save it and retry.
 - [ ] Check `:qall`, Close and Quit, including repeated requests. In a fresh demo identify only its child with `pgrep -P <picovim-pid> -x nvim`. Terminate **that disposable child only** and verify the error sheet. Check recorded child PIDs are gone after each exit and the demo profile is removed.
+
+### Held keys
+
+`PressAndHoldTests` checks that the hold-to-repeat setting outranks a stored `ApplePressAndHoldEnabled` without writing it. Synthetic `NSEvent`s and `CGEvent`s posted to another process do not go through the press-and-hold path, so on a real Mac hold `j` in a long file: the cursor must keep moving until release, and with the setting cleared a held `e` must open the accent menu.
