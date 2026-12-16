@@ -461,6 +461,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     }
 
     @objc func showFind(_ sender: Any?) { keyEditor { $0.showFind() } }
+    @objc func showGoToFile(_ sender: Any?) { keyEditor { $0.toggleGoToFile() } }
+    @objc func showFindInFiles(_ sender: Any?) { keyEditor { $0.showFindInFiles() } }
     @objc func showFindReplace(_ sender: Any?) { keyEditor { $0.showFind(replace: true) } }
     @objc func findNextMatch(_ sender: Any?) { keyEditor { $0.findAgain(forward: true) } }
     @objc func findPreviousMatch(_ sender: Any?) { keyEditor { $0.findAgain(forward: false) } }
@@ -641,6 +643,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         item(file, "New Window", #selector(newWindow(_:)), "n", [.command, .shift], target: self)
         command(file, "New Buffer", .new)
         command(file, "Open…", .open)
+        if preferences.nativeSurfaces.contains(.goToFile) {
+            item(file, "Go to File…", #selector(showGoToFile(_:)), "p", target: self)
+        }
         // AppKit fills Open Recent only for menus loaded from a nib. Build it
         // from NSDocumentController's list each time it opens.
         let recent = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
@@ -668,6 +673,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             item(find, "Find and Replace…", #selector(showFindReplace(_:)), "f", [.command, .option], target: self)
             item(find, "Find Next", #selector(findNextMatch(_:)), "g", target: self)
             item(find, "Find Previous", #selector(findPreviousMatch(_:)), "g", [.command, .shift], target: self)
+        }
+        if preferences.nativeSurfaces.contains(.findInFiles) {
+            if !preferences.nativeSurfaces.contains(.find) { edit.addItem(.separator()) }
+            item(edit, "Find in Files…", #selector(showFindInFiles(_:)), "f", [.command, .shift], target: self)
         }
         let view = menu("View")
         item(view, "Command Palette…", #selector(showPalette(_:)), "p", [.command, .shift], target: self)
