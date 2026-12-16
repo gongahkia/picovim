@@ -38,6 +38,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private var history: NotificationsPanel?
     private var problemsPanel: ProblemsPanel?
     private var findBar: FindBar?
+    private var goToFile: GoToFilePanel?
+    private var findInFiles: FindInFilesPanel?
+    /// The last file list, reused for a minute so ⌘P opens instantly.
+    private var fileIndex: (directory: String, index: FileIndex, made: Date)?
     private var lastFind: FindQuery?
     private let problemBadge = ProblemBadge()
     private var problemCounts = ProblemCounts()
@@ -289,9 +293,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             palette.close()
             return
         }
-        packages?.close()
-        history?.close()
-        problemsPanel?.close()
+        closePanels()
         guard let container else { return }
         let palette = CommandPalette(entries: appEntries)
         self.palette = palette
@@ -417,15 +419,118 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    // MARK: - Go to File and Find in Files
+
+    private func closePanels() {
+        palette?.close()
+        packages?.close()
+        history?.close()
+        problemsPanel?.close()
+        goToFile?.close()
+        findInFiles?.close()
+    }
+
+    /// Opens Go to File, or closes it.
+    func toggleGoToFile() {
+        if let goToFile {
+            goToFile.close()
+            return
+        }
+        closePanels()
+        guard let container else { return }
+        let panel = GoToFilePanel()
+        goToFile = panel
+        let session = session
+        panel.open = { [weak self] path, split in
+            Task { @MainActor in
+                guard let error = await session.open(path, split: split) else { return }
+                self?.report("Could not open \(path): \(error)")
+            }
+        }
+        panel.dismissed = { [weak self] in self?.goToFile = nil }
+        panel.present(in: container) { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self.editorView)
+        }
+        Task { @MainActor [weak self, weak panel] in
+            guard let context = await session.searchContext(), let self else { return }
+            let directory = context.directory
+            var index: FileIndex
+            if let cached = self.fileIndex, cached.directory == directory, cached.made.timeIntervalSinceNow > -60 {
+                index = cached.index
+            } else {
+                index = await Task.detached(priority: .userInitiated) {
+                    await FileIndex.list(URL(fileURLWithPath: directory))
+                }.value
+                self.fileIndex = (directory, index, Date())
+            }
+            let recent = context.recent
+            let paths = index.paths
+            let matcher = await Task.detached(priority: .userInitiated) {
+                FileMatcher(paths: paths, recent: recent)
+            }.value
+            var note = ""
+            if index.truncated { note = "first \(paths.count) files" }
+            if index.source == "walk" { note = "install ripgrep or use git to honour .gitignore" }
+            panel?.load(matcher, note: note)
+        }
+    }
+
+    /// Opens Find in Files, or focuses it, seeded with a one-line Visual
+    /// selection.
+    func showFindInFiles() {
+        if let findInFiles {
+            findInFiles.window?.makeFirstResponder(findInFiles)
+            return
+        }
+        closePanels()
+        guard let container else { return }
+        let panel = FindInFilesPanel()
+        findInFiles = panel
+        let session = session
+        panel.search = { options in
+            guard let context = await session.searchContext() else { return nil }
+            var options = options
+            if options.caseSensitive == nil { options.caseSensitive = context.caseSensitive }
+            let root = URL(fileURLWithPath: context.directory)
+            return await WorkspaceSearch.run(options, in: root)
+        }
+        panel.openMatch = { [weak self] match in
+            Task { @MainActor in
+                guard let error = await session.open(match.path, line: match.line, column: match.column) else { return }
+                self?.report("Could not open \(match.path): \(error)")
+            }
+        }
+        panel.sendToQuickfix = { matches, title in session.sendToQuickfix(matches, title: title) }
+        panel.replace = { matches, options, text in
+            let pattern = FindQuery(
+                options.text, matchCase: options.caseSensitive == true, wholeWord: options.wholeWord
+            )
+            .pattern
+            let outcome = await session.replace(in: matches, pattern: pattern, with: text)
+            if !outcome.error.isEmpty { return "Replace failed: \(outcome.error)" }
+            return
+                "Changed \(outcome.files) file\(outcome.files == 1 ? "" : "s"), not saved · :wa writes them, u undoes"
+        }
+        panel.dismissed = { [weak self] in self?.findInFiles = nil }
+        Task { @MainActor [weak self] in
+            let selection = await session.beginFind()
+            session.endFind()
+            guard let self, self.findInFiles === panel, panel.superview == nil else { return }
+            panel.present(in: container, seed: selection) { [weak self] in
+                guard let self else { return }
+                self.window?.makeFirstResponder(self.editorView)
+            }
+        }
+    }
+
     /// Opens the Problems panel, or closes it.
     func toggleProblems() {
         if let problemsPanel {
             problemsPanel.close()
             return
         }
-        palette?.close()
-        packages?.close()
-        history?.close()
+        closePanels()
         guard let container else { return }
         let panel = ProblemsPanel()
         problemsPanel = panel
@@ -457,9 +562,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             history.close()
             return
         }
-        palette?.close()
-        packages?.close()
-        problemsPanel?.close()
+        closePanels()
         guard let container else { return }
         let panel = NotificationsPanel()
         history = panel
@@ -485,9 +588,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             packages.close()
             return
         }
-        palette?.close()
-        history?.close()
-        problemsPanel?.close()
+        closePanels()
         guard let container else { return }
         let panel = PackagesPanel()
         packages = panel

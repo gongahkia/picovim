@@ -29,6 +29,8 @@ Set `PICOVIM_COMMAND_KEYS=neovim` before launching to send Command chords to map
 | ⇧⌘N | Open another window with its own Neovim, in the front window's folder and environment. |
 | ⌘+ / ⌘− / ⌘0, pinch | Zoom the front window's font by a point, or reset it. The text scales smoothly from its old size and Neovim's grid resizes to fit. A trackpad pinch zooms a point per step. |
 | ⇧⌘P | Open the [command palette](#command-palette). Also in **View ▸ Command Palette…**. |
+| ⌘P | [Go to File](#go-to-file-and-find-in-files): fuzzy-open a file under the working directory. ⌘Return opens it in a split. |
+| ⇧⌘F | [Find in Files](#go-to-file-and-find-in-files) across the working directory. |
 | ⌘F, ⌥⌘F | [Find, or find and replace](#find-bar), in the current window. ⌘G and ⇧⌘G go to the next and previous match. |
 | ⇧⌘M | Open [Problems](#problems). Also in **View ▸ Problems…**. |
 | ⌥⌘N | Open the [notification history](#notifications-and-progress). Also in **View ▸ Notifications…**. |
@@ -60,6 +62,14 @@ PicoVim refuses Neovim options that would replace the embedded UI, such as `--he
 - **Any Ex command.** Start with `:` to run a command line. Neovim's own completion fills the list and Tab accepts the chosen line.
 
 Commands run as if typed. Errors appear as one line in Neovim's message area.
+
+## Go to File and Find in Files
+
+⌘P lists the files under Neovim's working directory, as `rg --files` or `git ls-files` sees them, so `.gitignore` applies; without either, PicoVim walks the folder and skips hidden, dependency and build folders. Open buffers and `v:oldfiles` come first. Type any characters of the path in order: file names, word starts and runs rank highest, and a slash matches across folders. Return opens the file with `:edit`, ⌘Return with `:vsplit`. The list is reused for a minute, so ⌘P opens at once.
+
+⇧⌘F searches every file with ripgrep (or `git grep` or `grep`), in PicoVim's own process so Neovim never waits. Results arrive grouped by file with the match highlighted, at most 5000; type to refine (searches restart 180 ms after the last key and cancel the previous one). Case follows your `ignorecase` and `smartcase` unless **Aa** is on; **ab** is whole words, **.\*** a ripgrep regular expression, and **Files to include** takes globs such as `*.lua, src`. Return opens a match at its line and column. **Open in Quickfix** gives the results to Neovim for `:cnext`, `:cdo` and friends.
+
+**Replace All** (literal text only) asks first, then changes the matching lines through `:cdo` in Neovim. Every change stays in a modified, unsaved buffer with its own undo, so you review and `:wa` when ready; nothing is written behind your back. A visual selection on one line seeds both searches.
 
 ## Find bar
 

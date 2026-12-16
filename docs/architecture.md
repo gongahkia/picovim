@@ -39,6 +39,8 @@ The [command palette](../Sources/PicoVimApp/CommandPalette.swift) is an overlay 
 
 ### Native plugin interfaces
 
+Go to File and Find in Files ([FileSearch](../Sources/PicoVimCore/FileSearch.swift)) run `rg`, `git` or `grep` as child processes of PicoVim in Neovim's working directory, reading output on a background thread and terminating the process when the task is cancelled or the result cap is reached. Neovim only answers small calls: its directory, case options and recent files, then `:edit` or `:cdo`. [FileMatcher](../Sources/PicoVimPresentation/FileMatcher.swift) keeps lowercased UTF-8 bytes per path and scores off the main thread.
+
 The find bar ([Find](../Sources/PicoVimCore/Find.swift)) turns the typed text into a very-nomagic pattern and runs every step in Neovim: `search()` from the cursor saved when the bar opened, `searchcount()` with a 150 ms limit, `nvim_buf_set_text` for one replacement and `:%s` with an expression replacement for all. While a step runs only the latest waits, so typing never queues stale searches.
 
 Problems ([Problems](../Sources/PicoVimCore/Problems.swift)) reads `vim.diagnostic.get(nil)` and `getqflist()` into a snapshot capped at 5000 entries, only when the panel opens or the counts change. A `DiagnosticChanged`, `QuickFixCmdPost` and `BufDelete` autocommand coalesces bursts with one 150 ms `defer_fn` and sends `picovim_problems` totals from `vim.diagnostic.count` on the notice stream. Jumps run in Neovim and return its error text. [ProblemList](../Sources/PicoVimPresentation/ProblemList.swift) filters, sorts and groups, showing at most 2000 rows.

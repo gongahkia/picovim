@@ -319,6 +319,36 @@ package final class WindowSession {
         return (try? await editor.mappedKeys(keys)) ?? []
     }
 
+    package func searchContext() async -> SearchContext? {
+        guard phase == .running, let editor else { return nil }
+        return try? await editor.searchContext()
+    }
+
+    /// Opens a file in Neovim. Its reason when it cannot, nil on success.
+    package func open(_ path: String, line: Int = 0, column: Int = 0, split: Bool = false) async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not ready" }
+        do {
+            let error = try await editor.open(path, line: line, column: column, split: split)
+            return error.isEmpty ? nil : error
+        } catch {
+            return "\(error)"
+        }
+    }
+
+    package func replace(in matches: [WorkspaceSearch.Match], pattern: String, with text: String) async -> (
+        files: Int, error: String
+    ) {
+        guard phase == .running, let editor else { return (0, "Neovim is not ready") }
+        do { return try await editor.replace(in: matches, pattern: pattern, with: text) } catch {
+            return (0, "\(error)")
+        }
+    }
+
+    package func sendToQuickfix(_ matches: [WorkspaceSearch.Match], title: String) {
+        guard phase == .running, let editor else { return }
+        Task { try? await editor.sendToQuickfix(matches, title: title) }
+    }
+
     package func problemSnapshot() async -> ProblemSnapshot? {
         guard phase == .running, let editor else { return nil }
         return try? await editor.problemSnapshot()
