@@ -70,7 +70,7 @@ Tabs are the earlier example of this kind of work: native workspace and file str
 
 ## Next, in order
 
-Planned on 16 December 2026, after the first thirteen surfaces were built. Each item keeps the rules above: a switch in Settings ▸ Native UI, the user's own mapping winning, Neovim or the plugin doing the work, and the grid version untouched when the surface is off. Shortcuts are proposals, checked against the menus when each item is built.
+Planned on 16 December 2026, after the first thirteen surfaces were built. All five were built the same day; the measurements and distribution below remain. Each item keeps the rules above: a switch in Settings ▸ Native UI, the user's own mapping winning, Neovim or the plugin doing the work, and the grid version untouched when the surface is off. Shortcuts are proposals, checked against the menus when each item is built.
 
 | # | Surface | Bucket | Why it earns a surface | How PicoVim would do it | Stands aside for |
 | --- | --- | --- | --- | --- | --- |
