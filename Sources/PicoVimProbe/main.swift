@@ -29,13 +29,19 @@ do {
         await measureSearch(in: URL(fileURLWithPath: directory))
         exit(0)
     }
+    if arguments.first == "--heavy", arguments.count >= 2 {
+        let runs = arguments.count >= 3 ? max(1, Int(arguments[2]) ?? 3) : 3
+        try await measureHeavy(pluginRoot: arguments[1], runs: runs)
+        exit(0)
+    }
     if arguments == ["--interaction"] || arguments == ["--interaction", "--sample"] {
         try await measureInteraction(checkpoints: arguments.contains("--sample"))
         exit(0)
     }
     guard arguments.isEmpty || arguments == ["--sample"] || arguments == ["--scroll"] else {
         throw NeovimError.transport(
-            "usage: picovim-probe [--demo | --sample | --scroll | --presentation | --interaction | --search [dir]]")
+            "usage: picovim-probe [--demo | --sample | --scroll | --presentation | --interaction | --search [dir] | --heavy plugin-root [runs]]"
+        )
     }
     let sampling = !arguments.isEmpty
     let scroll = arguments == ["--scroll"]

@@ -3,7 +3,11 @@
 the probe and the real app, and the search workloads. Release builds only.
 
   swift build -c release -j 2 && Scripts/bundle-macos
-  Scripts/measure-macos [--runs 20] [--skip-app]
+  Scripts/measure-macos [--runs 20] [--skip-app] [--plugins .toolchain/plugins]
+
+--plugins also runs a plugin-heavy profile from pinned plugin checkouts
+(as Scripts/verify-plugins fetches them) against a bare one: startup, cursor moves, typing
+with completion and Neovim's memory.
 """
 
 import json
@@ -110,6 +114,27 @@ def main():
     for mode in (["--scroll"], ["--presentation"], ["--search", str(ROOT)]):
         print(f"$ picovim-probe {' '.join(mode)}", flush=True)
         subprocess.run([str(PROBE), *mode], check=False, stdin=subprocess.DEVNULL)
+
+    if "--plugins" in sys.argv:
+        plugins = Path(sys.argv[sys.argv.index("--plugins") + 1]).resolve()
+        heavy = max(3, runs // 4)
+        print(f"$ picovim-probe --heavy {plugins} {heavy}", flush=True)
+        result = subprocess.run(
+            [str(PROBE), "--heavy", str(plugins), str(heavy)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True, check=False)
+        rows = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
+        for profile in ("bare", "heavy"):
+            chosen = [row for row in rows if row["profile"] == profile]
+            if not chosen:
+                print(f"  {profile}: no samples")
+                continue
+            print(f"  {profile} over {len(chosen)} runs, median / p95 of run medians in ms:")
+            print(f"    launch to first flush {summary([r['firstFlushMS'] for r in chosen])}")
+            print(f"    cursor move to flush {summary([r['cursorMedianMS'] for r in chosen])}"
+                  f" (p95 within runs {statistics.median([r['cursorP95MS'] for r in chosen]):.2f})")
+            print(f"    typed key to flush {summary([r['typingMedianMS'] for r in chosen])}"
+                  f" (p95 within runs {statistics.median([r['typingP95MS'] for r in chosen]):.2f})")
+            print(f"    Neovim resident {statistics.median([r['neovimKiB'] for r in chosen]) / 1024:.1f} MiB")
 
     if "--skip-app" in sys.argv or not APP.exists():
         return
