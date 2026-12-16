@@ -186,6 +186,20 @@ struct ShellEnvironmentTests {
         #expect(captured["TERM"] == nil)
     }
 
+    @Test func aNonInteractiveCaptureSkipsDashI() async throws {
+        let (root, script) = try shell(
+            """
+            [ "$1 $2" = "-l -c" ] || exit 9
+            export LOGIN_ONLY=yes
+            eval "$3"
+            """)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let base = ["PATH": "/usr/bin:/bin", "HOME": root.path]
+        let captured = await ShellEnvironment.capture(shell: script.path, base: base, interactive: false, timeout: 5)
+        #expect(captured?["LOGIN_ONLY"] == "yes")
+        #expect(await ShellEnvironment.capture(shell: script.path, base: base, timeout: 5) == nil)
+    }
+
     @Test func captureGivesUpOnAHungShell() async throws {
         let (root, script) = try shell("sleep 30\n")
         defer { try? FileManager.default.removeItem(at: root) }

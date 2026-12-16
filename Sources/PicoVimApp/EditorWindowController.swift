@@ -225,8 +225,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func start() {
+        LaunchTrace.mark("window created")
         showWindow(nil)
         window?.makeFirstResponder(editorView)
+        LaunchTrace.mark("window shown")
         session.resize(to: editorView.gridSize)
         if let isolatedProfile {
             // The controller owns the temporary directory through child exit.
@@ -239,11 +241,24 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             let configuration = configuration
             let arguments = configuration.options.neovimArguments
             let directory = launchDirectory
-            session.start { size in
+            let size = editorView.gridSize
+            // Start Neovim now, off the main thread, so it boots while the
+            // window draws its first frame instead of after it.
+            let pending = Task.detached(priority: .userInitiated) {
                 let environment = await configuration.environment()
-                return try await NeovimSession.launch(
+                LaunchTrace.mark("environment ready")
+                let editor = try await NeovimSession.launch(
                     executable: configuration.executable, arguments: arguments, environment: environment,
                     directory: directory, width: size.columns, height: size.rows)
+                LaunchTrace.mark("Neovim attached")
+                return editor
+            }
+            session.start { requested in
+                let editor = try await pending.value
+                // A resize while Neovim started is queued by the session; only
+                // the initial size must match what Neovim was attached with.
+                if requested != size { try? await editor.resize(width: requested.columns, height: requested.rows) }
+                return editor
             }
         }
     }
@@ -856,6 +871,11 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         switch event {
         case .display(let screen):
             editorView.display(screen)
+            if LaunchTrace.enabled {
+                LaunchTrace.mark("first screen")
+                editorView.displayIfNeeded()
+                LaunchTrace.mark("first screen drawn")
+            }
             if screen.frame.title != neovimTitle && configuration.options.mode == .normal {
                 neovimTitle = screen.frame.title
                 updateTitle()

@@ -70,13 +70,17 @@ public enum ShellEnvironment {
     /// Returns nil on timeout or unusable output. Interactive
     /// startup files may prompt, start tmux or never return, so the shell
     /// gets no input, a bounded time and is terminated if still running.
+    /// `interactive` adds `-i`, so `.zshrc` and `.bashrc` run as in a
+    /// terminal. Without it only login files such as `.zprofile` run, which
+    /// is much faster when the interactive setup is heavy.
     public static func capture(
-        shell: String, base: [String: String], timeout: TimeInterval = 10
+        shell: String, base: [String: String], interactive: Bool = true, timeout: TimeInterval = 10
     ) async -> [String: String]? {
         let marker = "PICOVIM-ENV-" + UUID().uuidString
         let process = Process()
         process.executableURL = URL(fileURLWithPath: shell)
-        process.arguments = ["-l", "-i", "-c", "printf '%s' \(marker); /usr/bin/env -0; printf '%s' \(marker)"]
+        let command = "printf '%s' \(marker); /usr/bin/env -0; printf '%s' \(marker)"
+        process.arguments = (interactive ? ["-l", "-i", "-c"] : ["-l", "-c"]) + [command]
         var environment = base
         environment.removeValue(forKey: "TERM")
         process.environment = environment

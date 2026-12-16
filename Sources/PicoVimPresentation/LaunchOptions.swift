@@ -232,6 +232,9 @@ package struct Preferences: Equatable, Sendable {
     /// Empty searches PATH and the usual install locations.
     package var neovimPath = ""
     package var shellEnvironment = true
+    /// Read interactive startup files (`.zshrc`) too. Off is faster when
+    /// PATH is set in login files such as `.zprofile`.
+    package var shellInteractive = true
     package var openFiles = OpenTarget.newWindow
     package var quitWithLastWindow = true
     /// Native surfaces the user keeps. Each one can be switched off, which
@@ -318,6 +321,9 @@ package struct Preferences: Equatable, Sendable {
         if defaults.object(forKey: Stored.quitWithLastWindow) != nil {
             quitWithLastWindow = defaults.bool(forKey: Stored.quitWithLastWindow)
         }
+        if defaults.object(forKey: Stored.shellInteractive) != nil {
+            shellInteractive = defaults.bool(forKey: Stored.shellInteractive)
+        }
         if defaults.object(forKey: Stored.holdToRepeat) != nil {
             holdToRepeat = defaults.bool(forKey: Stored.holdToRepeat)
         }
@@ -359,6 +365,7 @@ package struct Preferences: Equatable, Sendable {
             NativeSurface.allCases.filter { !nativeSurfaces.contains($0) }.map(\.rawValue),
             forKey: Stored.nativeSurfacesOff)
         defaults.set(holdToRepeat, forKey: Stored.holdToRepeat)
+        defaults.set(shellInteractive, forKey: Stored.shellInteractive)
         defaults.set(fontWeight.rawValue, forKey: Stored.fontWeight)
         defaults.set(padding, forKey: Stored.padding)
         defaults.set(opacity, forKey: Stored.opacity)
@@ -396,6 +403,7 @@ package struct Preferences: Equatable, Sendable {
         static let quitWithLastWindow = "QuitWithLastWindow"
         static let nativeSurfacesOff = "NativeSurfacesOff"
         static let holdToRepeat = "HoldToRepeat"
+        static let shellInteractive = "ShellInteractive"
         static let fontWeight = "FontWeight"
         static let padding = "Padding"
         static let opacity = "Opacity"

@@ -15,6 +15,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let neovim = NSTextField()
     private let shell = NSButton(
         checkboxWithTitle: "Read PATH and variables from the login shell", target: nil, action: nil)
+    private let shellInteractive = NSButton(
+        checkboxWithTitle: "Include interactive startup files such as .zshrc", target: nil, action: nil)
     private let openFiles = NSPopUpButton()
     private let quitLast = NSButton(checkboxWithTitle: "Quit when the last window closes", target: nil, action: nil)
     private let holdToRepeat = NSButton(
@@ -82,6 +84,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         commandKeys.selectItem(withTitle: Self.keyLabels[preferences.commandKeys] ?? "")
         neovim.stringValue = preferences.neovimPath
         shell.state = preferences.shellEnvironment ? .on : .off
+        shellInteractive.state = preferences.shellInteractive ? .on : .off
+        shellInteractive.isEnabled = preferences.shellEnvironment
         openFiles.selectItem(withTitle: Self.openLabels[preferences.openFiles] ?? "")
         quitLast.state = preferences.quitWithLastWindow ? .on : .off
         for (surface, box) in surfaces { box.state = preferences.nativeSurfaces.contains(surface) ? .on : .off }
@@ -156,7 +160,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         backgroundWell.widthAnchor.constraint(equalToConstant: 44).isActive = true
         let ghostty = NSButton(title: "Import from Ghostty", target: self, action: #selector(importGhostty(_:)))
         for control in [
-            font, tabs, commandKeys, openFiles, shell, quitLast, holdToRepeat, sizeStepper, optionMeta,
+            font, tabs, commandKeys, openFiles, shell, shellInteractive, quitLast, holdToRepeat, sizeStepper,
+            optionMeta,
             weight,
             padding,
             paddingStepper, opacity, blur, useBackground, backgroundWell, animate, speed, trail,
@@ -211,7 +216,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             [label("Neovim:"), row(neovim, choose)],
             [empty, note("PICOVIM_NVIM and PICOVIM_COMMAND_KEYS override these.")],
             [label("Environment:"), shell],
-            [empty, note("Applies when PicoVim starts from Finder or the Dock.")],
+            [empty, shellInteractive],
+            [
+                empty,
+                note(
+                    "Applies when PicoVim starts from Finder or the Dock. Without .zshrc the shell starts in milliseconds; keep it if PATH is set there."
+                ),
+            ],
             [label("Open files in:"), openFiles],
             [label("Windows:"), quitLast],
             [label("Keys:"), holdToRepeat],
@@ -284,6 +295,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         next.openFiles = selected(openFiles, Self.openLabels, next.openFiles)
         next.neovimPath = neovim.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         next.shellEnvironment = shell.state == .on
+        next.shellInteractive = shellInteractive.state == .on
+        shellInteractive.isEnabled = next.shellEnvironment
         next.quitWithLastWindow = quitLast.state == .on
         next.nativeSurfaces = Set(surfaces.filter { $0.1.state == .on }.map(\.0))
         next.holdToRepeat = holdToRepeat.state == .on
