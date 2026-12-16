@@ -220,6 +220,30 @@ package final class EditorView: NSView {
         renderer.geometry.grid(for: CGSize(width: bounds.width, height: bounds.height - fileLayout.reserved))
     }
 
+    private let breadcrumbs = BreadcrumbBar()
+    private var breadcrumbWindow: WindowID?
+
+    /// A breadcrumb was chosen: the symbol's index in the outline.
+    package var breadcrumbChosen: (Int) -> Void = { _ in }
+
+    /// Shows `crumbs` in the file strip of `window`, or clears them. A window
+    /// with its own 'winbar' (nvim-navic, barbecue, dropbar) has no strip, so
+    /// it shows none.
+    package func showBreadcrumbs(_ crumbs: [Crumb], in window: WindowID?) {
+        breadcrumbs.chosen = { [weak self] index in self?.breadcrumbChosen(index) }
+        breadcrumbs.show(crumbs)
+        breadcrumbWindow = crumbs.isEmpty ? nil : window
+        attachBreadcrumbs()
+    }
+
+    private func attachBreadcrumbs() {
+        for (id, strip) in strips {
+            strip.trail = id == breadcrumbWindow ? breadcrumbs : (strip.trail === breadcrumbs ? nil : strip.trail)
+            strip.needsLayout = true
+        }
+        if let breadcrumbWindow, strips[breadcrumbWindow] == nil { breadcrumbs.removeFromSuperview() }
+    }
+
     func updateFiles(_ projection: WorkspaceProjection?) {
         workspace = projection
         layoutFiles()
@@ -251,6 +275,7 @@ package final class EditorView: NSView {
             strip.frame = header.rect
             strip.update(workspace, split: header.window)
         }
+        attachBreadcrumbs()
         if old != fileLayout.reserved { viewportChanged(gridSize) }
         if hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
         updateCursor(jump: false)

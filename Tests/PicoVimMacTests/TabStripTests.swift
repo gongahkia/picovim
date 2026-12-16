@@ -55,6 +55,62 @@ struct TabStripTests {
         }
     }
 
+    @Test func breadcrumbsSitAtTheRightOfTheirWindowsStripOnly() async throws {
+        _ = NSApplication.shared
+        let profile = try Profile.smoke()
+        defer { withExtendedLifetime(profile) {} }
+        let editor = try await profile.launch(width: 112, height: 32)
+        do {
+            _ = try await nextMatch(in: editor.frames, "smoke profile") {
+                $0.rows.contains { $0.map(\.text).joined().contains("Other split") }
+            }
+            try await editor.setNativeTabline(true)
+            try await editor.resize(width: 112, height: 30)
+            let frame = try await nextMatch(in: editor.frames, "native tabline") {
+                $0.height == 30 && $0.externalTabline
+            }
+            let model = try #require(WorkspaceProjection(try await editor.state()))
+            let view = EditorView(demo: false, scale: 2)
+            let host = EditorHost(editor: view, fileTabs: true)
+            view.display(try #require(Screen(frame)))
+            host.update(model)
+            let windows = model.active.windows.sorted { $0.column < $1.column }
+            let outline = SymbolOutline([
+                Symbol(name: "Point", depth: 0, line: 0, firstLine: 0, lastLine: 9),
+                Symbol(name: "x", depth: 1, line: 2, firstLine: 2, lastLine: 2),
+                Symbol(name: "y", depth: 1, line: 3, firstLine: 3, lastLine: 3),
+            ])
+            let crumbs = outline.breadcrumbs(at: 2)
+            view.showBreadcrumbs(crumbs, in: windows[1].id)
+            host.layoutSubtreeIfNeeded()
+            let strips = view.subviews.compactMap { $0 as? TabStrip }.sorted { $0.frame.minX < $1.frame.minX }
+            try #require(strips.count == 2)
+            for strip in strips { strip.layoutSubtreeIfNeeded() }
+            #expect(!strips[0].subviews.contains { $0 is BreadcrumbBar })
+            let bar = try #require(strips[1].subviews.compactMap { $0 as? BreadcrumbBar }.first)
+            #expect(!bar.isHidden && bar.frame.maxX == strips[1].bounds.width)
+            #expect(bar.frame.width <= (strips[1].bounds.width * 0.45).rounded())
+            let titles = bar.subviews.compactMap { ($0 as? NSButton)?.title }
+            #expect(titles == ["Point", "x"])
+            // The file tabs share out only what is left of it.
+            let tabs = strips[1].subviews.filter {
+                $0 is NSButton && !$0.isHidden && $0.frame.height == strips[1].bounds.height
+            }
+            #expect(!tabs.isEmpty)
+            #expect(tabs.allSatisfy { $0.frame.maxX <= bar.frame.minX + 0.5 })
+            // Moving to the other window takes the trail with it; clearing removes it.
+            view.showBreadcrumbs(crumbs, in: windows[0].id)
+            #expect(strips[0].subviews.contains { $0 is BreadcrumbBar })
+            #expect(!strips[1].subviews.contains { $0 is BreadcrumbBar })
+            view.showBreadcrumbs([], in: nil)
+            #expect(!strips.contains { $0.subviews.contains { $0 is BreadcrumbBar } })
+            try await editor.shutdown()
+        } catch {
+            try? await editor.discardFixture()
+            throw error
+        }
+    }
+
     @Test func nativeWorkspaceSelectionUsesHandlesAndReservesHeight() async throws {
         _ = NSApplication.shared
         let profile = try Profile.smoke()

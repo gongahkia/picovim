@@ -270,7 +270,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             notifications: preferences.nativeNotifications,
             problems: preferences.nativeSurfaces.contains(.problems),
             debugToolbar: preferences.nativeSurfaces.contains(.debugToolbar),
-            prompts: preferences.nativeSurfaces.contains(.prompts))
+            prompts: preferences.nativeSurfaces.contains(.prompts),
+            breadcrumbs: preferences.nativeSurfaces.contains(.breadcrumbs))
     }
 
     @discardableResult

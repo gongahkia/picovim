@@ -67,6 +67,24 @@ final class TabStrip: NSView {
         indicator.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
     }
 
+    /// A view kept at the right end of a window's strip, such as the
+    /// breadcrumbs; the tabs share out what is left.
+    var trail: BreadcrumbBar? {
+        didSet {
+            guard trail !== oldValue else { return }
+            if oldValue?.superview === self { oldValue?.removeFromSuperview() }
+            if let trail { addSubview(trail) }
+            needsLayout = true
+        }
+    }
+
+    /// At most this share of the strip goes to the trail, and none when the
+    /// strip is too narrow for tabs and a trail both.
+    private var trailWidth: CGFloat {
+        guard let trail, split != nil, !trail.isEmpty, bounds.width >= 320 else { return 0 }
+        return min(trail.idealWidth, (bounds.width * 0.45).rounded())
+    }
+
     func update(_ projection: WorkspaceProjection?, split: EditorState.Window? = nil) {
         self.projection = projection
         self.split = split
@@ -103,7 +121,10 @@ final class TabStrip: NSView {
             active = projection.tabs.firstIndex { $0.id == projection.active.id }
             count = projection.tabs.count
         }
-        let available = max(0, bounds.width - (split == nil ? 30 : 0))
+        let trailing = trailWidth
+        trail?.isHidden = trailing == 0
+        trail?.frame = CGRect(x: bounds.width - trailing, y: 0, width: trailing, height: bounds.height - 1)
+        let available = max(0, bounds.width - (split == nil ? 30 : trailing))
         viewport.update(count: count, selected: active, available: available)
         create.isHidden = split != nil
         create.frame = CGRect(x: available, y: 0, width: 30, height: bounds.height)
