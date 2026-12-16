@@ -5,6 +5,8 @@ import Foundation
 package enum EditorNotice: Equatable, Sendable {
     case notification(Notification)
     case progress(Progress)
+    /// Diagnostic totals, for the Problems indicator.
+    case problems(ProblemCounts)
 
     package struct Notification: Equatable, Sendable {
         /// `vim.log.levels`, from trace to error.
@@ -65,6 +67,9 @@ package enum EditorNotice: Equatable, Sendable {
             return String(value.prefix(limit))
         }
         switch method {
+        case "picovim_problems":
+            guard let counts = ProblemCounts(arguments) else { return nil }
+            self = .problems(counts)
         case "picovim_notify":
             guard case .string? = info["message"] else { return nil }
             var level = Notification.Level.info

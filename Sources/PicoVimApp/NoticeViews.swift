@@ -33,7 +33,7 @@ extension NoticeCenter.Level {
 }
 
 @MainActor
-private func popoverBackground() -> NSVisualEffectView {
+func popoverBackground() -> NSVisualEffectView {
     let background = NSVisualEffectView()
     background.material = .popover
     background.blendingMode = .withinWindow
@@ -47,7 +47,7 @@ private func popoverBackground() -> NSVisualEffectView {
 }
 
 @MainActor
-private func shadowed(_ view: NSView) {
+func shadowed(_ view: NSView) {
     view.wantsLayer = true
     view.shadow = {
         let shadow = NSShadow()
@@ -476,7 +476,7 @@ final class NotificationsPanel: NSView, NSTableViewDataSource, NSTableViewDelega
 
 /// A table that hands Escape and ⌘C to its panel.
 @MainActor
-private final class KeyTable: NSTableView {
+final class KeyTable: NSTableView {
     var onEscape: () -> Void = {}
     var onCopy: () -> Void = {}
 

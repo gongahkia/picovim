@@ -240,7 +240,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         WindowLook(
             cursorMotion: preferences.cursorMotion, opacity: preferences.opacity, blur: preferences.blur,
             background: preferences.backgroundRGB, optionKey: preferences.optionKey,
-            notifications: preferences.nativeNotifications)
+            notifications: preferences.nativeNotifications,
+            problems: preferences.nativeSurfaces.contains(.problems))
     }
 
     @discardableResult
@@ -459,6 +460,15 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         editor.togglePalette(appEntries: paletteEntries())
     }
 
+    @objc func showProblems(_ sender: Any?) {
+        guard let editor = paletteEditor else {
+            NSSound.beep()
+            return
+        }
+        editor.window?.makeKeyAndOrderFront(nil)
+        editor.toggleProblems()
+    }
+
     @objc func showNotifications(_ sender: Any?) {
         guard let editor = paletteEditor else {
             NSSound.beep()
@@ -639,6 +649,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         item(view, "Command Palette…", #selector(showPalette(_:)), "p", [.command, .shift], target: self)
         // A surface switched off has no menu item, so its key goes to Neovim.
         let surfaces = preferences.nativeSurfaces
+        if surfaces.contains(.problems) {
+            item(view, "Problems…", #selector(showProblems(_:)), "m", [.command, .shift], target: self)
+        }
         if surfaces.contains(.packages) {
             item(view, "Packages…", #selector(showPackages(_:)), "x", [.command, .shift], target: self)
         }

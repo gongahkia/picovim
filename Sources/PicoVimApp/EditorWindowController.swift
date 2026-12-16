@@ -25,6 +25,7 @@ struct WindowLook: Equatable {
     var background: Int?
     var optionKey = Preferences.OptionKey.off
     var notifications = true
+    var problems = true
 }
 
 @MainActor
@@ -35,6 +36,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private var palette: CommandPalette?
     private var packages: PackagesPanel?
     private var history: NotificationsPanel?
+    private var problemsPanel: ProblemsPanel?
+    private let problemBadge = ProblemBadge()
+    private var problemCounts = ProblemCounts()
     private var notices = NoticeCenter()
     private let toasts = NoticeOverlay()
     private let progress = ProgressBadge()
@@ -130,6 +134,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             toasts.onOpen = { [weak self] in self?.toggleNotifications() }
             toasts.hoverChanged = { [weak self] _ in self?.showNotices() }
             progress.onClick = { [weak self] in self?.toggleNotifications() }
+            problemBadge.onClick = { [weak self] in self?.toggleProblems() }
+            problemBadge.isHidden = true
+            container.addSubview(problemBadge)
             progress.isHidden = true
             container.addSubview(toasts)
             container.addSubview(progress)
@@ -251,6 +258,11 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         editorView.fallbackBackground = look.background
         editorView.opacity = look.opacity
         session.nativeNotifications = look.notifications
+        session.nativeProblems = look.problems
+        if !look.problems {
+            problemCounts = ProblemCounts()
+            layoutNotices()
+        }
         translucent(look.opacity)
     }
 
@@ -276,6 +288,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         packages?.close()
         history?.close()
+        problemsPanel?.close()
         guard let container else { return }
         let palette = CommandPalette(entries: appEntries)
         self.palette = palette
@@ -297,6 +310,13 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     // MARK: - Notifications
 
     private func receive(_ notice: EditorNotice) {
+        if case .problems(let counts) = notice {
+            guard look.problems else { return }
+            problemCounts = counts
+            layoutNotices()
+            problemsPanel?.reload()
+            return
+        }
         notices.receive(notice, at: Date())
         // With the history open, new notifications appear there instead.
         if history != nil { notices.markRead() }
@@ -324,13 +344,51 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         toasts.frame.size.width = width
         let height = toasts.show(notices.toastEntries)
         toasts.frame = CGRect(x: container.bounds.width - width - 12, y: top + 8, width: width, height: height)
-        // Progress sits in the title bar, beside the window title, so it never covers text.
+        // Problem counts and progress sit in the title bar at the right, so
+        // they never cover text.
+        let barHeight: CGFloat = top > 0 ? max(top, 28) : 24
+        let barY: CGFloat = top > 0 ? 0 : 4
+        var right = container.bounds.width - 12
+        let counts = problemBadge.show(problemCounts)
+        problemBadge.frame = CGRect(x: right - counts, y: barY, width: counts, height: barHeight)
+        if counts > 0 { right -= counts + 14 }
         let needed = progress.show(notices)
-        let barHeight = max(top, 28)
-        let room = max(0, container.bounds.width / 2 - 120)
-        progress.frame = CGRect(
-            x: container.bounds.width - min(needed, room) - 12, y: top > 0 ? 0 : 4, width: min(needed, room),
-            height: top > 0 ? barHeight : 24)
+        let room = max(0, container.bounds.width / 2 - 120 - (counts > 0 ? counts + 14 : 0))
+        progress.frame = CGRect(x: right - min(needed, room), y: barY, width: min(needed, room), height: barHeight)
+    }
+
+    /// Opens the Problems panel, or closes it.
+    func toggleProblems() {
+        if let problemsPanel {
+            problemsPanel.close()
+            return
+        }
+        palette?.close()
+        packages?.close()
+        history?.close()
+        guard let container else { return }
+        let panel = ProblemsPanel()
+        problemsPanel = panel
+        let session = session
+        panel.load = { await session.problemSnapshot() }
+        panel.jump = { [weak self] problem in
+            Task { @MainActor in
+                guard let error = await session.jump(to: problem) else { return }
+                self?.report("Could not open the problem: \(error)")
+            }
+        }
+        panel.openCommand = { [weak self] command in self?.runPalette(command: command) }
+        panel.dismissed = { [weak self] in self?.problemsPanel = nil }
+        panel.present(in: container) { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self.editorView)
+        }
+    }
+
+    /// A short warning: a toast when notifications are native, else a beep.
+    private func report(_ message: String) {
+        guard look.notifications else { return NSSound.beep() }
+        receive(.notification(.init(message: message, level: .warn, title: "PicoVim")))
     }
 
     /// Opens the notification history, or closes it.
@@ -341,6 +399,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         palette?.close()
         packages?.close()
+        problemsPanel?.close()
         guard let container else { return }
         let panel = NotificationsPanel()
         history = panel
@@ -368,6 +427,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         palette?.close()
         history?.close()
+        problemsPanel?.close()
         guard let container else { return }
         let panel = PackagesPanel()
         packages = panel

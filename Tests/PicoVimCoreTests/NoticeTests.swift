@@ -134,7 +134,7 @@ struct NoticeTests {
 }
 
 /// Lets a test hand a stream iterator to a child task and take it back.
-private final class IteratorBox: @unchecked Sendable {
+final class IteratorBox: @unchecked Sendable {
     var iterator: AsyncStream<EditorNotice>.Iterator
     init(_ iterator: AsyncStream<EditorNotice>.Iterator) { self.iterator = iterator }
     func next() async -> EditorNotice? { await iterator.next() }
