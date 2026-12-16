@@ -50,7 +50,7 @@ Not native: the command line, the completion menu and the message area as a whol
 | lazy.nvim, Neovim's `vim.pack`, mason.nvim | [Packages](product.md#packages) | Installed, loading, failing and outdated state lives outside the buffer | **Built 16 December 2026** |
 | Gitsigns, vim-fugitive, diffview, lazygit | Source Control: changed files, stage and unstage, commit | Repository state lives outside the buffer, and GUI users expect a changes list | **Built 16 December 2026** (⌃⌘G). File status, stage, unstage and commit run `git` in the repository holding Neovim's working directory. Diffs open in Vim's diff mode: through gitsigns' `diffthis` when the user set gitsigns up, otherwise against the index (or HEAD for a staged file) in a read-only buffer. Hunk buttons appear only when gitsigns is loaded and call its own functions. Nothing is discarded from the panel |
 | nvim-dap with nvim-dap-ui | Debug toolbar: continue, step over, in and out, stop | Stepping is a run of single keys you must remember; dap-ui's panels stay in the grid | **Built 16 December 2026**. A bar appears while a session runs and calls nvim-dap's own functions; it follows sessions through nvim-dap's listeners (keyed per window, removed when switched off) and finds a lazily loaded nvim-dap with a one-second timer that stops once it is found. No function keys are claimed, so the user's dap mappings and nvim-dap-ui keep working |
-| nvim-tree, Neo-tree, Oil | A file sidebar outside the grid | Familiar from other editors | Deferred. It needs a layout decision (the grid shrinks, focus moves between views), and the plugins already work well in the grid |
+| nvim-tree, Neo-tree, Oil | A file sidebar outside the grid | Familiar from other editors | Planned as the [sidebar](#next-in-order), item 2: the grid gives up columns, and the sidebar is hidden until toggled. The plugins keep working in the grid |
 | Telescope, fzf-lua, Snacks picker | None | A native picker would replace pickers users configured, with their sources and actions | Not planned. Go to File covers the basic need |
 | nvim-notify, noice, fidget | None | They are the user's choice of message UI | Not planned. PicoVim's own notifications stand aside for them |
 | trouble.nvim | None beyond Problems | Problems reads the same diagnostics from Neovim | Not planned |
@@ -58,6 +58,25 @@ Not native: the command line, the completion menu and the message area as a whol
 | which-key | None | A hint panel needs the keys Neovim is waiting for, which the UI protocol does not expose, and which-key's popup works | Not planned |
 
 Tabs are the earlier example of this kind of work: native workspace and file strips replace Neovim's own tabline through `ext_tabline`, with a custom `tabline` (bufferline) still taking priority.
+
+## Next, in order
+
+Planned on 16 December 2026, after the first thirteen surfaces were built. Each item keeps the rules above: a switch in Settings ▸ Native UI, the user's own mapping winning, Neovim or the plugin doing the work, and the grid version untouched when the surface is off. Shortcuts are proposals, checked against the menus when each item is built.
+
+| # | Surface | Bucket | Why it earns a surface | How PicoVim would do it | Stands aside for |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Find References and Call Hierarchy (⇧⌘R, ⌃⌘H) | 1 | `vim.lsp.buf.references()` drops every use into the quickfix list with no context; call hierarchy is a numbered list in the grid | Ask attached clients with `buf_request_sync` (`textDocument/references`, `callHierarchy/incomingCalls` and `outgoingCalls`), show results grouped by file with the line text like Find in Files, jump through `show_document`, and offer **Open in Quickfix** | A user mapping on those keys; Telescope's or Snacks' LSP pickers stay reachable from the user's own keys |
+| 2 | Sidebar with Files and Outline (⌘B) | 1 | A file tree and a live outline are what GUI users look for first; in the grid they take a split and keyboard focus | One sidebar at the left of the window. The grid gives up columns and Neovim is resized, so nothing is drawn under it. Files lists the working directory as Go to File does (so `.gitignore` applies), marks Git status and the current file, and opens with `:edit` or `:vsplit`. Outline is Go to Symbol's document symbols, kept current on `LspNotify` and `CursorHold`, highlighting the symbol under the cursor. Arrow keys move, Return opens, Escape returns focus to the editor. New, rename and move go through Neovim (`:saveas`, buffers follow); deleting moves to the Trash and asks first | nvim-tree, Neo-tree and Oil keep working in the grid; the sidebar is hidden until toggled |
+| 3 | Breadcrumbs in the file strip | 1 | Where you are in a long file is invisible without a plugin | The symbol path at the cursor from document symbols, drawn in the existing native file strip, each part a menu of its siblings | A `winbar` set by the user or by nvim-navic, barbecue or dropbar |
+| 4 | Scrollbar with markers | 1, and gitsigns | The grid has no scroll position; errors, search matches and changes outside the view are invisible | An overlay scroller per window, fed by a `WinScrolled`, `CursorMoved` and `DiagnosticChanged` observer (`win_viewport` needs `ext_multigrid`, which the rules exclude). Marks show diagnostics, search matches (capped) and gitsigns hunks when gitsigns is loaded; dragging scrolls through Neovim | satellite.nvim, nvim-scrollbar |
+| 5 | Reopen the last session per folder | 1 | Neovim starts empty; Mac apps restore their windows | On quit, `:mksession` into PicoVim's own state folder, keyed by working directory; on a launch with a folder and no files, offer or restore it. Never when files are given | persistence.nvim, auto-session, possession and mini.sessions, or a `SessionLoadPost` the user already handles |
+
+Not planned after this survey: native hover and signature help (Neovim's floats work and lsp_signature, noice and blink already style them), a native completion menu (the protocol rule above), a terminal panel (`:terminal` and toggleterm work; it would reuse the sidebar's layout work if asked for later), and a test runner panel (neotest is not near the top of the ranking).
+
+Alongside the surfaces, and outside the two buckets:
+
+- **Measure the app, not only the probe,** with the plugin-heavy profile, and run a one-hour soak that samples memory to catch growth.
+- **Distribution.** Bundle the dependency notices in the app, add a release script that builds, signs and zips or makes a disk image, and prepare notarization so it runs once the owner provides a Developer ID. The account, the channel (a download, Homebrew) and the timing are the owner's decisions.
 
 ## Done means
 

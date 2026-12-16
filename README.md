@@ -19,7 +19,7 @@ Run `:vsplit` and change a line. Both views of the file should update. Switch wo
 - A [Swift](https://www.swift.org/) core sends input over [MessagePack-RPC](https://neovim.io/doc/user/api/) and assembles the screen Neovim sends back.
 - One AppKit view draws Neovim's grid with Core Text and Core Graphics.
 
-**PicoVim is in development.** Desktop acceptance ran on a physical Intel MacBook in December 2026. The daily-driver milestone (M7: app bundle, `picovim` command, windows, settings, command palette, animated cursor and appearance) is implemented and awaits a week of real use. Apple silicon, macOS 13 and a Linux rerun of the shared code are still to check. See the [roadmap](docs/roadmap.md#m7--daily-driver-v1) for status and [continue from the engineering handoff](docs/handoff.md).
+**PicoVim is in development.** Desktop acceptance ran on a physical Intel MacBook in December 2026. The daily-driver milestone (M7: app bundle, `picovim` command, windows, settings, command palette, animated cursor and appearance) is implemented and awaits a week of real use. Apple silicon, macOS 13 and a Linux rerun of the shared code are still to check. See the [roadmap](docs/roadmap.md#m7--daily-driver-v1) for status and [continue from the engineering handoff](docs/handoff.md). The checks that need a person are in [manual checks](docs/manual-checks.md).
 
 ## What it does
 

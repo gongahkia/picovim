@@ -1,0 +1,55 @@
+# Manual checks
+
+What the owner still needs to try by hand, through ordinary use of PicoVim on the MacBook. Automated tests and the background automation cover everything else listed in the [handoff](handoff.md). These items need a physical keyboard, a person watching, the owner's real configuration, or an app in the foreground. They are grouped by when they come up in a normal day, not by milestone.
+
+Tick an item when it behaves as expected. When something is off, write one line under [Findings](#findings): what you did, what you expected and what happened. The next session reads this file first and fixes what is listed there. The older, scripted [desktop checklist](macos-acceptance.md#desktop-checklist) still applies; this list covers the work since then and the points it could not reach.
+
+## Launching and everyday editing
+
+- [ ] **Hold a key.** Hold `j` in Normal mode. The cursor keeps moving, with no accent pop-up. In Insert mode, holding a letter repeats it. Turning off "Hold a key to repeat it" in Settings brings the accent menu back.
+- [ ] **Option as Meta.** With left Option set as Meta in Settings, press a physical `⌥`-key mapping of yours. The other Option key still types accents.
+- [ ] **Typing feel.** Type and scroll for a while in your real setup, next to Ghostty. Nothing should feel slower. Note any visible lag together with the file and plugin involved.
+- [ ] **Launch from the Dock or Finder.** Open PicoVim from the Dock, then run `:echo $PATH` and `:terminal` and compare with a terminal. If launching is slow, try Settings ▸ "Include interactive startup files such as .zshrc" off, and check whether your tools are still found.
+- [ ] **Launch from a shell.** `picovim file +12` opens at line 12. `git commit` with `picovim --wait` as the editor waits for the window to close.
+- [ ] **Insert-mode jump.** An earlier automated session saw the cursor jump to another line once while in Insert mode. Watch for that and note what you had just done.
+- [ ] **Menus and clipboard.** Edit ▸ Cut and Paste on a multi-line Visual selection, then Undo.
+
+## Native panels with your real configuration
+
+Each panel can be switched off in Settings ▸ Native UI. Try each one on, then off: with it off, its shortcut should do whatever your own configuration does.
+
+- [ ] **Your mappings win.** With Telescope, fzf-lua or Snacks on `<D-p>`, ⌘P opens your picker even with Go to File on. A `<D-f>` mapping of yours runs on ⌘F.
+- [ ] **Go to File (⌘P).** In a real project, recent files come first and `.gitignore`d files are absent. ⌘Return opens a split.
+- [ ] **Find in Files (⇧⌘F).** Search a real project, then try **Replace All** on something safe. The changed buffers stay modified and unsaved, and `:wa` or `u` in each buffer behave as usual.
+- [ ] **Find bar (⌘F).** "3 of 17" counts, ⌘G and ⇧⌘G step, Replace All is one `u`.
+- [ ] **Problems (⇧⌘M).** The title-bar counts follow your language servers. After `:lua vim.diagnostic.setloclist()`, the **Location List** tab shows the same entries and Return jumps.
+- [ ] **Go to Symbol (⇧⌘O, ⌘T).** With your own language servers (lua_ls, a TypeScript or Python server and so on), the outline is nested and filters as you type. ⌘T finds a symbol in another file, and `<C-o>` comes back.
+- [ ] **Code Actions (⌘.).** On a diagnostic with a fix, a menu appears at the cursor. Choose with the mouse and with a number key. The fix is applied, and **no Visual selection appears afterwards** (one appeared during automation; it is probably not PicoVim's doing, but confirm).
+- [ ] **Rename (⌥⌘R).** Rename a symbol used in several files. Every use changes, and Escape in the field cancels.
+- [ ] **Other `vim.ui` prompts.** Something that asks through `vim.ui.select`, such as `:lua vim.ui.select({'a','b'}, {}, print)`, shows the native menu. If you use dressing.nvim, Snacks input or telescope-ui-select, they keep their own UI instead.
+- [ ] **Source Control (⌃⌘G).** Stage with Space, open a diff with Return, write a message and commit with ⌘Return. With gitsigns set up, the hunk buttons stage, reset and preview hunks.
+- [ ] **Debug toolbar.** Start a real nvim-dap session. The bar appears, Continue and the step buttons work, and it disappears when the session ends. Your function-key mappings still work.
+- [ ] **Packages (⇧⌘X).** With your real lazy.nvim, update a plugin that has a real update. With mason, install a real tool.
+- [ ] **Notifications (⌥⌘N).** Without noice or nvim-notify, a multi-line message no longer waits for Enter, and LSP progress shows. With either plugin installed, PicoVim stays out of the way.
+
+## Windows and appearance
+
+- [ ] **Motion.** The cursor glides with its trail and blinks per `guicursor`. Turn on Reduce Motion and it jumps instead. Zoom with ⌘+, ⌘− and a pinch.
+- [ ] **Full screen** with tab strips showing, and back.
+- [ ] **Two displays.** New windows (⇧⌘N) cascade sensibly, and a window moved to the other display redraws at its scale.
+- [ ] **Quitting with unsaved work** in two windows: each refuses in turn and nothing is lost.
+
+## A long day
+
+- [ ] **Memory and idle CPU.** After several hours, Activity Monitor shows PicoVim and its `nvim` processes without steady growth, and idle CPU near zero.
+- [ ] **Anything that felt slow, awkward or un-Mac-like.** Note it below, even if it is vague.
+
+## Linux
+
+- [ ] On Omarchy, run `./Scripts/verify-linux` as described in the [handoff](handoff.md#start-here). File search, Git, Debug, Symbols, Prompts and the matcher are portable but have never run there.
+
+## Findings
+
+Add one line per problem, newest first.
+
+-
