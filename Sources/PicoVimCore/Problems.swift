@@ -17,9 +17,10 @@ package struct ProblemCounts: Equatable, Sendable {
     package var total: Int { errors + warnings + infos + hints }
 }
 
-/// One diagnostic from `vim.diagnostic`, or one entry of the quickfix list.
+/// One diagnostic from `vim.diagnostic`, or one entry of the quickfix or
+/// location list.
 package struct Problem: Equatable, Sendable {
-    package enum Kind: String, Sendable { case diagnostic, quickfix }
+    package enum Kind: String, Sendable { case diagnostic, quickfix, location }
     /// `vim.diagnostic.severity`; quickfix entries map E, W, I and N, and
     /// anything else, such as a `:grep` match, has no severity.
     package enum Severity: Int, Sendable, Comparable, CaseIterable {
@@ -43,7 +44,7 @@ package struct Problem: Equatable, Sendable {
     /// The reporting tool, such as `lua_ls` or `eslint`, or the quickfix title.
     package let source: String
     package let code: String
-    /// The 1-based quickfix index, 0 for diagnostics.
+    /// The 1-based quickfix or location list index, 0 for diagnostics.
     package let index: Int
 
     package init(
@@ -63,7 +64,11 @@ package struct Problem: Equatable, Sendable {
     }
 
     package var id: String {
-        kind == .quickfix ? "q\(index)" : "d\(buffer):\(line):\(column):\(severity.rawValue):\(message)"
+        switch kind {
+        case .quickfix: "q\(index)"
+        case .location: "l\(index)"
+        case .diagnostic: "d\(buffer):\(line):\(column):\(severity.rawValue):\(message)"
+        }
     }
 }
 
@@ -71,6 +76,9 @@ package struct ProblemSnapshot: Equatable, Sendable {
     package var diagnostics: [Problem] = []
     package var quickfix: [Problem] = []
     package var quickfixTitle = ""
+    /// The location list of the window being edited.
+    package var location: [Problem] = []
+    package var locationTitle = ""
     /// The current buffer's path, for the "This File" scope.
     package var currentPath = ""
     /// More items existed than the snapshot carries.
@@ -78,12 +86,14 @@ package struct ProblemSnapshot: Equatable, Sendable {
 
     package init(
         diagnostics: [Problem] = [], quickfix: [Problem] = [], quickfixTitle: String = "", currentPath: String = "",
-        truncated: Bool = false
+        location: [Problem] = [], locationTitle: String = "", truncated: Bool = false
     ) {
         self.diagnostics = diagnostics
         self.quickfix = quickfix
         self.quickfixTitle = quickfixTitle
         self.currentPath = currentPath
+        self.location = location
+        self.locationTitle = locationTitle
         self.truncated = truncated
     }
 
@@ -111,6 +121,8 @@ package struct ProblemSnapshot: Equatable, Sendable {
         diagnostics = try problems("diagnostics", .diagnostic)
         quickfix = try problems("quickfix", .quickfix)
         quickfixTitle = try info["quickfix_title"]?.text ?? ""
+        location = try problems("location", .location)
+        locationTitle = try info["location_title"]?.text ?? ""
         currentPath = try info["current"]?.text ?? ""
         truncated = info["truncated"] == .bool(true)
     }
@@ -179,20 +191,31 @@ extension NeovimSession {
           })
         end
         local kinds = { E = 1, W = 2, I = 3, N = 4, H = 4 }
-        local list = vim.fn.getqflist({ items = 0, title = 0 })
-        local quickfix = {}
-        for index, item in ipairs(list.items or {}) do
-          if #quickfix >= limit then truncated = true break end
-          if item.valid == 1 and item.bufnr > 0 then
-            table.insert(quickfix, {
-              buffer = item.bufnr, path = path(item.bufnr), line = item.lnum, column = item.col,
-              severity = kinds[(item.type or ''):upper()] or 5, message = tostring(item.text or ''):sub(1, 2000),
-              source = '', code = item.nr and item.nr > 0 and tostring(item.nr) or '', index = index,
-            })
+        local function entries(list)
+          local result = {}
+          for index, item in ipairs(list.items or {}) do
+            if #result >= limit then truncated = true break end
+            if item.valid == 1 and item.bufnr > 0 then
+              table.insert(result, {
+                buffer = item.bufnr, path = path(item.bufnr), line = item.lnum, column = item.col,
+                severity = kinds[(item.type or ''):upper()] or 5, message = tostring(item.text or ''):sub(1, 2000),
+                source = '', code = item.nr and item.nr > 0 and tostring(item.nr) or '', index = index,
+              })
+            end
           end
+          return result
         end
+        local list = vim.fn.getqflist({ items = 0, title = 0 })
+        -- The window being edited, not a float over it.
+        local window = api.nvim_get_current_win()
+        if api.nvim_win_get_config(window).relative ~= '' then
+          local previous = vim.fn.win_getid(vim.fn.winnr('#'))
+          if previous ~= 0 then window = previous end
+        end
+        local own = vim.fn.getloclist(window, { items = 0, title = 0 })
         return {
-          diagnostics = diagnostics, quickfix = quickfix, quickfix_title = list.title or '',
+          diagnostics = diagnostics, quickfix = entries(list), quickfix_title = list.title or '',
+          location = entries(own), location_title = own.title or '',
           current = path(api.nvim_get_current_buf()), truncated = truncated,
         }
         """#
@@ -205,6 +228,8 @@ extension NeovimSession {
           if api.nvim_win_get_config(0).relative ~= '' then vim.cmd('wincmd p') end
           if kind == 'quickfix' then
             vim.cmd('cc ' .. index)
+          elseif kind == 'location' then
+            vim.cmd('ll ' .. index)
           else
             if not api.nvim_buf_is_valid(buffer) then error('The buffer was closed') end
             vim.cmd("normal! m'")

@@ -52,6 +52,33 @@ struct ProblemTests {
         }
     }
 
+    /// The location list belongs to a window: the snapshot reads the one being
+    /// edited, even from a float, and jumps go through :ll.
+    @Test func theEditedWindowsLocationListIsReadAndJumpedTo() async throws {
+        try await withEditor { editor in
+            _ = try await editor.lua("vim.api.nvim_set_current_buf((function() \(Self.setup) end)())")
+            #expect(try await editor.problemSnapshot().location.isEmpty)
+            _ = try await editor.lua(
+                """
+                vim.fn.setloclist(0, {}, ' ', { title = ':lgrep four', items = {
+                  { bufnr = vim.api.nvim_get_current_buf(), lnum = 4, col = 2, text = 'four', type = 'W' },
+                  { bufnr = vim.api.nvim_get_current_buf(), lnum = 1, col = 1, text = 'one' },
+                } })
+                vim.api.nvim_win_set_cursor(0, { 1, 0 })
+                vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), true,
+                  { relative = 'editor', row = 1, col = 1, width = 10, height = 2 })
+                """)
+            let snapshot = try await editor.problemSnapshot()
+            #expect(snapshot.location.map(\.line) == [4, 1])
+            #expect(snapshot.location[0].kind == .location && snapshot.location[0].severity == .warning)
+            #expect(snapshot.locationTitle == ":lgrep four")
+            #expect(snapshot.location[0].id != snapshot.quickfix[0].id)
+            #expect(try await editor.jump(to: snapshot.location[0]) == "")
+            #expect(try await editor.lua("return vim.api.nvim_win_get_cursor(0)") == .array([.int(4), .int(1)]))
+            #expect(try await editor.lua("return vim.fn.getloclist(0, { idx = 0 }).idx") == .int(1))
+        }
+    }
+
     @Test func countsArriveOncePerBurstAndStopWhenSwitchedOff() async throws {
         try await withEditor { editor in
             try await editor.watchProblems(enabled: true)

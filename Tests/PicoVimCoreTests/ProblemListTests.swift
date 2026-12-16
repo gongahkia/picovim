@@ -17,7 +17,13 @@ struct ProblemListTests {
             Problem(kind: .quickfix, buffer: 1, path: "src/a.lua", line: 1, severity: .none, message: "x", index: 2),
             Problem(kind: .quickfix, buffer: 2, path: "src/b.lua", line: 7, severity: .none, message: "x", index: 3),
         ],
-        quickfixTitle: ":grep x", currentPath: "src/a.lua")
+        quickfixTitle: ":grep x", currentPath: "src/a.lua",
+        location: [
+            Problem(
+                kind: .location, buffer: 1, path: "src/a.lua", line: 8, severity: .warning, message: "l1", index: 1),
+            Problem(kind: .location, buffer: 1, path: "src/a.lua", line: 2, severity: .none, message: "l2", index: 2),
+        ],
+        locationTitle: ":lvimgrep l")
 
     private func paths(_ list: ProblemList) -> [String] {
         list.rows.map {
@@ -60,6 +66,14 @@ struct ProblemListTests {
                 "src/b.lua (1)", "  4:1 x =", "src/a.lua (1)", "  1:1 x", "src/b.lua (1)", "  7:1 x",
             ])
         #expect(list.summary == "3 items in 3 files")
+    }
+
+    @Test func theLocationListIsItsOwnSectionInItsOwnOrder() {
+        let list = ProblemList(snapshot, section: .location)
+        #expect(paths(list) == ["src/a.lua (2)", "  8:1 l1", "  2:1 l2"])
+        #expect(list.summary == "1 warning in 1 file")
+        #expect(ProblemList(ProblemSnapshot(), section: .location).rows.isEmpty)
+        #expect(ProblemList.Section.allCases.map(\.rawValue) == ["Diagnostics", "Quickfix", "Location List"])
     }
 
     @Test func largeListsStopAtTheLimitAndCountTheRest() {
