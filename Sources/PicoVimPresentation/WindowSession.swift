@@ -293,6 +293,23 @@ package final class WindowSession {
         return true
     }
 
+    /// Remembers the cursor for incremental search; returns a one-line
+    /// Visual selection to search for, or an empty string.
+    package func beginFind() async -> String {
+        guard phase == .running, let editor else { return "" }
+        return (try? await editor.beginFind()) ?? ""
+    }
+
+    package func find(_ query: FindQuery, _ action: FindAction) async -> FindResult? {
+        guard phase == .running, let editor else { return nil }
+        return try? await editor.find(query, action)
+    }
+
+    package func endFind() {
+        guard phase == .running, let editor else { return }
+        Task { try? await editor.endFind() }
+    }
+
     package func problemSnapshot() async -> ProblemSnapshot? {
         guard phase == .running, let editor else { return nil }
         return try? await editor.problemSnapshot()

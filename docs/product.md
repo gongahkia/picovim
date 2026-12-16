@@ -29,6 +29,7 @@ Set `PICOVIM_COMMAND_KEYS=neovim` before launching to send Command chords to map
 | ⇧⌘N | Open another window with its own Neovim, in the front window's folder and environment. |
 | ⌘+ / ⌘− / ⌘0, pinch | Zoom the front window's font by a point, or reset it. The text scales smoothly from its old size and Neovim's grid resizes to fit. A trackpad pinch zooms a point per step. |
 | ⇧⌘P | Open the [command palette](#command-palette). Also in **View ▸ Command Palette…**. |
+| ⌘F, ⌥⌘F | [Find, or find and replace](#find-bar), in the current window. ⌘G and ⇧⌘G go to the next and previous match. |
 | ⇧⌘M | Open [Problems](#problems). Also in **View ▸ Problems…**. |
 | ⌥⌘N | Open the [notification history](#notifications-and-progress). Also in **View ▸ Notifications…**. |
 | ⇧⌘X | Open [Packages](#packages). Also in **View ▸ Packages…** and the palette. |
@@ -59,6 +60,14 @@ PicoVim refuses Neovim options that would replace the embedded UI, such as `--he
 - **Any Ex command.** Start with `:` to run a command line. Neovim's own completion fills the list and Tab accepts the chosen line.
 
 Commands run as if typed. Errors appear as one line in Neovim's message area.
+
+## Find bar
+
+⌘F opens a find bar at the top right; ⌥⌘F opens it with Replace. It starts with a one-line Visual selection, or the last search. As you type, Neovim searches from where the bar opened, highlights matches and shows "3 of 17". Return or ⌘G goes to the next match, Shift-Return or ⇧⌘G to the previous; Escape closes the bar and leaves the cursor on the match.
+
+The text is literal by default; **.\*** makes it a Vim regular expression, **ab** matches whole words and **Aa** matches case exactly. Without **Aa** your `ignorecase` and `smartcase` decide. The search goes into `@/` and the search history, so `n`, `N`, `:s//…/` and `hlsearch` carry on after the bar closes, exactly as after `/`. With `hlsearch` off, PicoVim highlights matches only while the bar is open.
+
+**Replace** changes the match under the cursor and moves on. **All** runs one `:%s` (respecting `gdefault`), so a single `u` undoes it. In literal mode the replacement is inserted as typed; in regex mode `\1` and `&` work as in `:s`. Switch the bar off in **Settings ▸ Native UI** and ⌘F, ⌥⌘F and ⌘G go to your own mappings.
 
 ## Problems
 

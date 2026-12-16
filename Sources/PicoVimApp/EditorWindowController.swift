@@ -37,6 +37,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private var packages: PackagesPanel?
     private var history: NotificationsPanel?
     private var problemsPanel: ProblemsPanel?
+    private var findBar: FindBar?
+    private var lastFind: FindQuery?
     private let problemBadge = ProblemBadge()
     private var problemCounts = ProblemCounts()
     private var notices = NoticeCenter()
@@ -340,10 +342,17 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private func layoutNotices() {
         guard let container else { return }
         let top = container.titleHeight
+        var below = top + 8
+        if let findBar {
+            let width = min(FindBar.width, max(0, container.bounds.width - 24))
+            findBar.frame = CGRect(
+                x: container.bounds.width - width - 12, y: top + 8, width: width, height: findBar.height)
+            below = findBar.frame.maxY + 8
+        }
         let width = min(NoticeOverlay.width, max(0, container.bounds.width - 24))
         toasts.frame.size.width = width
         let height = toasts.show(notices.toastEntries)
-        toasts.frame = CGRect(x: container.bounds.width - width - 12, y: top + 8, width: width, height: height)
+        toasts.frame = CGRect(x: container.bounds.width - width - 12, y: below, width: width, height: height)
         // Problem counts and progress sit in the title bar at the right, so
         // they never cover text.
         let barHeight: CGFloat = top > 0 ? max(top, 28) : 24
@@ -355,6 +364,56 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         let needed = progress.show(notices)
         let room = max(0, container.bounds.width / 2 - 120 - (counts > 0 ? counts + 14 : 0))
         progress.frame = CGRect(x: right - min(needed, room), y: barY, width: min(needed, room), height: barHeight)
+    }
+
+    // MARK: - Find
+
+    /// Opens the find bar, or focuses it, seeded with a one-line Visual
+    /// selection or the last search.
+    func showFind(replace: Bool = false) {
+        if let findBar {
+            findBar.focus(seed: nil, replace: replace)
+            return
+        }
+        guard let container else { return }
+        let bar = FindBar()
+        findBar = bar
+        let session = session
+        bar.run = { [weak self] query, action in
+            self?.lastFind = query
+            return await session.find(query, action)
+        }
+        bar.resized = { [weak self] in self?.layoutNotices() }
+        bar.dismissed = { [weak self] in
+            session.endFind()
+            guard let self else { return }
+            self.findBar = nil
+            self.layoutNotices()
+            self.window?.makeFirstResponder(self.editorView)
+        }
+        container.addSubview(bar)
+        layoutNotices()
+        let last = lastFind?.text
+        Task { @MainActor [weak bar] in
+            let selection = await session.beginFind()
+            bar?.focus(seed: selection.isEmpty ? last : selection, replace: replace)
+        }
+    }
+
+    /// ⌘G and ⇧⌘G: the bar's next or previous match, or the last search's
+    /// when the bar is closed.
+    func findAgain(forward: Bool) {
+        if let findBar {
+            if forward { findBar.findNext() } else { findBar.findPrevious() }
+            return
+        }
+        guard let query = lastFind else { return NSSound.beep() }
+        let session = session
+        Task { @MainActor in
+            let result = await session.find(query, forward ? .next : .previous)
+            session.endFind()
+            if result?.total == 0 { NSSound.beep() }
+        }
     }
 
     /// Opens the Problems panel, or closes it.
