@@ -157,6 +157,129 @@ struct TabStripTests {
         }
     }
 
+    @Test func aFileTabCarriedOutShowsInAnotherSplitOrANewWorkspace() async throws {
+        _ = NSApplication.shared
+        let profile = try Profile.smoke()
+        defer { withExtendedLifetime(profile) {} }
+        let editor = try await profile.launch(width: 112, height: 32)
+        do {
+            _ = try await nextMatch(in: editor.frames, "smoke profile") {
+                $0.rows.contains { $0.map(\.text).joined().contains("Other split") }
+            }
+            try await editor.setNativeTabline(true)
+            try await editor.resize(width: 112, height: 30)
+            let frame = try await nextMatch(in: editor.frames, "native tabline") {
+                $0.height == 30 && $0.externalTabline
+            }
+            let model = try #require(WorkspaceProjection(try await editor.state()))
+            let view = EditorView(demo: false, scale: 2)
+            let host = EditorHost(editor: view, fileTabs: true)
+            host.frame = CGRect(x: 0, y: 0, width: 1000, height: 600)
+            view.display(try #require(Screen(frame)))
+            host.update(model)
+            host.layoutSubtreeIfNeeded()
+            var submitted: [WorkspaceAction] = []
+            view.sendAction = {
+                if case .workspace(let command) = $0 { submitted.append(command) }
+                return true
+            }
+            let strips = view.subviews.compactMap { $0 as? TabStrip }.sorted { $0.frame.minX < $1.frame.minX }
+            try #require(strips.count == 2)
+            let windows = model.active.windows.filter { !$0.floating }.sorted { $0.column < $1.column }
+            let strip = strips[0]
+            let tabs = strip.subviews.compactMap { $0 as? TabButton }.filter { !$0.isHidden }
+                .sorted { $0.frame.minX < $1.frame.minX }
+            let tab = try #require(tabs.first)
+            let buffer = model.files[0].id
+            let home = tab.frame
+            func carry(to point: CGPoint) {
+                #expect(strip.beginDrag(tab, at: home.midX))
+                strip.drag(tab, to: strip.convert(point, from: view))
+                strip.endDrag(tab)
+            }
+
+            // Onto the other split's text: shown there; the tab stays put.
+            carry(to: CGPoint(x: strips[1].frame.midX, y: strips[1].frame.maxY + 60))
+            guard case .show(let shown, let target)? = submitted.last else {
+                Issue.record("expected show")
+                return
+            }
+            #expect(shown == buffer && target == windows[1].id && tab.frame == home && tab.alphaValue == 1)
+
+            // Onto its own split: nothing happens.
+            let count = submitted.count
+            carry(to: CGPoint(x: strip.frame.midX, y: strip.frame.maxY + 60))
+            #expect(submitted.count == count && tab.frame == home)
+
+            // Onto the workspace bar, above the editor: a new workspace.
+            #expect(strip.beginDrag(tab, at: home.midX))
+            strip.drag(tab, to: strip.convert(CGPoint(x: 300, y: 15), from: host))
+            let bar = try #require(host.subviews.compactMap { $0 as? TabStrip }.first)
+            #expect(bar.dropHighlighted)
+            strip.endDrag(tab)
+            #expect(!bar.dropHighlighted)
+            guard case .newWorkspace(let opened)? = submitted.last else {
+                Issue.record("expected a new workspace")
+                return
+            }
+            #expect(opened == buffer)
+            try await editor.perform(submitted.last!)
+            let after = try await editor.state()
+            #expect(after.tabpages.count == model.state.tabpages.count + 1)
+            let current = try #require(after.tabpages.first { $0.id == after.currentTabpage })
+            #expect(current.windows.map(\.buffer) == [buffer])
+            #expect(after.buffers.count == model.state.buffers.count)
+
+            // Out and back in again: an ordinary reorder, here to the same place.
+            let before = submitted.count
+            #expect(strip.beginDrag(tab, at: home.midX))
+            strip.drag(tab, to: CGPoint(x: home.midX, y: strip.bounds.height + 80))
+            strip.drag(tab, to: CGPoint(x: home.midX, y: strip.bounds.midY))
+            strip.endDrag(tab)
+            #expect(submitted.count == before && tab.frame == home)
+            try await editor.shutdown()
+        } catch {
+            try? await editor.discardFixture()
+            throw error
+        }
+    }
+
+    @Test func aDragRestingAtTheEdgeScrollsAnOverflowingStrip() async throws {
+        _ = NSApplication.shared
+        let profile = try Profile.smoke()
+        defer { withExtendedLifetime(profile) {} }
+        let editor = try await profile.launch(width: 112, height: 32)
+        do {
+            for _ in 0..<8 { try await editor.perform(.create) }
+            try await editor.perform(.select(try await editor.state().tabpages[0].id))
+            let model = try #require(WorkspaceProjection(try await editor.state()))
+            let strip = TabStrip(frame: CGRect(x: 0, y: 0, width: 420, height: 30))
+            var submitted: [WorkspaceAction] = []
+            strip.submit = { submitted.append($0) }
+            strip.update(model)
+            strip.layoutSubtreeIfNeeded()
+            let visible = strip.subviews.compactMap { $0 as? TabButton }.filter { !$0.isHidden }
+                .sorted { $0.frame.minX < $1.frame.minX }
+            try #require(visible.count >= 2 && visible.count < model.tabs.count)
+            let first = visible[0]
+            #expect(strip.beginDrag(first, at: first.frame.midX))
+            let edge = visible.last!.frame.maxX - 4
+            strip.drag(first, to: edge)
+            for _ in 0..<20 { strip.dragRested(first) }
+            strip.endDrag(first)
+            guard case .reorder(let tab, let target)? = submitted.last else {
+                Issue.record("expected a reorder")
+                return
+            }
+            // Carried past the tabs that were visible, to the end.
+            #expect(tab == model.tabs[0].id && target == model.tabs.count - 1)
+            try await editor.shutdown()
+        } catch {
+            try? await editor.discardFixture()
+            throw error
+        }
+    }
+
     @Test func breadcrumbsSitAtTheRightOfTheirWindowsStripOnly() async throws {
         _ = NSApplication.shared
         let profile = try Profile.smoke()

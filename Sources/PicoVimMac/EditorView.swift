@@ -309,6 +309,9 @@ package final class EditorView: NSView {
                 strip = TabStrip()
                 strip.canvas = canvasColor.flatMap(NSColor.init(cgColor:))
                 strip.submit = { [weak self] in self?.workspaceAction($0) }
+                strip.dragOutside = { [weak self] buffer, point, commit in
+                    self?.tabCarried(buffer, from: id, at: point, commit: commit) ?? false
+                }
                 addSubview(strip)
                 strips[id] = strip
             }
@@ -321,6 +324,37 @@ package final class EditorView: NSView {
         if hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
         updateCursor(jump: false)
         needsDisplay = true
+    }
+
+    // MARK: Carrying a file tab out of its strip
+
+    /// Set by the host: whether a window point is over the workspace bar,
+    /// which lights up while `highlight` is true.
+    package var workspaceBarTarget: ((_ point: CGPoint?, _ highlight: Bool) -> Bool)?
+
+    /// A file tab carried over the editor: another split shows the file, the
+    /// workspace bar opens it in a new workspace. Returns whether the point
+    /// is such a target; `commit` performs the drop.
+    package func tabCarried(_ buffer: BufferID, from source: WindowID, at windowPoint: CGPoint?, commit: Bool)
+        -> Bool
+    {
+        guard let windowPoint else {
+            showDrop(nil)
+            _ = workspaceBarTarget?(nil, false)
+            return false
+        }
+        if workspaceBarTarget?(windowPoint, !commit) == true {
+            showDrop(nil)
+            if commit { workspaceAction(.newWorkspace(buffer)) }
+            return true
+        }
+        if let target = dropTarget(at: convert(windowPoint, from: nil)), target.window != source {
+            showDrop(commit ? nil : target.rect)
+            if commit { workspaceAction(.show(buffer, in: target.window)) }
+            return true
+        }
+        showDrop(nil)
+        return false
     }
 
     // MARK: Dropping files and folders
