@@ -111,6 +111,60 @@ struct TabStripTests {
         }
     }
 
+    @Test func scrollbarsSitAtEachWindowsRightEdgeBelowItsStrip() async throws {
+        _ = NSApplication.shared
+        let profile = try Profile.smoke()
+        defer { withExtendedLifetime(profile) {} }
+        let editor = try await profile.launch(width: 112, height: 32)
+        do {
+            _ = try await nextMatch(in: editor.frames, "smoke profile") {
+                $0.rows.contains { $0.map(\.text).joined().contains("Other split") }
+            }
+            try await editor.setNativeTabline(true)
+            try await editor.resize(width: 112, height: 30)
+            let frame = try await nextMatch(in: editor.frames, "native tabline") {
+                $0.height == 30 && $0.externalTabline
+            }
+            let model = try #require(WorkspaceProjection(try await editor.state()))
+            let view = EditorView(demo: false, scale: 2)
+            let host = EditorHost(editor: view, fileTabs: true)
+            view.display(try #require(Screen(frame)))
+            host.update(model)
+            host.layoutSubtreeIfNeeded()
+            let windows = model.active.windows.sorted { $0.column < $1.column }
+            let states = windows.map {
+                ScrollWindow(
+                    window: $0.id.rawValue, row: $0.row, column: $0.column, width: $0.width, height: $0.height,
+                    top: 1, bottom: 10, cursor: 3, lines: 100, diagnostics: [0, 1], search: [1, 0], git: [0, 2])
+            }
+            view.showScrollbars(states)
+            let bars = view.subviews.compactMap { $0 as? ScrollMarkers }.sorted { $0.frame.minX < $1.frame.minX }
+            try #require(bars.count == 2)
+            let strips = view.subviews.compactMap { $0 as? TabStrip }.sorted { $0.frame.minX < $1.frame.minX }
+            for (bar, (window, strip)) in zip(bars, zip(windows, strips)) {
+                let geometry = view.renderer.geometry
+                let right = geometry.rect(row: window.row, column: window.column + window.width).minX
+                #expect(bar.frame.maxX == right && bar.frame.width == ScrollMarkers.width)
+                // Below the window's file strip, as tall as the window.
+                #expect(bar.frame.minY >= strip.frame.maxY - 0.5)
+                #expect(abs(bar.frame.height - geometry.cell.height * CGFloat(window.height)) < 0.5)
+            }
+            var requested: (Int, Int)?
+            view.scrollRequested = { requested = ($0, $1) }
+            bars[1].scrollTo(42)
+            #expect(requested?.0 == windows[1].id.rawValue && requested?.1 == 42)
+            // Fewer windows remove their bars; none clears them all.
+            view.showScrollbars([states[0]])
+            #expect(view.subviews.compactMap { $0 as? ScrollMarkers }.count == 1)
+            view.showScrollbars([])
+            #expect(!view.subviews.contains { $0 is ScrollMarkers })
+            try await editor.shutdown()
+        } catch {
+            try? await editor.discardFixture()
+            throw error
+        }
+    }
+
     @Test func nativeWorkspaceSelectionUsesHandlesAndReservesHeight() async throws {
         _ = NSApplication.shared
         let profile = try Profile.smoke()

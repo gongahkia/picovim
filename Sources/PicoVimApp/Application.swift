@@ -271,7 +271,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             problems: preferences.nativeSurfaces.contains(.problems),
             debugToolbar: preferences.nativeSurfaces.contains(.debugToolbar),
             prompts: preferences.nativeSurfaces.contains(.prompts),
-            breadcrumbs: preferences.nativeSurfaces.contains(.breadcrumbs))
+            breadcrumbs: preferences.nativeSurfaces.contains(.breadcrumbs),
+            scrollbars: preferences.nativeSurfaces.contains(.scrollbar))
     }
 
     @discardableResult
