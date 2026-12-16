@@ -47,4 +47,4 @@ Still open: signing, notarization, dependency notices and distribution with the 
 
 ## M8 · Optional experiments after V1
 
-Native plugin interfaces are now planned work (owner decision, 16 December 2026). [Native UI](native-ui.md) sets the rules and the order: Packages, notifications and progress, Problems, then Go to File. Each keeps the plugin's own UI available.
+Native plugin interfaces are now planned work (owner decision, 16 December 2026). [Native UI](native-ui.md) sets the rules and the order. Built on 16 December: Packages, notifications and progress, Problems, the find bar, Go to File, Find in Files, Source Control and the debug toolbar, each optional in Settings ▸ Native UI. Next candidates are in [native UI](native-ui.md): a location-list scope for Problems, and outline and symbol search through the language server.
