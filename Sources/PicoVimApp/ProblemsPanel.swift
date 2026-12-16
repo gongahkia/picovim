@@ -330,20 +330,25 @@ final class ProblemsPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
         ]
         for (severity, button) in severityButtons {
             button.title = "\(counts[severity] ?? 0)"
-            button.isHidden = section == .quickfix
+            button.isHidden = section != .diagnostics
         }
         var text = list.summary
-        if section == .quickfix, let title = snapshot?.quickfixTitle, !title.isEmpty {
+        let title =
+            section == .quickfix ? snapshot?.quickfixTitle : section == .location ? snapshot?.locationTitle : nil
+        if let title, !title.isEmpty {
             text = text.isEmpty ? title : "\(title) · \(text)"
         }
         if list.hidden > 0 { text += " · filter to see \(list.hidden) more" }
         if snapshot?.truncated == true { text += " · first \(ProblemSnapshot.limit) only" }
         summary.stringValue = snapshot == nil ? "Loading…" : text
         empty.isHidden = !list.rows.isEmpty || snapshot == nil
-        empty.stringValue =
-            list.unfiltered > 0
-            ? "Nothing matches the filters."
-            : section == .diagnostics ? "No problems in loaded buffers." : "The quickfix list is empty."
+        let nothing =
+            switch section {
+            case .diagnostics: "No problems in loaded buffers."
+            case .quickfix: "The quickfix list is empty."
+            case .location: "This window's location list is empty."
+            }
+        empty.stringValue = list.unfiltered > 0 ? "Nothing matches the filters." : nothing
         rebuildFooter()
         needsLayout = true
     }
@@ -360,7 +365,11 @@ final class ProblemsPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
         if section == .diagnostics {
             link("Send to Quickfix", #selector(sendToQuickfix))
         }
-        link("Open :copen", #selector(openQuickfix))
+        if section == .location {
+            link("Open :lopen", #selector(openLocationList))
+        } else {
+            link("Open :copen", #selector(openQuickfix))
+        }
     }
 
     // MARK: Actions
@@ -432,6 +441,11 @@ final class ProblemsPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
     @objc private func sendToQuickfix() {
         let open = openCommand
         close { open("lua vim.diagnostic.setqflist()") }
+    }
+
+    @objc private func openLocationList() {
+        let open = openCommand
+        close { open("lopen") }
     }
 
     @objc private func openQuickfix() {

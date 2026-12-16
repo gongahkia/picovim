@@ -1,11 +1,13 @@
 import PicoVimCore
 
-/// The Problems panel's rows: diagnostics or the quickfix list, filtered
+/// The Problems panel's rows: diagnostics, the quickfix list or the
+/// location list, filtered
 /// and grouped by file. Pure, so it is tested without AppKit.
 package struct ProblemList: Equatable, Sendable {
     package enum Section: String, CaseIterable, Sendable {
         case diagnostics = "Diagnostics"
         case quickfix = "Quickfix"
+        case location = "Location List"
     }
 
     package enum Scope: String, CaseIterable, Sendable {
@@ -39,7 +41,12 @@ package struct ProblemList: Equatable, Sendable {
         _ snapshot: ProblemSnapshot, section: Section = .diagnostics, scope: Scope = .all,
         severities: Set<Problem.Severity> = Set(Problem.Severity.allCases), query: String = ""
     ) {
-        var items = section == .diagnostics ? snapshot.diagnostics : snapshot.quickfix
+        var items =
+            switch section {
+            case .diagnostics: snapshot.diagnostics
+            case .quickfix: snapshot.quickfix
+            case .location: snapshot.location
+            }
         unfiltered = items.count
         if scope == .current { items = items.filter { $0.path == snapshot.currentPath } }
         items = items.filter { severities.contains($0.severity) }
@@ -71,7 +78,7 @@ package struct ProblemList: Equatable, Sendable {
             case .none: break
             }
         }
-        // Quickfix keeps its own order; a file header starts each run.
+        // Quickfix and location lists keep their own order; a file header starts each run.
         var shown = 0
         var index = 0
         while index < items.count {

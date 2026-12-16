@@ -42,7 +42,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
             "vim.ui.select as a menu and vim.ui.input as a field at the cursor, while Neovim's own are in place. Off: they draw in the grid."
         case .goToFile: "Fuzzy-open a file, recent first (⌘P). Off: ⌘P goes to your mappings, such as Telescope."
         case .find: "⌘F, ⌥⌘F and ⌘G through Neovim's own search. Off: those keys go to your mappings."
-        case .problems: "Diagnostics and quickfix in one panel (⇧⌘M), with title-bar counts. Off: use :copen."
+        case .problems: "Diagnostics, quickfix and location lists in one panel (⇧⌘M), with title-bar counts. Off: use :copen and :lopen."
         case .sourceControl:
             "Changes, staging and commits (⌃⌘G), with gitsigns hunks. Off: use fugitive, neogit or :!git."
         case .debugToolbar: "Continue and step buttons while nvim-dap runs. Off: use your dap mappings or nvim-dap-ui."
