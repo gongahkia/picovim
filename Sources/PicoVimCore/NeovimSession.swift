@@ -16,6 +16,10 @@ public final class NeovimSession: Sendable {
     /// Returns after UI attachment, so even a blocking startup prompt can receive input.
     /// `arguments` follow `--embed`, for example `["+42", "--", "/path/file"]`.
     /// Neovim loads them after attachment, as in a terminal.
+    /// Launch stages for PicoVim's opt-in launch trace. Set once at process
+    /// start, before any launch; nil otherwise.
+    nonisolated(unsafe) public static var trace: ((String) -> Void)?
+
     public static func launch(
         executable: URL? = nil, arguments: [String] = [],
         environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -28,12 +32,16 @@ public final class NeovimSession: Sendable {
         try validateArguments(arguments)
         let url = try resolveExecutable(executable, environment: environment)
 
+        NeovimSession.trace?("resolved executable")
         let rpc = try await RPCConnection.start(
             executable: url, arguments: arguments, environment: environment, directory: directory,
             timeout: requestTimeout)
         do {
+            NeovimSession.trace?("process started")
             let capabilities = try await Capabilities(rpc.call("nvim_get_api_info"))
+            NeovimSession.trace?("api info")
             try await rpc.attach(capabilities, width: width, height: height)
+            NeovimSession.trace?("ui attached")
             return NeovimSession(rpc: rpc, capabilities: capabilities)
         } catch {
             await rpc.abortAndCollect(disposable: false)

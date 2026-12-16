@@ -23,9 +23,23 @@ struct PicoVim {
             FileHandle.standardError.write(Data("picovim: \(error)\n\n\(LaunchOptions.usage)\n".utf8))
             exit(2)
         }
+        LaunchTrace.mark("main")
+        // A Finder launch reads the login shell's environment. Begin before
+        // AppKit starts, so the two overlap.
+        if case .success(let options) = parsed, !options.mode.isolated, !options.help, !options.launcher,
+            case let preferences = Preferences(.standard), preferences.shellEnvironment,
+            ShellEnvironment.needsCapture(ProcessInfo.processInfo.environment)
+        {
+            AppDelegate.earlyShellEnvironment = AppDelegate.captureShellEnvironment(
+                interactive: preferences.shellInteractive)
+        }
+        if LaunchTrace.enabled { NeovimSession.trace = { LaunchTrace.mark($0) } }
         let app = NSApplication.shared
+        LaunchTrace.mark("NSApplication")
         _ = RecentDocuments()
+        LaunchTrace.mark("recent documents")
         let delegate = AppDelegate(parsed)
+        LaunchTrace.mark("delegate")
         app.setActivationPolicy(.regular)
         app.delegate = delegate
         withExtendedLifetime(delegate) { app.run() }
@@ -77,11 +91,20 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         }
         set { UserDefaults.standard.set(newValue.map(NSStringFromRect), forKey: "WindowFrame") }
     }
-    private lazy var shellEnvironment = Task.detached(priority: .userInitiated) { () -> [String: String] in
-        let base = ProcessInfo.processInfo.environment
-        let shell = ShellEnvironment.loginShell(base)
-        guard let captured = await ShellEnvironment.capture(shell: shell, base: base) else { return base }
-        return ShellEnvironment.merge(base, captured)
+    /// Started from `main` when the launch needs it.
+    static var earlyShellEnvironment: Task<[String: String], Never>?
+    private lazy var shellEnvironment =
+        Self.earlyShellEnvironment ?? Self.captureShellEnvironment(interactive: preferences.shellInteractive)
+
+    static func captureShellEnvironment(interactive: Bool) -> Task<[String: String], Never> {
+        Task.detached(priority: .userInitiated) { () -> [String: String] in
+            let base = ProcessInfo.processInfo.environment
+            let shell = ShellEnvironment.loginShell(base)
+            guard let captured = await ShellEnvironment.capture(shell: shell, base: base, interactive: interactive)
+            else { return base }
+            LaunchTrace.mark("login shell read")
+            return ShellEnvironment.merge(base, captured)
+        }
     }
 
     init(_ launch: Result<LaunchOptions, Error>) {
@@ -152,12 +175,15 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        LaunchTrace.mark("will finish launching")
         // Before any text input context reads it.
         PressAndHold.apply(holdToRepeat: preferences.holdToRepeat)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        LaunchTrace.mark("did finish launching")
         installMenus()
+        LaunchTrace.mark("menus installed")
         if #available(macOS 14.0, *) {
             NSApp.activate()
         } else {
@@ -184,6 +210,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             if needsShellEnvironment { _ = shellEnvironment }
             listenForLauncher()
         }
+        LaunchTrace.mark("preferences read")
         let opens = pendingOpens
         pendingOpens = []
         let explicit = !options.files.isEmpty || !options.editorOptions.isEmpty || options.mode.isolated
