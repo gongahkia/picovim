@@ -89,6 +89,15 @@ package final class WindowSession {
         }
     }
 
+    /// Sends `picovim_markdown` for the Markdown preview. Live.
+    package var nativeMarkdown = false {
+        didSet {
+            guard nativeMarkdown != oldValue, phase == .running, let editor else { return }
+            let native = nativeMarkdown
+            Task { try? await editor.watchMarkdown(enabled: native) }
+        }
+    }
+
     /// Scrolls a window so `top` is its first line.
     package func scroll(window: Int, toTop top: Int) {
         guard phase == .running, let editor else { return }
@@ -237,6 +246,7 @@ package final class WindowSession {
                 // Read now, so a sidebar opened during startup is not missed.
                 if self?.nativeOutline == true { try await editor.watchOutline(enabled: true) }
                 if self?.nativeScrollbars == true { try await editor.watchScrollbars(enabled: true) }
+                if self?.nativeMarkdown == true { try await editor.watchMarkdown(enabled: true) }
                 if let file = self?.sessionFile { try await editor.saveSessionOnQuit(to: file, enabled: true) }
                 self?.onReady?()
             } catch NeovimError.timeout {

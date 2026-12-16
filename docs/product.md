@@ -97,6 +97,10 @@ Open a folder with no files (`picovim ~/Code/app`, `picovim --cwd ~/Code/app`, a
 
 With persistence.nvim, auto-session, possession or mini.sessions installed, or a `SessionLoadPost` autocommand of your own (outside any augroup), PicoVim leaves sessions to them. Switch it off in **Settings ▸ Native UI**.
 
+## Markdown preview
+
+**View ▸ Markdown Preview** (⇧⌘V) opens a rendered preview of the current Markdown file at the right of the window; Neovim gives up the columns, as with the sidebar. It follows the editor: typing updates it a moment after you pause, and scrolling the editor brings the matching heading or paragraph to the top. Switching to a file of another type keeps the last Markdown file in view. Headings, emphasis, code, quotes, lists and task lists, tables, rules and local images are drawn natively; remote images show their description and are never downloaded. Web and mail links open in their apps, links to local files open them in Neovim, and `#heading` links scroll the preview. Drag its left edge to resize it; the width is remembered. Files over 20 000 lines show their beginning. Switch it off in **Settings ▸ Native UI**, which returns ⇧⌘V to your mappings.
+
 ## Go to File and Find in Files
 
 ⌘P lists the files under Neovim's working directory, as `rg --files` or `git ls-files` sees them, so `.gitignore` applies; without either, PicoVim walks the folder and skips hidden, dependency and build folders. Open buffers and `v:oldfiles` come first. Type any characters of the path in order: file names, word starts and runs rank highest, and a slash matches across folders. Return opens the file with `:edit`, ⌘Return with `:vsplit`. The list is reused for a minute, so ⌘P opens at once.

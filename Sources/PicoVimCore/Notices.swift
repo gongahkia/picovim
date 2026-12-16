@@ -15,6 +15,8 @@ package enum EditorNotice: Equatable, Sendable {
     case outline(OutlineEvent)
     /// Scrollbars for the current tab page's windows.
     case scroll(ScrollSnapshot)
+    /// The current Markdown buffer, for the preview.
+    case markdown(MarkdownSnapshot)
     case input(InputRequest)
 
     package struct Notification: Equatable, Sendable {
@@ -78,6 +80,9 @@ package enum EditorNotice: Equatable, Sendable {
         switch method {
         case "picovim_scroll":
             self = .scroll(ScrollSnapshot(info))
+        case "picovim_markdown":
+            guard let snapshot = MarkdownSnapshot(info) else { return nil }
+            self = .markdown(snapshot)
         case "picovim_outline":
             guard let event = OutlineEvent(info) else { return nil }
             self = .outline(event)
