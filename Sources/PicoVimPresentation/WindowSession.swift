@@ -44,6 +44,16 @@ package final class WindowSession {
     package var onWorkspace: ((WorkspaceProjection?) -> Void)?
     /// Set before start to follow the current buffer for the title bar.
     package var onTitle: ((EditorTitle) -> Void)?
+    /// Set before start to receive notifications and progress.
+    package var onNotice: ((EditorNotice) -> Void)?
+    /// Whether Neovim's own `vim.notify` becomes native. Applies live.
+    package var nativeNotifications = true {
+        didSet {
+            guard nativeNotifications != oldValue, phase == .running, let editor else { return }
+            let native = nativeNotifications
+            Task { try? await editor.watchNotices(notifications: native) }
+        }
+    }
     private var editor: NeovimSession?
     private var screen: Screen?
     private var sizes: ResizeQueue
@@ -56,6 +66,7 @@ package final class WindowSession {
     private var reader: Task<Void, Never>?
     private var workspaceReader: Task<Void, Never>?
     private var titleReader: Task<Void, Never>?
+    private var noticeReader: Task<Void, Never>?
     private var resizeTask: Task<Void, Never>?
     private var focusTask: Task<Void, Never>?
     private var inputTask: Task<Void, Never>?
@@ -70,6 +81,7 @@ package final class WindowSession {
         reader?.cancel()
         workspaceReader?.cancel()
         titleReader?.cancel()
+        noticeReader?.cancel()
         resizeTask?.cancel()
         focusTask?.cancel()
         inputTask?.cancel()
@@ -113,6 +125,7 @@ package final class WindowSession {
         self.editor = editor
         if onWorkspace != nil && editor.capabilities.uiOptions.contains("ext_tabline") { observeWorkspace(editor) }
         if onTitle != nil { observeTitle(editor) }
+        if onNotice != nil { observeNotices(editor) }
         inputTask = Task { [weak self, wake] in
             for await _ in wake {
                 guard !Task.isCancelled, let self else { return }
@@ -142,6 +155,24 @@ package final class WindowSession {
             for await title in editor.titles {
                 guard !Task.isCancelled, let self else { return }
                 self.onTitle?(title)
+            }
+        }
+    }
+
+    private func observeNotices(_ editor: NeovimSession) {
+        let native = nativeNotifications
+        noticeReader = Task { [weak self] in
+            do {
+                try await editor.watchNotices(notifications: native)
+            } catch NeovimError.timeout {
+                // Queued behind a startup prompt. It still runs after it.
+            } catch {
+                // Notices are a convenience. Neovim keeps its own messages.
+                return
+            }
+            for await notice in editor.notices {
+                guard !Task.isCancelled, let self else { return }
+                self.onNotice?(notice)
             }
         }
     }

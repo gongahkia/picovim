@@ -70,6 +70,53 @@ struct WindowSessionTests {
         }
     }
 
+    @Test func notificationsArriveAndTheSettingSwitchesLive() async throws {
+        let profile = try Profile()
+        defer { withExtendedLifetime(profile) {} }
+        let editor = try await profile.launch()
+        do {
+            let (window, events) = fixture()
+            let (notices, sink) = AsyncThrowingStream<EditorNotice, Error>.makeStream(
+                bufferingPolicy: .bufferingNewest(8))
+            window.onNotice = { sink.yield($0) }
+            window.start { _ in editor }
+            _ = try await displayed(events)
+            #expect(window.input(":lua vim.notify('from the editor', vim.log.levels.WARN)<CR>"))
+            #expect(
+                try await nextMatch(in: notices, "native notification") { _ in true }
+                    == .notification(.init(message: "from the editor", level: .warn)))
+            // Switching the setting off hands vim.notify back to Neovim, so
+            // the message is drawn in the grid instead.
+            window.nativeNotifications = false
+            let restored = try await editor.lua(
+                """
+                return vim.wait(3000, function()
+                  return debug.getinfo(vim.notify, 'S').source:find('editor', 1, true) ~= nil
+                end, 10)
+                """)
+            #expect(restored == .bool(true))
+            #expect(window.input(":lua vim.notify('in the grid')<CR>"))
+            _ = try await displayed(events) { $0.frame.contains("in the grid") }
+            window.nativeNotifications = true
+            let replaced = try await editor.lua(
+                """
+                return vim.wait(3000, function()
+                  return debug.getinfo(vim.notify, 'S').source:find('editor', 1, true) == nil
+                end, 10)
+                """)
+            #expect(replaced == .bool(true))
+            #expect(window.input(":lua vim.notify('native again')<CR>"))
+            #expect(
+                try await nextMatch(in: notices, "native again") { _ in true }
+                    == .notification(.init(message: "native again")))
+            try #require(window.input("<Esc>:qall!<CR>"))
+            #expect(try await finished(events) == nil)
+        } catch {
+            try? await editor.discardFixture()
+            throw error
+        }
+    }
+
     @Test func resizeCoalescesUntilAcknowledgedAndCanReturnToOriginalSize() {
         var queue = ResizeQueue(initial: initial)
         #expect(queue.begin() == nil)

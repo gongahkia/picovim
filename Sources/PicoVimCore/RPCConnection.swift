@@ -37,6 +37,8 @@ final class RPCConnection: @unchecked Sendable {
     let (workspaceChanges, workspaceSink) = AsyncStream<WorkspaceRevision>.makeStream(
         bufferingPolicy: .bufferingNewest(1))
     let (titles, titleSink) = AsyncStream<EditorTitle>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    // Notifications are not coalesced, so each one reaches the user.
+    let (notices, noticeSink) = AsyncStream<EditorNotice>.makeStream(bufferingPolicy: .bufferingNewest(256))
 
     // Read existing sequence numbers at probe boundaries without instrumenting
     // individual keystrokes or issuing another Neovim request.
@@ -122,6 +124,7 @@ final class RPCConnection: @unchecked Sendable {
         bufferSink.finish()
         workspaceSink.finish()
         titleSink.finish()
+        noticeSink.finish()
     }
 
     func attach(_ capabilities: Capabilities, width: Int, height: Int) async throws {
@@ -305,6 +308,8 @@ final class RPCConnection: @unchecked Sendable {
             case "picovim_title":
                 // A malformed hint is ignored. It never affects editing.
                 if let title = EditorTitle(arguments) { titleSink.yield(title) }
+            case "picovim_notify", "picovim_progress":
+                if let notice = EditorNotice(method: method, arguments: arguments) { noticeSink.yield(notice) }
             case "picovim_workspace_changed":
                 workspaceChanged(buffersChanged: arguments.first != .bool(false))
             case "nvim_buf_lines_event", "nvim_buf_changedtick_event", "nvim_buf_detach_event":
@@ -362,6 +367,7 @@ final class RPCConnection: @unchecked Sendable {
         bufferSink.finish(throwing: error)
         workspaceSink.finish()
         titleSink.finish()
+        noticeSink.finish()
         if channel != .terminating && child.process.isRunning { child.process.terminate() }
     }
 }

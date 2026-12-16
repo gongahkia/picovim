@@ -24,6 +24,7 @@ struct WindowLook: Equatable {
     var blur = true
     var background: Int?
     var optionKey = Preferences.OptionKey.off
+    var notifications = true
 }
 
 @MainActor
@@ -33,6 +34,11 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private var host: EditorHost?
     private var palette: CommandPalette?
     private var packages: PackagesPanel?
+    private var history: NotificationsPanel?
+    private var notices = NoticeCenter()
+    private let toasts = NoticeOverlay()
+    private let progress = ProgressBadge()
+    private var noticeTimer: Task<Void, Never>?
     private let editorView: EditorView
     private let session: WindowSession
     private var isolatedProfile: Profile?
@@ -115,6 +121,20 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             session.onWorkspace = { [weak host] model in host?.update(model) }
         }
         session.onEvent = { [weak self] in self?.handle($0) }
+        if mode != .verify {
+            session.onNotice = { [weak self] notice in self?.receive(notice) }
+            toasts.onDismiss = { [weak self] id in
+                self?.notices.dismiss(id)
+                self?.showNotices()
+            }
+            toasts.onOpen = { [weak self] in self?.toggleNotifications() }
+            toasts.hoverChanged = { [weak self] _ in self?.showNotices() }
+            progress.onClick = { [weak self] in self?.toggleNotifications() }
+            progress.isHidden = true
+            container.addSubview(toasts)
+            container.addSubview(progress)
+            container.arrangeOverlays = { [weak self] in self?.layoutNotices() }
+        }
         if let privateBoard, let isolatedProfile {
             let check = ApplicationSmoke(
                 root: isolatedProfile.root, board: privateBoard, tabs: configuration.tabs.observesWorkspace,
@@ -230,6 +250,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         editorView.optionKey = look.optionKey
         editorView.fallbackBackground = look.background
         editorView.opacity = look.opacity
+        session.nativeNotifications = look.notifications
         translucent(look.opacity)
     }
 
@@ -254,6 +275,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             return
         }
         packages?.close()
+        history?.close()
         guard let container else { return }
         let palette = CommandPalette(entries: appEntries)
         self.palette = palette
@@ -272,6 +294,70 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    // MARK: - Notifications
+
+    private func receive(_ notice: EditorNotice) {
+        notices.receive(notice, at: Date())
+        // With the history open, new notifications appear there instead.
+        if history != nil { notices.markRead() }
+        showNotices()
+    }
+
+    private func showNotices() {
+        notices.tick(at: Date(), pauseToasts: toasts.hovering)
+        layoutNotices()
+        history?.show(notices)
+        noticeTimer?.cancel()
+        guard let deadline = notices.nextDeadline(pauseToasts: toasts.hovering) else { return }
+        noticeTimer = Task { @MainActor [weak self] in
+            let delay = max(0.05, deadline.timeIntervalSinceNow)
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            self?.showNotices()
+        }
+    }
+
+    private func layoutNotices() {
+        guard let container else { return }
+        let top = container.titleHeight
+        let width = min(NoticeOverlay.width, max(0, container.bounds.width - 24))
+        toasts.frame.size.width = width
+        let height = toasts.show(notices.toastEntries)
+        toasts.frame = CGRect(x: container.bounds.width - width - 12, y: top + 8, width: width, height: height)
+        // Progress sits in the title bar, beside the window title, so it never covers text.
+        let needed = progress.show(notices)
+        let barHeight = max(top, 28)
+        let room = max(0, container.bounds.width / 2 - 120)
+        progress.frame = CGRect(
+            x: container.bounds.width - min(needed, room) - 12, y: top > 0 ? 0 : 4, width: min(needed, room),
+            height: top > 0 ? barHeight : 24)
+    }
+
+    /// Opens the notification history, or closes it.
+    func toggleNotifications() {
+        if let history {
+            history.close()
+            return
+        }
+        palette?.close()
+        packages?.close()
+        guard let container else { return }
+        let panel = NotificationsPanel()
+        history = panel
+        notices.markRead()
+        panel.onClear = { [weak self] in
+            self?.notices.clearHistory()
+            self?.showNotices()
+        }
+        panel.openCommand = { [weak self] command in self?.runPalette(command: command) }
+        panel.dismissed = { [weak self] in self?.history = nil }
+        panel.present(in: container) { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self.editorView)
+        }
+        showNotices()
+    }
+
     // MARK: - Packages
 
     /// Opens the Packages panel at `section`, or closes it if it is already open there.
@@ -281,6 +367,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             return
         }
         palette?.close()
+        history?.close()
         guard let container else { return }
         let panel = PackagesPanel()
         packages = panel
@@ -594,6 +681,9 @@ final class WindowContainer: NSView {
     override var isFlipped: Bool { true }
 
     /// The editor's background, with the window's opacity.
+    /// Positions overlays such as toasts after every layout pass.
+    var arrangeOverlays: (() -> Void)?
+
     var titleColor: CGColor? {
         didSet { titleBar.layer?.backgroundColor = titleColor }
     }
@@ -610,6 +700,7 @@ final class WindowContainer: NSView {
         backdrop.frame = bounds
         titleBar.frame = CGRect(x: 0, y: 0, width: bounds.width, height: top)
         host.frame = CGRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
+        arrangeOverlays?()
     }
 
     override func viewDidMoveToWindow() {

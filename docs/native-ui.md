@@ -1,26 +1,59 @@
-# Native UI for plugins
+# Native UI
 
-The owner decided on 16 December 2026 that PicoVim builds native interfaces for widely used plugins where a GUI does clearly better than text drawn in the grid. This is product work, not an experiment. It follows the [plugin queue](plugins.md), which first confirmed that every common plugin works unchanged.
+The owner decided on 16 December 2026 that PicoVim builds native interfaces where a GUI does clearly better than text drawn in the grid. This is product work, not an experiment. It follows the [plugin queue](plugins.md), which first confirmed that the common plugins work unchanged, so nothing here exists to work around a broken plugin.
+
+Native UI comes in two buckets:
+
+1. **Core Neovim operations.** Things every Neovim does without plugins: messages, progress, diagnostics, search, replace, finding files. The native view drives Neovim's own commands, so the user's options and mappings (`ignorecase`, `grepprg`, `inccommand` and so on) still apply and the buffer stays the editor.
+2. **Popular plugins.** A plugin earns a native surface when many people use it and it manages state outside the buffer (packages, Git, a debugger) that a panel shows better than a split. The plugin stays in charge.
 
 ## Rules
 
-- **The plugin stays the source of truth.** Native UI reads state through each plugin's public Lua API and acts by calling the plugin's own functions. It never edits plugin files, lockfiles or the user's configuration.
-- **The plugin's own UI stays available.** `:Lazy`, `:Mason`, nvim-notify, noice and `:Trouble` keep working. Native UI is an extra way in, not a replacement that hides them.
+- **Neovim and the plugin stay the source of truth.** Native UI reads state through public Lua APIs and events, and acts by calling Neovim's or the plugin's own functions. It never edits plugin files, lockfiles or the user's configuration.
+- **The existing UI stays available.** `:Lazy`, `:Mason`, `:messages`, nvim-notify, noice, fidget and `:Trouble` keep working. Native UI is an extra way in, not a replacement that hides them.
+- **Defer to what the user configured.** Where a native surface overlaps a plugin the user installed for the same job, the plugin wins: PicoVim's notifications stand aside for nvim-notify and noice, and its progress for fidget and noice.
 - **Missing plugins mean a missing section, not an error.** Every query is guarded with `pcall`. Without lazy.nvim, mason or `vim.pack`, that part of the panel says so.
-- **Read-only observers.** Queries return snapshots and change nothing. The one exception is notifications: PicoVim wraps `vim.notify` only while it is still Neovim's own function, and the wrapper calls the original. A configured nvim-notify or noice is left alone.
-- **Keyboard first.** Each surface opens from the command palette and a menu shortcut, moves with the arrow keys and closes with Escape. Reduce Motion is respected.
-- **Portable state, native views.** Snapshot parsing and list models live in `PicoVimCore` and `PicoVimPresentation` with tests on Linux and Mac. AppKit stays in `PicoVimApp` and `PicoVimMac`.
+- **Read-only observers.** Queries return snapshots and change nothing. The one exception is notifications: PicoVim replaces `vim.notify` only while it is still Neovim's own function, and only while the setting is on.
+- **No protocol takeover.** PicoVim keeps `ext_linegrid` and `ext_tabline` only. `ext_messages`, `ext_cmdline` and `ext_popupmenu` would compete with noice, nvim-cmp and blink.cmp, which already replace those for many users, and would move hit-enter and command-line behaviour out of Neovim. Native UI listens to events instead.
+- **Keyboard first.** Each panel opens from the command palette and a menu shortcut, moves with the arrow keys and closes with Escape. Reduce Motion is respected.
+- **Portable state, native views.** Snapshot parsing, observers and list models live in `PicoVimCore` and `PicoVimPresentation` with tests on Linux and Mac. AppKit stays in `PicoVimApp` and `PicoVimMac`.
 
-## Surfaces, in build order
+## When something earns a native surface
 
-| Surface | Replaces the need for | Opens with | Data | Actions |
+All four must hold:
+
+1. **Many people meet it.** A core operation, or a plugin near the top of [dotfyle's usage ranking](plugins.md#how-the-order-is-set).
+2. **The grid version has a known pain.** It interrupts (a multi-line message that waits for Enter), hides (LSP progress has no default display), or makes you hunt (a quickfix list you read line by line).
+3. **A GUI clearly does better.** Glanceable state, lists you scan and act on, or a Mac convention people reach for without thinking (⌘F, ⌘G).
+4. **It works through a public API** without replacing behaviour the user chose.
+
+## Bucket 1: core Neovim operations
+
+| Surface | Neovim feature | The pain in the grid | How PicoVim does it | Decision |
 | --- | --- | --- | --- | --- |
-| Packages (built 16 December 2026) | `:Lazy`, `:Mason`, `vim.pack` buffers | ⇧⌘X, palette "Packages" | lazy plugins (loaded, lazy, updates, working, errors), `vim.pack` plugins, mason tools (installed, versions, installing) | Check, Update all, Sync, Clean, per-plugin Update; mason Install, Update, Uninstall |
-| Notifications and progress | nvim-notify, fidget | Automatic | `vim.notify` while it is the stock function; `LspProgress` (0.10+) | Dismiss, click to open messages |
-| Problems | trouble.nvim's diagnostics list | ⇧⌘M, palette "Problems" | `vim.diagnostic.get()` on `DiagnosticChanged` | Jump to the diagnostic, filter by severity and file |
-| Go to File | Telescope and fzf-lua's file pickers | ⌘P, palette "Go to File" | `git ls-files`, else `rg --files`, else `vim.fs.dir`, in Neovim's working directory; listed buffers; `v:oldfiles` | Open in the current window, a split or a new workspace |
+| Notifications and progress | `vim.notify`, the `Progress` event (0.12), `LspProgress` (0.10) | A multi-line notification waits for Enter; a later message overwrites an earlier one; LSP progress shows nothing by default | Replace the stock `vim.notify` (setting, on by default); listen to `Progress` and `LspProgress` | **Built 16 December 2026** |
+| Problems | `vim.diagnostic`, quickfix and location lists | One diagnostic at a time; lists read line by line | `vim.diagnostic.get()` on `DiagnosticChanged`, `getqflist()` on `QuickFixCmdPost`; jump with Neovim's own commands | Next |
+| Find bar | `/` and `?`, `searchcount()`, `:s` with `inccommand` | No match count by default; ⌘F does nothing | Feed the search through Neovim so `ignorecase`, `smartcase` and `hlsearch` apply; show "3 of 17"; replace runs `:s` | After Problems |
+| Find in Files and replace | `:grep` with the user's `grepprg`, quickfix, `:cdo` | Results are a flat list; replacing across files means composing `:cdo s///` by hand | Run `:grep`, show the quickfix list grouped by file, replace through `:cdo`, leave buffers modified for review | After the find bar |
+| Go to File | Buffers, `v:oldfiles`, files under the working directory | Without a picker plugin, `:e` with completion is all there is | Read the lists; open with `:drop` | Later. Users with Telescope, fzf-lua or Snacks already reach them from the palette |
 
-Not planned: which-key. A native hint panel needs the keys Neovim is waiting on, which the UI protocol does not expose, and which-key's own popup already works in PicoVim.
+Not native: the command line, the completion menu and the message area as a whole, for the protocol reasons above. The palette's `:` mode already gives a native command line.
+
+## Bucket 2: popular plugins
+
+| Plugins | Native surface | Why | Decision |
+| --- | --- | --- | --- |
+| lazy.nvim, Neovim's `vim.pack`, mason.nvim | [Packages](product.md#packages) | Installed, loading, failing and outdated state lives outside the buffer | **Built 16 December 2026** |
+| Gitsigns, vim-fugitive, diffview, lazygit | Source Control: changed files, stage and unstage, commit | Repository state lives outside the buffer, and GUI users expect a changes list | After Problems. Hunks through Gitsigns' API when it is loaded; file status from `git` in Neovim's working directory |
+| nvim-dap with nvim-dap-ui | Debug toolbar: continue, step over, in and out, stop | Stepping is a run of single keys you must remember; dap-ui's panels stay in the grid | Later, behind Source Control |
+| nvim-tree, Neo-tree, Oil | A file sidebar outside the grid | Familiar from other editors | Deferred. It needs a layout decision (the grid shrinks, focus moves between views), and the plugins already work well in the grid |
+| Telescope, fzf-lua, Snacks picker | None | A native picker would replace pickers users configured, with their sources and actions | Not planned. Go to File covers the basic need |
+| nvim-notify, noice, fidget | None | They are the user's choice of message UI | Not planned. PicoVim's own notifications stand aside for them |
+| trouble.nvim | None beyond Problems | Problems reads the same diagnostics from Neovim | Not planned |
+| packer.nvim | None | Its repository says it is unmaintained; lazy.nvim and `vim.pack` replaced it | Not planned |
+| which-key | None | A hint panel needs the keys Neovim is waiting for, which the UI protocol does not expose, and which-key's popup works | Not planned |
+
+Tabs are the earlier example of this kind of work: native workspace and file strips replace Neovim's own tabline through `ext_tabline`, with a custom `tabline` (bufferline) still taking priority.
 
 ## Done means
 
