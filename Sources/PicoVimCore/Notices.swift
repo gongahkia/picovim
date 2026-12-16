@@ -11,6 +11,8 @@ package enum EditorNotice: Equatable, Sendable {
     case debug(DebugState)
     /// `vim.ui.select` and `vim.ui.input`, waiting for an answer.
     case select(SelectRequest)
+    /// The Outline sidebar should refresh or follow the cursor.
+    case outline(OutlineEvent)
     case input(InputRequest)
 
     package struct Notification: Equatable, Sendable {
@@ -72,6 +74,9 @@ package enum EditorNotice: Equatable, Sendable {
             return String(value.prefix(limit))
         }
         switch method {
+        case "picovim_outline":
+            guard let event = OutlineEvent(info) else { return nil }
+            self = .outline(event)
         case "picovim_select":
             guard let request = SelectRequest(info) else { return nil }
             self = .select(request)

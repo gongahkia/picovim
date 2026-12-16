@@ -16,10 +16,14 @@ package struct Symbol: Equatable, Sendable {
     package let line: Int
     package let character: Int
     package let encoding: String
+    /// The whole symbol's lines, 0-based, for finding the one at the cursor.
+    package let firstLine: Int
+    package let lastLine: Int
 
     package init(
         name: String, detail: String = "", kind: Int = 0, container: String = "", depth: Int = 0, path: String = "",
-        uri: String = "", line: Int = 0, character: Int = 0, encoding: String = "utf-16"
+        uri: String = "", line: Int = 0, character: Int = 0, encoding: String = "utf-16", firstLine: Int? = nil,
+        lastLine: Int? = nil
     ) {
         self.name = name
         self.detail = detail
@@ -31,6 +35,8 @@ package struct Symbol: Equatable, Sendable {
         self.line = line
         self.character = character
         self.encoding = encoding
+        self.firstLine = firstLine ?? line
+        self.lastLine = max(lastLine ?? line, firstLine ?? line)
     }
 
     /// LSP's names for `SymbolKind`.
@@ -101,7 +107,8 @@ extension NeovimSession {
                 Symbol(
                     name: text("name"), detail: text("detail"), kind: number("kind"), container: text("container"),
                     depth: number("depth"), path: text("path"), uri: text("uri"), line: number("line"),
-                    character: number("character"), encoding: text("encoding")))
+                    character: number("character"), encoding: text("encoding"), firstLine: number("first"),
+                    lastLine: number("last")))
         }
         return result
     }
@@ -139,14 +146,17 @@ extension NeovimSession {
         for client_id, response in pairs(responses) do
           local client = vim.lsp.get_client_by_id(client_id)
           local encoding = client and client.offset_encoding or 'utf-16'
-          local function add(symbol, uri, range, container, depth)
+          local function add(symbol, uri, range, container, depth, whole)
             if #items >= limit then truncated = true return end
             local start = range and range.start or { line = 0, character = 0 }
+            whole = whole or range
             items[#items + 1] = {
               name = tostring(symbol.name or ''), detail = type(symbol.detail) == 'string' and symbol.detail or '',
               kind = tonumber(symbol.kind) or 0, container = container or '', depth = depth,
               uri = uri or '', path = path(uri), line = start.line or 0, character = start.character or 0,
               encoding = encoding,
+              first = whole and whole.start and whole.start.line or start.line or 0,
+              last = whole and whole['end'] and whole['end'].line or start.line or 0,
             }
           end
           local function walk(symbols, container, depth, uri)
@@ -154,7 +164,7 @@ extension NeovimSession {
               if symbol.location then
                 add(symbol, symbol.location.uri, symbol.location.range, symbol.containerName, 0)
               else
-                add(symbol, uri, symbol.selectionRange or symbol.range, container, depth)
+                add(symbol, uri, symbol.selectionRange or symbol.range, container, depth, symbol.range)
                 walk(symbol.children, symbol.name, depth + 1, uri)
               end
             end
