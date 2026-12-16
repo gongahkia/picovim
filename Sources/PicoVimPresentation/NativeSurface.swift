@@ -15,6 +15,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
     case sessions
     case drops
     case markdownPreview
+    case blame
     case languageCommands
     case prompts
     case packages
@@ -36,6 +37,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .sessions: "Reopen the last session per folder"
         case .drops: "Drop files and folders"
         case .markdownPreview: "Markdown preview"
+        case .blame: "Line blame"
         case .languageCommands: "Code Actions and Rename"
         case .prompts: "Native menus for vim.ui"
         case .packages: "Packages"
@@ -57,6 +59,8 @@ package enum NativeSurface: String, CaseIterable, Sendable {
             "The symbol path at the cursor in the file strip, each part a menu. Off, or with a winbar of your own: nothing is added."
         case .scrollbar:
             "A thin bar per window marking diagnostics, search matches and gitsigns hunks; drag to scroll. Off, or with satellite.nvim or nvim-scrollbar: nothing is drawn."
+        case .blame:
+            "Who last changed the current line, in the title bar; click for the commit. Off, or with gitsigns' or git-blame.nvim's line blame: nothing is shown."
         case .markdownPreview:
             "A rendered preview of the current Markdown file beside the editor (⇧⌘V), following its scroll. Off: ⇧⌘V goes to your mappings."
         case .drops:

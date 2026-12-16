@@ -34,6 +34,7 @@ struct WindowLook: Equatable {
     var sessions = false
     var drops = true
     var markdownPreview = true
+    var blame = true
 }
 
 @MainActor
@@ -52,6 +53,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private var fileIndex: (directory: String, index: FileIndex, made: Date)?
     private var lastFind: FindQuery?
     private let problemBadge = ProblemBadge()
+    private let blameLabel = BlameLabel()
+    private var blameState = BlameState()
     private let debugBar = DebugToolbar()
     private var sourceControl: SourceControlPanel?
     private var symbolPanel: SymbolPanel?
@@ -180,6 +183,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             problemBadge.onClick = { [weak self] in self?.toggleProblems() }
             problemBadge.isHidden = true
             container.addSubview(problemBadge)
+            blameLabel.isHidden = true
+            blameLabel.onClick = { [weak self] in self?.showBlameCommit() }
+            container.addSubview(blameLabel)
             debugBar.isHidden = true
             debugBar.perform = { [weak self] action in
                 Task { @MainActor in
@@ -341,6 +347,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         session.nativeScrollbars = look.scrollbars
         editorView.acceptsDrops = look.drops && !configuration.options.mode.isolated
         editorView.openFolders = { [weak self] in self?.onOpenFolders($0) }
+        session.nativeBlame = look.blame
+        if !look.blame { showBlame(nil) }
         if !look.markdownPreview, preview != nil, container?.preview === preview { toggleMarkdownPreview() }
         session.sessionFile = look.sessions ? sessionFile : nil
         if !look.scrollbars { editorView.showScrollbars([]) }
@@ -404,6 +412,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         if case .input(let request) = notice {
             ask(request)
+            return
+        }
+        if case .line(let line) = notice {
+            blame(line)
             return
         }
         if case .markdown(let snapshot) = notice {
@@ -481,6 +493,78 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         let needed = progress.show(notices)
         let room = max(0, container.bounds.width / 2 - 120 - (counts > 0 ? counts + 14 : 0))
         progress.frame = CGRect(x: right - min(needed, room), y: barY, width: min(needed, room), height: barHeight)
+        if needed > 0 { right -= min(needed, room) + 14 }
+        // Blame takes what is left of the right half, past the centred title.
+        let blameRoom = max(0, right - container.bounds.width / 2 - 110)
+        let blameWidth = min(blameLabel.idealWidth, blameRoom)
+        blameLabel.isHidden = blameLabel.isEmpty || blameWidth < 90
+        blameLabel.frame = CGRect(x: right - blameWidth, y: barY, width: blameWidth, height: barHeight)
+    }
+
+    // MARK: - Line blame
+
+    /// Blames the line Neovim reports: saved files only, whole files at a
+    /// time, read again when the file on disk changes.
+    private func blame(_ line: CursorLine) {
+        blameState.task?.cancel()
+        guard currentLook.blame, !line.path.isEmpty, !line.modified, line.asideFor.isEmpty,
+            line.path.hasPrefix("/")
+        else {
+            showBlame(nil)
+            return
+        }
+        let file = URL(fileURLWithPath: line.path)
+        let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        if let cached = blameState.files[line.path], cached.modified == modified {
+            showBlame(cached.blame[line.line], root: cached.root)
+            return
+        }
+        blameState.task = Task { @MainActor [weak self] in
+            let folder = file.deletingLastPathComponent()
+            let root: URL?
+            if let known = self?.blameState.roots[folder.path] {
+                root = known
+            } else {
+                root = await Git.root(of: folder)
+                self?.blameState.roots[folder.path] = .some(root)
+            }
+            guard let root, !Task.isCancelled else {
+                if !Task.isCancelled { self?.showBlame(nil) }
+                return
+            }
+            if self?.blameState.emails[root.path] == nil {
+                self?.blameState.emails[root.path] = .some(await Git.userEmail(in: root))
+            }
+            // Large files are left alone: blaming them takes seconds.
+            let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+            guard size < 2_000_000, let blame = await Git.blame(file, in: root), !Task.isCancelled, let self else {
+                if !Task.isCancelled { self?.showBlame(nil) }
+                return
+            }
+            self.blameState.files[line.path] = (modified, root, blame)
+            if self.blameState.files.count > 50 { self.blameState.files.removeAll() }
+            self.showBlame(blame[line.line], root: root)
+        }
+    }
+
+    private func showBlame(_ line: BlameLine?, root: URL? = nil) {
+        let email = root.flatMap { blameState.emails[$0.path] ?? nil }
+        blameState.shown = line.flatMap { line in root.map { (line, $0) } }
+        if let line {
+            blameLabel.show(BlameText.summary(line, you: email), detail: BlameText.detail(line))
+        } else {
+            blameLabel.show("", detail: "")
+        }
+        layoutNotices()
+    }
+
+    /// The shown line's commit in a popover under the blame.
+    private func showBlameCommit() {
+        guard let (line, root) = blameState.shown, !line.uncommitted else { return }
+        Task { @MainActor [weak self] in
+            guard let text = await Git.show(line.commit, in: root), let self else { return }
+            self.blameLabel.present(text)
+        }
     }
 
     // MARK: - Find

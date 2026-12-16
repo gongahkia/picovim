@@ -98,6 +98,15 @@ package final class WindowSession {
         }
     }
 
+    /// Sends `picovim_line` for line blame. Live.
+    package var nativeBlame = false {
+        didSet {
+            guard nativeBlame != oldValue, phase == .running, let editor else { return }
+            let native = nativeBlame
+            Task { try? await editor.watchCursorLine(enabled: native) }
+        }
+    }
+
     /// Scrolls a window so `top` is its first line.
     package func scroll(window: Int, toTop top: Int) {
         guard phase == .running, let editor else { return }
@@ -247,6 +256,7 @@ package final class WindowSession {
                 if self?.nativeOutline == true { try await editor.watchOutline(enabled: true) }
                 if self?.nativeScrollbars == true { try await editor.watchScrollbars(enabled: true) }
                 if self?.nativeMarkdown == true { try await editor.watchMarkdown(enabled: true) }
+                if self?.nativeBlame == true { try await editor.watchCursorLine(enabled: true) }
                 if let file = self?.sessionFile { try await editor.saveSessionOnQuit(to: file, enabled: true) }
                 self?.onReady?()
             } catch NeovimError.timeout {
