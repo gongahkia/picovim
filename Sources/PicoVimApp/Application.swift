@@ -273,7 +273,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             prompts: preferences.nativeSurfaces.contains(.prompts),
             breadcrumbs: preferences.nativeSurfaces.contains(.breadcrumbs),
             scrollbars: preferences.nativeSurfaces.contains(.scrollbar),
-            sessions: preferences.nativeSurfaces.contains(.sessions))
+            sessions: preferences.nativeSurfaces.contains(.sessions),
+            drops: preferences.nativeSurfaces.contains(.drops))
     }
 
     @discardableResult
@@ -300,6 +301,14 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             self?.finished(controller, status: status)
         }
         controller.onRecent = { url in NSDocumentController.shared.noteNewRecentDocumentURL(url) }
+        controller.onOpenFolders = { [weak self] folders in
+            guard let self, !self.isolated else { return }
+            for folder in folders {
+                let options = LaunchOptions.opening([folder])
+                self.noteFolder(options)
+                self.openWindow(self.configuration(options))
+            }
+        }
         controller.onChooseNeovim = { [weak self] controller, url in
             self?.chose(url, replacing: controller)
         }

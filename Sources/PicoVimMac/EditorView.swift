@@ -323,6 +323,111 @@ package final class EditorView: NSView {
         needsDisplay = true
     }
 
+    // MARK: Dropping files and folders
+
+    /// Accept files and folders dragged from Finder or another app.
+    package var acceptsDrops = false {
+        didSet {
+            guard acceptsDrops != oldValue else { return }
+            if acceptsDrops { registerForDraggedTypes([.fileURL]) } else { unregisterDraggedTypes() }
+        }
+    }
+    /// Dropped folders, each to open in a window of its own.
+    package var openFolders: ([String]) -> Void = { _ in }
+    private lazy var dropHighlight: NSView = {
+        let view = NSView()
+        view.wantsLayer = true
+        view.layer?.cornerRadius = 4
+        view.layer?.borderWidth = 2
+        view.isHidden = true
+        return view
+    }()
+
+    private static func isFolder(_ path: String) -> Bool {
+        var folder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &folder) && folder.boolValue
+    }
+
+    private func droppedPaths(_ info: NSDraggingInfo) -> [String] {
+        let urls =
+            info.draggingPasteboard.readObjects(
+                forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+        return (urls ?? []).map(\.path)
+    }
+
+    /// The split under `point` and its area, file strip included.
+    package func dropTarget(at point: CGPoint) -> (window: WindowID, rect: CGRect)? {
+        guard let workspace else { return nil }
+        let geometry = renderer.geometry
+        for window in workspace.active.windows where !window.floating {
+            let origin = fileLayout.displayPoint(geometry.rect(row: window.row, column: window.column).origin)
+            var rect = CGRect(
+                x: origin.x, y: origin.y, width: geometry.cell.width * CGFloat(window.width),
+                height: geometry.cell.height * CGFloat(window.height))
+            if let header = fileLayout.headers.first(where: { $0.window.id == window.id }) {
+                rect = rect.union(header.rect)
+            }
+            if rect.contains(point) { return (window.id, rect) }
+        }
+        return nil
+    }
+
+    package override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
+
+    package override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let paths = droppedPaths(sender)
+        guard acceptsDrops, !paths.isEmpty else {
+            showDrop(nil)
+            return []
+        }
+        // Files light up the split they will open in; folders the window.
+        let point = convert(sender.draggingLocation, from: nil)
+        let files = paths.contains { !Self.isFolder($0) }
+        showDrop(files ? dropTarget(at: point)?.rect ?? bounds : bounds)
+        return .copy
+    }
+
+    package override func draggingExited(_ sender: NSDraggingInfo?) { showDrop(nil) }
+    package override func draggingEnded(_ sender: NSDraggingInfo) { showDrop(nil) }
+
+    package override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        showDrop(nil)
+        let paths = droppedPaths(sender)
+        guard acceptsDrops, !paths.isEmpty else { return false }
+        if #available(macOS 14.0, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
+        window?.makeKeyAndOrderFront(nil)
+        let folders = paths.filter(Self.isFolder)
+        let files = paths.filter { !Self.isFolder($0) }
+        if !files.isEmpty {
+            let target = dropTarget(at: convert(sender.draggingLocation, from: nil))?.window
+            workspaceAction(.drop(files, in: target, split: NSEvent.modifierFlags.contains(.option)))
+        }
+        if !folders.isEmpty { openFolders(folders) }
+        return true
+    }
+
+    private func showDrop(_ rect: CGRect?) {
+        guard let rect else {
+            dropHighlight.isHidden = true
+            return
+        }
+        let accent = NSColor.controlAccentColor
+        dropHighlight.layer?.borderColor = accent.cgColor
+        dropHighlight.layer?.backgroundColor = accent.withAlphaComponent(0.12).cgColor
+        let frame = rect.insetBy(dx: 1, dy: 1)
+        if subviews.last !== dropHighlight { addSubview(dropHighlight) }
+        if dropHighlight.isHidden {
+            dropHighlight.frame = frame
+            dropHighlight.isHidden = false
+        } else if dropHighlight.frame != frame {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.12
+                context.allowsImplicitAnimation = true
+                dropHighlight.animator().frame = frame
+            }
+        }
+    }
+
     func workspaceAction(_ action: WorkspaceAction) {
         guard commitComposition() else { return }
         window?.makeFirstResponder(self)

@@ -13,6 +13,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
     case breadcrumbs
     case scrollbar
     case sessions
+    case drops
     case languageCommands
     case prompts
     case packages
@@ -32,6 +33,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .breadcrumbs: "Breadcrumbs"
         case .scrollbar: "Scrollbar with markers"
         case .sessions: "Reopen the last session per folder"
+        case .drops: "Drop files and folders"
         case .languageCommands: "Code Actions and Rename"
         case .prompts: "Native menus for vim.ui"
         case .packages: "Packages"
@@ -53,6 +55,8 @@ package enum NativeSurface: String, CaseIterable, Sendable {
             "The symbol path at the cursor in the file strip, each part a menu. Off, or with a winbar of your own: nothing is added."
         case .scrollbar:
             "A thin bar per window marking diagnostics, search matches and gitsigns hunks; drag to scroll. Off, or with satellite.nvim or nvim-scrollbar: nothing is drawn."
+        case .drops:
+            "Files dropped on a split open there (Option: in a new split); folders open in a new window. Off: drops are refused."
         case .sessions:
             "Opening a folder with no files reopens its files and splits from last time. Off, or with persistence.nvim, auto-session or possession: untouched."
         case .symbols:
