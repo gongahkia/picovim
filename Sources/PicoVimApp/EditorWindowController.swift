@@ -28,6 +28,8 @@ struct WindowLook: Equatable {
     var problems = true
     var debugToolbar = true
     var prompts = true
+    /// Breadcrumbs in the file strip; only with file strips.
+    var breadcrumbs = false
 }
 
 @MainActor
@@ -52,6 +54,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private var referencesPanel: ReferencesPanel?
     private var callPanel: CallHierarchyPanel?
     private var sidebar: SidebarView?
+    private var fileStrips = false
     private var choicePanel: ChoicePanel?
     private var promptPopover: PromptPopover?
     private var problemCounts = ProblemCounts()
@@ -110,6 +113,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         window.titlebarAppearsTransparent = true
         window.contentMinSize = NSSize(width: 400, height: 180)
+        fileStrips = configuration.tabs.fileStrips
         let host = EditorHost(editor: view, fileTabs: configuration.tabs.fileStrips)
         // Blur sits behind the editor and shows only through a translucent background.
         // The content fills the title bar too, so a translucent window paints
@@ -134,11 +138,22 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         view.backgroundChanged = { [weak self] _, opacity in self?.translucent(opacity) }
         apply(configuration.look)
         view.sendAction = { [weak session] action in session?.submit(action) ?? false }
+        view.breadcrumbChosen = { [weak self] index in
+            guard let self, let symbols = self.symbolOutline?.symbols, symbols.indices.contains(index) else { return }
+            let session = self.session
+            Task { @MainActor [weak self] in
+                if let error = await session.jump(to: symbols[index]) { self?.report(error) }
+            }
+        }
         if mode == .normal {
             session.onTitle = { [weak self] title in self?.follow(title) }
         }
         if configuration.tabs.observesWorkspace {
-            session.onWorkspace = { [weak host] model in host?.update(model) }
+            session.onWorkspace = { [weak self, weak host] model in
+                host?.update(model)
+                self?.workspace = model
+                self?.updateBreadcrumbs()
+            }
         }
         session.onEvent = { [weak self] in self?.handle($0) }
         if mode != .verify {
@@ -298,6 +313,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private var currentLook = WindowLook()
 
     private func apply(_ look: WindowLook) {
+        var look = look
+        // Breadcrumbs live in the file strip, so they need one.
+        look.breadcrumbs = look.breadcrumbs && fileStrips
         currentLook = look
         editorView.cursorMotion = look.cursorMotion
         editorView.optionKey = look.optionKey
@@ -307,6 +325,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         session.nativeProblems = look.problems
         session.nativeDebug = look.debugToolbar
         session.nativePrompts = look.prompts
+        updateOutlineWatch()
+        if !look.breadcrumbs { editorView.showBreadcrumbs([], in: nil) }
         if !look.debugToolbar {
             _ = debugBar.show(DebugState())
         }
@@ -1025,7 +1045,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             container?.sidebarWidth = Self.sidebarWidth
             container?.sidebar = sidebar
             sidebar.canvas = editorView.canvasColor
-            session.watchOutline(true)
+            updateOutlineWatch()
             if let current, current.isFile { sidebar.follow(file: current.path) }
             reloadSidebarFiles()
         }
@@ -1035,12 +1055,18 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private func hideSidebar() {
         guard container?.sidebar != nil else { return }
         container?.sidebar = nil
-        session.watchOutline(false)
+        updateOutlineWatch()
         filesTask?.cancel()
         window?.makeFirstResponder(editorView)
     }
 
     private var sidebarVisible: Bool { sidebar != nil && container?.sidebar === sidebar }
+
+    /// Neovim reports buffer changes and cursor moves while the sidebar is
+    /// open or breadcrumbs are on, and only then.
+    private func updateOutlineWatch() {
+        session.nativeOutline = sidebarVisible || currentLook.breadcrumbs
+    }
 
     /// Shared by every window and kept between launches.
     private static var sidebarWidth: CGFloat {
@@ -1064,7 +1090,13 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             self?.container?.sidebarWidth = width
         }
         sidebar.tabChanged = { [weak self] tab in
-            if tab == .outline { self?.reloadOutline() }
+            guard tab == .outline, let self else { return }
+            // Breadcrumbs may already hold this buffer's symbols.
+            if let symbolResult = self.symbolResult {
+                self.sidebar?.showSymbols(symbolResult, cursorLine: self.outlineLine)
+            } else {
+                self.reloadOutline()
+            }
         }
         sidebar.jump = { [weak self] symbol, focus in
             guard let self else { return }
@@ -1129,39 +1161,70 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         return index
     }
 
+    /// The current buffer's symbols, shared by the Outline tab and the
+    /// breadcrumbs; nil until read, and cleared on entering another buffer.
+    private var symbolResult: SymbolResult?
+    private var symbolOutline: SymbolOutline?
+    private var workspace: WorkspaceProjection?
+
+    private var outlineWanted: Bool {
+        (sidebarVisible && sidebar?.tab == .outline) || currentLook.breadcrumbs
+    }
+
     private func reloadOutline() {
-        guard let sidebar, sidebarVisible, sidebar.tab == .outline else { return }
+        guard outlineWanted else { return }
         outlineTask?.cancel()
         let session = session
-        let line = outlineLine
-        outlineTask = Task { @MainActor [weak sidebar] in
+        outlineTask = Task { @MainActor [weak self] in
             let result = await session.documentSymbols()
-            guard !Task.isCancelled else { return }
-            sidebar?.showSymbols(result, cursorLine: line)
+            guard !Task.isCancelled, let self else { return }
+            self.symbolResult = result
+            self.symbolOutline = SymbolOutline(result.symbols)
+            if self.sidebarVisible, self.sidebar?.tab == .outline {
+                self.sidebar?.showSymbols(result, cursorLine: self.outlineLine)
+            }
+            self.updateBreadcrumbs()
         }
     }
 
     private func outlineEvent(_ event: OutlineEvent) {
-        guard let sidebar, sidebarVisible else { return }
         outlineLine = event.line
         let entered = event.buffer != outlineBuffer
         outlineBuffer = event.buffer
+        if entered {
+            symbolResult = nil
+            symbolOutline = nil
+            updateBreadcrumbs()
+        }
         if event.changed || entered {
             reloadOutline()
-        } else if sidebar.tab == .outline {
-            sidebar.follow(cursorLine: event.line)
+        } else {
+            if sidebarVisible, sidebar?.tab == .outline { sidebar?.follow(cursorLine: event.line) }
+            updateBreadcrumbs()
         }
-        if event.wrote {
-            // A new file appears on its first write; otherwise only Git changed.
-            if sidebar.listsCurrentFile {
-                Task { @MainActor [weak self] in
-                    guard let self, let root = self.sidebar?.root, !root.isEmpty else { return }
-                    await self.reloadMarks(in: root)
-                }
-            } else {
-                reloadSidebarFiles(fresh: true)
+        guard event.wrote, let sidebar, sidebarVisible else { return }
+        // A new file appears on its first write; otherwise only Git changed.
+        if sidebar.listsCurrentFile {
+            Task { @MainActor [weak self] in
+                guard let self, let root = self.sidebar?.root, !root.isEmpty else { return }
+                await self.reloadMarks(in: root)
             }
+        } else {
+            reloadSidebarFiles(fresh: true)
         }
+    }
+
+    /// The symbol path at the cursor, in the current window's file strip.
+    private func updateBreadcrumbs() {
+        guard currentLook.breadcrumbs else { return }
+        guard let workspace, let symbolOutline else { return editorView.showBreadcrumbs([], in: nil) }
+        let window = workspace.active.windows.first { $0.id == workspace.active.currentWindow }
+        // A float such as Telescope leaves the trail on the window below.
+        guard let window, window.floating || Int(window.buffer.rawValue) == outlineBuffer else {
+            return editorView.showBreadcrumbs([], in: nil)
+        }
+        if window.floating { return }
+        editorView.showBreadcrumbs(symbolOutline.breadcrumbs(at: outlineLine), in: window.id)
     }
 
     // MARK: Files actions

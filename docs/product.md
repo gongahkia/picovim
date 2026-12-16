@@ -82,6 +82,8 @@ While an nvim-dap session runs, a small bar at the top offers continue or pause,
 
 **Outline** shows the current file's symbols from its language server, nested, and highlights the innermost one around the cursor as you move. It refreshes when you change buffer, pause typing or a server attaches. Return jumps to a symbol and moves to the editor; Space or a click jumps and keeps the sidebar focused.
 
+With per-window file strips (Tabs set to one strip per window), the current window's strip ends in **breadcrumbs**: the symbol path at the cursor, such as `Point › x`, kept current as you move. Click a part for a menu of the symbols beside it; choosing one jumps there. When space is short the outer parts shrink first. A window with its own `winbar`, as nvim-navic, barbecue and dropbar set, has no file strip and so no breadcrumbs. Breadcrumbs read symbols when you change buffer or pause editing outside Insert mode, never while you type.
+
 nvim-tree, Neo-tree, Oil and aerial keep working in the grid. Switch the sidebar off in **Settings ▸ Native UI** and ⌘B goes to your own mapping.
 
 ## Go to File and Find in Files
@@ -102,7 +104,7 @@ These use Neovim's built-in LSP client, so they work with whatever servers your 
 
 ⌘. runs `vim.lsp.buf.code_action()` and ⌥⌘R runs `vim.lsp.buf.rename()`, exactly as a mapping of yours would. When they ask a question, PicoVim answers natively: a menu at the cursor for a short list (1 to 9 pick), a filterable list for a long one, and a field under the cursor for the new name. Escape or clicking away cancels. The same native menu and field serve any plugin that calls `vim.ui.select` or `vim.ui.input`, unless you installed dressing.nvim, Snacks or telescope-ui-select, which keep their own.
 
-Each piece can be turned off in **Settings ▸ Native UI**: Go to Symbol, Find References and Call Hierarchy, Code Actions and Rename, and Native menus for `vim.ui`. Off, the keys go to your own mappings and Neovim's prompts draw in the grid.
+Each piece can be turned off in **Settings ▸ Native UI**: the sidebar, breadcrumbs, Go to Symbol, Find References and Call Hierarchy, Code Actions and Rename, and Native menus for `vim.ui`. Off, the keys go to your own mappings and Neovim's prompts draw in the grid.
 
 ## Find bar
 

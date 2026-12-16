@@ -72,6 +72,14 @@ package final class WindowSession {
             Task { try? await editor.watchPrompts(enabled: native) }
         }
     }
+    /// Sends `picovim_outline` for the sidebar's Outline and breadcrumbs. Live.
+    package var nativeOutline = false {
+        didSet {
+            guard nativeOutline != oldValue, phase == .running, let editor else { return }
+            let native = nativeOutline
+            Task { try? await editor.watchOutline(enabled: native) }
+        }
+    }
     /// Follows nvim-dap sessions for the debug toolbar. Live.
     package var nativeDebug = true {
         didSet {
@@ -196,6 +204,8 @@ package final class WindowSession {
                 try await editor.watchProblems(enabled: problems)
                 if debug { try await editor.watchDebug(enabled: true) }
                 if prompts { try await editor.watchPrompts(enabled: true) }
+                // Read now, so a sidebar opened during startup is not missed.
+                if self?.nativeOutline == true { try await editor.watchOutline(enabled: true) }
                 self?.onReady?()
             } catch NeovimError.timeout {
                 // Queued behind a startup prompt. It still runs after it.
@@ -405,12 +415,6 @@ package final class WindowSession {
     package func workspaceSymbols(_ query: String) async -> SymbolResult {
         guard phase == .running, let editor else { return SymbolResult(error: "Neovim is not ready") }
         do { return try await editor.workspaceSymbols(query) } catch { return SymbolResult(error: "\(error)") }
-    }
-
-    /// Starts or stops the Outline sidebar's `picovim_outline` reports.
-    package func watchOutline(_ enabled: Bool) {
-        guard phase == .running, let editor else { return }
-        Task { try? await editor.watchOutline(enabled: enabled) }
     }
 
     /// Loaded buffers with unsaved changes at or under `path`, or nil when

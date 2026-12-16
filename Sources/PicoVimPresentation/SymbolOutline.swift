@@ -1,5 +1,29 @@
 import PicoVimCore
 
+/// One step of the breadcrumb trail: a symbol and its siblings, which its
+/// menu lists. Indices are into `SymbolOutline.symbols`.
+package struct Crumb: Sendable, Equatable {
+    package struct Entry: Sendable, Equatable {
+        package let index: Int
+        package let name: String
+        package let kind: Int
+
+        package init(index: Int, name: String, kind: Int) {
+            self.index = index
+            self.name = name
+            self.kind = kind
+        }
+    }
+
+    package let current: Entry
+    package let siblings: [Entry]
+
+    package init(current: Entry, siblings: [Entry]) {
+        self.current = current
+        self.siblings = siblings
+    }
+}
+
 /// The Outline sidebar's tree: document symbols, which arrive flattened in
 /// walk order with their depth, turned back into parents and children.
 package struct SymbolOutline: Sendable, Equatable {
@@ -49,6 +73,24 @@ package struct SymbolOutline: Sendable, Equatable {
             }
         }
         return best
+    }
+
+    /// The symbols beside `index`: its parent's children, or the top level.
+    package func siblings(of index: Int) -> [Int] {
+        parents[index].map { childIndices[$0] } ?? roots
+    }
+
+    /// The breadcrumb trail at `line`: each symbol from the top level down
+    /// to the innermost one around the line, with the symbols beside it.
+    package func breadcrumbs(at line: Int) -> [Crumb] {
+        guard let innermost = innermost(containing: line) else { return [] }
+        return (ancestors(of: innermost) + [innermost]).map { index in
+            Crumb(current: entry(index), siblings: siblings(of: index).map(entry))
+        }
+    }
+
+    private func entry(_ index: Int) -> Crumb.Entry {
+        Crumb.Entry(index: index, name: symbols[index].name, kind: symbols[index].kind)
     }
 
     /// From the top-level symbol down to the parent of `index`.

@@ -69,6 +69,13 @@ struct SidebarTests {
         #expect(outline.innermost(containing: 14) == 4)
         #expect(outline.innermost(containing: 4) == 2)
         #expect(outline.innermost(containing: 8) == nil)
+        // Breadcrumbs: top level down to the innermost, each with its siblings.
+        let crumbs = outline.breadcrumbs(at: 13)
+        #expect(crumbs.map(\.current.name) == ["distance", "inner", "deepest"])
+        #expect(crumbs[0].siblings.map(\.name) == ["Point", "distance", "main"])
+        #expect(crumbs[2].siblings.map(\.index) == [5])
+        #expect(outline.breadcrumbs(at: 8).isEmpty)
+        #expect(outline.siblings(of: 1) == [1, 2])
         // A server that reports only flat SymbolInformation still works.
         let flat = SymbolOutline([Symbol(name: "a", line: 1), Symbol(name: "b", line: 4)])
         #expect(flat.roots == [0, 1] && flat.innermost(containing: 4) == 1)
