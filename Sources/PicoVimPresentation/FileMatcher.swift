@@ -52,11 +52,18 @@ package struct FileMatcher: Sendable {
     /// The best `limit` paths for `query`, best first. An empty query lists
     /// recent files, then the rest in index order.
     package func best(_ query: String, limit: Int = 200) -> [String] {
+        bestIndices(query, limit: limit).map { candidates[$0].path }
+    }
+
+    /// Indices into `candidates`, best first, for lists whose entries may repeat.
+    package func bestIndices(_ query: String, limit: Int = 200) -> [Int] {
         let needle = Array(query.utf8).filter { $0 != 32 }.map { $0 >= 65 && $0 <= 90 ? $0 + 32 : $0 }
         if needle.isEmpty {
-            let recent = candidates.filter { $0.recency > 0 }.sorted { $0.recency > $1.recency }
-            let rest = candidates.lazy.filter { $0.recency == 0 }.prefix(max(0, limit - recent.count))
-            return (recent.prefix(limit) + rest).map(\.path)
+            let order = candidates.indices.filter { candidates[$0].recency > 0 }
+                .sorted { candidates[$0].recency > candidates[$1].recency }
+            let others = candidates.indices.lazy.filter { candidates[$0].recency == 0 }
+                .prefix(max(0, limit - order.count))
+            return Array(order.prefix(limit)) + others
         }
         var scored: [(score: Int, index: Int)] = []
         scored.reserveCapacity(1024)
@@ -81,7 +88,7 @@ package struct FileMatcher: Sendable {
             scored.removeAll { $0.score < cutoff }
         }
         scored.sort { $0.score != $1.score ? $0.score > $1.score : $0.index < $1.index }
-        return scored.prefix(limit).map { candidates[$0.index].path }
+        return scored.prefix(limit).map(\.index)
     }
 
     static func score(_ needle: UnsafeBufferPointer<UInt8>, _ candidate: Candidate, slash: Bool) -> Int? {

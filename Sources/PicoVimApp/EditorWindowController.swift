@@ -27,6 +27,7 @@ struct WindowLook: Equatable {
     var notifications = true
     var problems = true
     var debugToolbar = true
+    var prompts = true
 }
 
 @MainActor
@@ -47,6 +48,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private let problemBadge = ProblemBadge()
     private let debugBar = DebugToolbar()
     private var sourceControl: SourceControlPanel?
+    private var symbolPanel: SymbolPanel?
+    private var choicePanel: ChoicePanel?
+    private var promptPopover: PromptPopover?
     private var problemCounts = ProblemCounts()
     private var notices = NoticeCenter()
     private let toasts = NoticeOverlay()
@@ -293,6 +297,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         session.nativeNotifications = look.notifications
         session.nativeProblems = look.problems
         session.nativeDebug = look.debugToolbar
+        session.nativePrompts = look.prompts
         if !look.debugToolbar {
             _ = debugBar.show(DebugState())
         }
@@ -345,6 +350,14 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     // MARK: - Notifications
 
     private func receive(_ notice: EditorNotice) {
+        if case .select(let request) = notice {
+            choose(request)
+            return
+        }
+        if case .input(let request) = notice {
+            ask(request)
+            return
+        }
         if case .debug(let state) = notice {
             guard look.debugToolbar else { return }
             _ = debugBar.show(state)
@@ -470,6 +483,93 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         goToFile?.close()
         findInFiles?.close()
         sourceControl?.close()
+        symbolPanel?.close()
+        choicePanel?.close()
+    }
+
+    // MARK: - Language server
+
+    /// Opens Go to Symbol for the file or the project, or closes it.
+    func toggleSymbols(_ scope: SymbolPanel.Scope) {
+        if let symbolPanel {
+            symbolPanel.close()
+            return
+        }
+        closePanels()
+        guard let container else { return }
+        let panel = SymbolPanel(scope: scope)
+        symbolPanel = panel
+        let session = session
+        panel.load = { scope, query in
+            switch scope {
+            case .document: await session.documentSymbols()
+            case .workspace: await session.workspaceSymbols(query)
+            }
+        }
+        panel.choose = { [weak self] symbol in
+            Task { @MainActor in
+                guard let error = await session.jump(to: symbol) else { return }
+                self?.report("Could not go to \(symbol.name): \(error)")
+            }
+        }
+        panel.dismissed = { [weak self] in self?.symbolPanel = nil }
+        panel.present(in: container) { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self.editorView)
+        }
+    }
+
+    /// ⌘. and ⌥⌘R: Neovim's own code action and rename.
+    func runLanguage(_ command: LanguageCommand) {
+        let session = session
+        Task { @MainActor [weak self] in
+            guard let error = await session.run(command) else { return }
+            self?.report(error)
+        }
+    }
+
+    /// Where a menu or field for the cursor should appear, in the editor view.
+    private var cursorAnchor: CGRect {
+        if let rect = editorView.cursorRect { return rect }
+        let bounds = editorView.bounds
+        return CGRect(x: bounds.midX, y: bounds.midY, width: 1, height: 1)
+    }
+
+    private func choose(_ request: SelectRequest) {
+        let session = session
+        guard look.prompts, let container, window != nil else { return session.answer(request, index: nil) }
+        if request.items.count > 30 || request.items.contains(where: { $0.count > 120 }) {
+            closePanels()
+            let panel = ChoicePanel(request)
+            choicePanel = panel
+            panel.answered = { index in session.answer(request, index: index) }
+            panel.dismissed = { [weak self] in self?.choicePanel = nil }
+            panel.present(in: container) { [weak self] in
+                guard let self else { return }
+                self.window?.makeFirstResponder(self.editorView)
+            }
+            return
+        }
+        let anchor = cursorAnchor
+        let point = CGPoint(x: anchor.minX, y: editorView.isFlipped ? anchor.maxY + 2 : anchor.minY - 2)
+        // After this notice returns, so the menu's own event loop runs freely.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return session.answer(request, index: nil) }
+            let index = ChoiceMenu().choose(request, at: point, in: self.editorView)
+            session.answer(request, index: index)
+            self.window?.makeFirstResponder(self.editorView)
+        }
+    }
+
+    private func ask(_ request: InputRequest) {
+        let session = session
+        guard look.prompts, window != nil else { return session.answer(request, text: nil) }
+        promptPopover = PromptPopover(request) { [weak self] text in
+            session.answer(request, text: text)
+            self?.promptPopover = nil
+            if let self { self.window?.makeFirstResponder(self.editorView) }
+        }
+        promptPopover?.show(at: cursorAnchor, in: editorView)
     }
 
     /// Opens Source Control, or closes it.

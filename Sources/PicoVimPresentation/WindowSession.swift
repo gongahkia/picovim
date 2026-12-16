@@ -64,6 +64,14 @@ package final class WindowSession {
             Task { try? await editor.watchProblems(enabled: native) }
         }
     }
+    /// Shows `vim.ui.select` and `vim.ui.input` natively. Live.
+    package var nativePrompts = true {
+        didSet {
+            guard nativePrompts != oldValue, phase == .running, let editor else { return }
+            let native = nativePrompts
+            Task { try? await editor.watchPrompts(enabled: native) }
+        }
+    }
     /// Follows nvim-dap sessions for the debug toolbar. Live.
     package var nativeDebug = true {
         didSet {
@@ -181,11 +189,13 @@ package final class WindowSession {
         let native = nativeNotifications
         let problems = nativeProblems
         let debug = nativeDebug
+        let prompts = nativePrompts
         noticeReader = Task { [weak self] in
             do {
                 try await editor.watchNotices(notifications: native)
                 try await editor.watchProblems(enabled: problems)
                 if debug { try await editor.watchDebug(enabled: true) }
+                if prompts { try await editor.watchPrompts(enabled: true) }
                 self?.onReady?()
             } catch NeovimError.timeout {
                 // Queued behind a startup prompt. It still runs after it.
@@ -385,6 +395,40 @@ package final class WindowSession {
     package func gitChanged() {
         guard phase == .running, let editor else { return }
         Task { try? await editor.gitChanged() }
+    }
+
+    package func documentSymbols() async -> SymbolResult {
+        guard phase == .running, let editor else { return SymbolResult(error: "Neovim is not ready") }
+        do { return try await editor.documentSymbols() } catch { return SymbolResult(error: "\(error)") }
+    }
+
+    package func workspaceSymbols(_ query: String) async -> SymbolResult {
+        guard phase == .running, let editor else { return SymbolResult(error: "Neovim is not ready") }
+        do { return try await editor.workspaceSymbols(query) } catch { return SymbolResult(error: "\(error)") }
+    }
+
+    package func jump(to symbol: Symbol) async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not ready" }
+        let error = (try? await editor.jump(to: symbol)) ?? ""
+        return error.isEmpty ? nil : error
+    }
+
+    package func run(_ command: LanguageCommand) async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not ready" }
+        let error = (try? await editor.run(command)) ?? ""
+        return error.isEmpty ? nil : error
+    }
+
+    /// Answers must always be sent, even when dismissed, so a plugin's
+    /// callback is never left waiting.
+    package func answer(_ request: SelectRequest, index: Int?) {
+        guard let editor else { return }
+        Task { try? await editor.answerSelect(request.id, index: index) }
+    }
+
+    package func answer(_ request: InputRequest, text: String?) {
+        guard let editor else { return }
+        Task { try? await editor.answerInput(request.id, text: text) }
     }
 
     package func problemSnapshot() async -> ProblemSnapshot? {

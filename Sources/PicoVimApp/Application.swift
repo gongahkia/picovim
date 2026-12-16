@@ -269,7 +269,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             background: preferences.backgroundRGB, optionKey: preferences.optionKey,
             notifications: preferences.nativeNotifications,
             problems: preferences.nativeSurfaces.contains(.problems),
-            debugToolbar: preferences.nativeSurfaces.contains(.debugToolbar))
+            debugToolbar: preferences.nativeSurfaces.contains(.debugToolbar),
+            prompts: preferences.nativeSurfaces.contains(.prompts))
     }
 
     @discardableResult
@@ -489,6 +490,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     }
 
     @objc func showFind(_ sender: Any?) { keyEditor { $0.showFind() } }
+    @objc func showDocumentSymbols(_ sender: Any?) { keyEditor { $0.toggleSymbols(.document) } }
+    @objc func showWorkspaceSymbols(_ sender: Any?) { keyEditor { $0.toggleSymbols(.workspace) } }
+    @objc func showCodeActions(_ sender: Any?) { keyEditor { $0.runLanguage(.codeAction) } }
+    @objc func renameSymbol(_ sender: Any?) { keyEditor { $0.runLanguage(.rename) } }
     @objc func showSourceControl(_ sender: Any?) { keyEditor { $0.toggleSourceControl() } }
     @objc func showGoToFile(_ sender: Any?) { keyEditor { $0.toggleGoToFile() } }
     @objc func showFindInFiles(_ sender: Any?) { keyEditor { $0.showFindInFiles() } }
@@ -675,6 +680,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         if preferences.nativeSurfaces.contains(.goToFile) {
             item(file, "Go to File…", #selector(showGoToFile(_:)), "p", target: self)
         }
+        if preferences.nativeSurfaces.contains(.symbols) {
+            item(
+                file, "Go to Symbol in File…", #selector(showDocumentSymbols(_:)), "o", [.command, .shift], target: self
+            )
+            item(file, "Go to Symbol in Workspace…", #selector(showWorkspaceSymbols(_:)), "t", target: self)
+        }
         // AppKit fills Open Recent only for menus loaded from a nib. Build it
         // from NSDocumentController's list each time it opens.
         let recent = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
@@ -702,6 +713,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             item(find, "Find and Replace…", #selector(showFindReplace(_:)), "f", [.command, .option], target: self)
             item(find, "Find Next", #selector(findNextMatch(_:)), "g", target: self)
             item(find, "Find Previous", #selector(findPreviousMatch(_:)), "g", [.command, .shift], target: self)
+        }
+        if preferences.nativeSurfaces.contains(.languageCommands) {
+            edit.addItem(.separator())
+            item(edit, "Code Actions…", #selector(showCodeActions(_:)), ".", target: self)
+            item(edit, "Rename Symbol…", #selector(renameSymbol(_:)), "r", [.command, .option], target: self)
         }
         if preferences.nativeSurfaces.contains(.findInFiles) {
             if !preferences.nativeSurfaces.contains(.find) { edit.addItem(.separator()) }
