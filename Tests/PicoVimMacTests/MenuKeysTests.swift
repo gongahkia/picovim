@@ -35,6 +35,8 @@ struct MenuKeysTests {
         #expect(!MenuKeys.claims(try key("x", .command), in: bar))
         #expect(!MenuKeys.claims(try key("n", [.command, .shift]), in: bar))
         #expect(!MenuKeys.claims(try key("f", .command), in: bar))
+        // The notations PicoVim asks Neovim about, so a user mapping wins.
+        #expect(MenuKeys.notations(in: bar) == ["<S-D-x>", "<M-D-n>", "<S-D-k>"])
         // A surface switched off has no item, so its key goes to Neovim.
         view.items[0].isHidden = true
         #expect(!MenuKeys.claims(try key("X", [.command, .shift]), in: bar))

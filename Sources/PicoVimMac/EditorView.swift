@@ -20,6 +20,9 @@ package final class EditorView: NSView {
     package var sendAction: (EditorAction) -> Bool = { _ in false }
     package var didDraw: ((Screen) -> Void)?
     package var nativeShortcuts = true
+    /// ⌘ keys the user mapped in Neovim. They go to Neovim even when a
+    /// PicoVim menu item has the same shortcut.
+    package var mappedCommandKeys: Set<String> = []
     package var optionKey = Preferences.OptionKey.off
 
     // MARK: Cursor animation and blink
@@ -511,7 +514,7 @@ package final class EditorView: NSView {
         guard !demo, window?.firstResponder === self, event.type == .keyDown,
             event.modifierFlags.contains(.command),
             case .notation(let keys) = KeyboardAdapter.stroke(event).route(nativeShortcuts: nativeShortcuts),
-            !(nativeShortcuts && MenuKeys.claims(event, in: NSApp.mainMenu))
+            mappedCommandKeys.contains(keys) || !(nativeShortcuts && MenuKeys.claims(event, in: NSApp.mainMenu))
         else { return super.performKeyEquivalent(with: event) }
         guard commitComposition() else { return true }
         if !sendInput(keys) { NSSound.beep() }

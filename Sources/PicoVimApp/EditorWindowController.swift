@@ -129,6 +129,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         session.onEvent = { [weak self] in self?.handle($0) }
         if mode != .verify {
             session.onNotice = { [weak self] notice in self?.receive(notice) }
+            session.onReady = { [weak self] in self?.refreshMappedKeys() }
             toasts.onDismiss = { [weak self] id in
                 self?.notices.dismiss(id)
                 self?.showNotices()
@@ -632,10 +633,22 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         set { editorView.nativeShortcuts = newValue }
     }
 
+    /// Asks Neovim which of PicoVim's ⌘ shortcuts the user mapped, so those
+    /// keys reach the mapping instead of the menu: your configuration wins.
+    func refreshMappedKeys() {
+        let keys = MenuKeys.notations(in: NSApp.mainMenu)
+        let session = session
+        Task { @MainActor [weak self] in
+            let mapped = await session.mappedKeys(keys)
+            self?.editorView.mappedCommandKeys = mapped
+        }
+    }
+
     // MARK: - Window and session events
 
     func windowDidBecomeKey(_ notification: Notification) {
         session.focus(true)
+        refreshMappedKeys()
         editorView.focusChanged()
     }
 

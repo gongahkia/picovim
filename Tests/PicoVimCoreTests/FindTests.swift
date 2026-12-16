@@ -97,4 +97,15 @@ struct FindTests {
             #expect(try await editor.lua("return vim.api.nvim_get_mode().mode") == .string("n"))
         }
     }
+
+    @Test func userMappingsOfCommandKeysAreReported() async throws {
+        let config = """
+            vim.keymap.set('n', '<D-p>', '<Cmd>echo "mine"<CR>')
+            vim.keymap.set('i', '<D-S-m>', function() end)
+            """
+        try await withEditor(config: config) { editor in
+            let mapped = try await editor.mappedKeys(["<D-p>", "<D-S-m>", "<D-f>", "<M-D-n>"])
+            #expect(mapped == ["<D-p>", "<D-S-m>"])
+        }
+    }
 }

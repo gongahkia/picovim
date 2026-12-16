@@ -110,7 +110,7 @@ On the first launch with no saved appearance, PicoVim reads Ghostty's configurat
 | Neovim | An explicit executable. `PICOVIM_NVIM` wins. |
 | Environment | Read the login shell's environment for Finder and Dock launches. |
 | Open files in | A new window or the front window, for Finder opens. |
-| Native UI | One switch per native surface (notifications and progress, Packages, and each later one). Off, the surface's menu item and shortcut go away and the key reaches Neovim, so your own mapping or plugin takes over. ⌘ keys reach PicoVim only when one of its menu items owns them. |
+| Native UI | One switch per native surface (notifications and progress, Packages, and each later one). Off, the surface's menu item and shortcut go away and the key reaches Neovim, so your own mapping or plugin takes over. ⌘ keys reach PicoVim only when one of its menu items owns them, and never when you mapped that key in Neovim. |
 | Quit when the last window closes | Otherwise the app stays open with its menus. Clicking the Dock icon opens a window. |
 | Held keys | Holding a key repeats it at the system's key-repeat rate, so holding `j` keeps moving down. macOS would otherwise open its accent menu on a held letter and stop repeating. PicoVim changes this for its own process only, without writing to your defaults. Clear **Settings ▸ General ▸ Hold a key to repeat it** to get the accent menu back. |
 | Option key | By default Option types special characters and dead keys. Left, right or both Option keys can instead send `<M-x>` to Neovim, as Ghostty's `macos-option-as-alt` does. |

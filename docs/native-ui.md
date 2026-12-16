@@ -10,6 +10,7 @@ Native UI comes in two buckets:
 ## Rules
 
 - **Every surface is optional.** Each one has a switch in **Settings ▸ Native UI**. Switched off, its menu item goes away, its shortcut goes to Neovim as `<D-…>` for the user's own mappings, and Neovim or the plugin does the job exactly as in a terminal. A ⌘ key reaches PicoVim only when an enabled menu item owns it (`MenuKeys`), so there is no hidden list of captured keys.
+- **Your mapping wins.** When Neovim starts and whenever a window becomes key, PicoVim asks which of its menu shortcuts you mapped (`maparg` in Normal, Visual and Insert mode). Those keys go to Neovim, so `<D-p>` mapped to Telescope keeps opening Telescope even with Go to File on, and the menu item still works with the mouse.
 - **Neovim and the plugin stay the source of truth.** Native UI reads state through public Lua APIs and events, and acts by calling Neovim's or the plugin's own functions. It never edits plugin files, lockfiles or the user's configuration.
 - **The existing UI stays available.** `:Lazy`, `:Mason`, `:messages`, nvim-notify, noice, fidget and `:Trouble` keep working. Native UI is an extra way in, not a replacement that hides them.
 - **Defer to what the user configured.** Where a native surface overlaps a plugin the user installed for the same job, the plugin wins: PicoVim's notifications stand aside for nvim-notify and noice, and its progress for fidget and noice.
