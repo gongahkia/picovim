@@ -275,7 +275,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             scrollbars: preferences.nativeSurfaces.contains(.scrollbar),
             sessions: preferences.nativeSurfaces.contains(.sessions),
             drops: preferences.nativeSurfaces.contains(.drops),
-            markdownPreview: preferences.nativeSurfaces.contains(.markdownPreview))
+            markdownPreview: preferences.nativeSurfaces.contains(.markdownPreview),
+            blame: preferences.nativeSurfaces.contains(.blame))
     }
 
     @discardableResult

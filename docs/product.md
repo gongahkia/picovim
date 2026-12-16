@@ -97,6 +97,10 @@ Open a folder with no files (`picovim ~/Code/app`, `picovim --cwd ~/Code/app`, a
 
 With persistence.nvim, auto-session, possession or mini.sessions installed, or a `SessionLoadPost` autocommand of your own (outside any augroup), PicoVim leaves sessions to them. Switch it off in **Settings ▸ Native UI**.
 
+## Line blame
+
+Inside a Git repository the title bar shows who last changed the line under the cursor, for example "You · 3 days ago · Fix the parser", or "Not committed yet". Hover for the commit, author and date; click for the commit's message and changed files. PicoVim blames each saved file once and reads it again only when the file changes on disk, so moving the cursor costs nothing. A buffer with unsaved changes shows no blame until it is written, because its line numbers no longer match the file. Files over 2 MB are skipped. With gitsigns' `current_line_blame` or git-blame.nvim on, PicoVim shows nothing. Switch it off in **Settings ▸ Native UI**.
+
 ## Markdown preview
 
 **View ▸ Markdown Preview** (⇧⌘V) opens a rendered preview of the current Markdown file at the right of the window; Neovim gives up the columns, as with the sidebar. It follows the editor: typing updates it a moment after you pause, and scrolling the editor brings the matching heading or paragraph to the top. Switching to a file of another type keeps the last Markdown file in view. Headings, emphasis, code, quotes, lists and task lists, tables, rules and local images are drawn natively; remote images show their description and are never downloaded. Web and mail links open in their apps, links to local files open them in Neovim, and `#heading` links scroll the preview. Drag its left edge to resize it; the width is remembered. Files over 20 000 lines show their beginning. Switch it off in **Settings ▸ Native UI**, which returns ⇧⌘V to your mappings.

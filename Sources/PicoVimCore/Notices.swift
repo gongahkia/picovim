@@ -17,6 +17,8 @@ package enum EditorNotice: Equatable, Sendable {
     case scroll(ScrollSnapshot)
     /// The current Markdown buffer, for the preview.
     case markdown(MarkdownSnapshot)
+    /// The current window's file and line, for blame.
+    case line(CursorLine)
     case input(InputRequest)
 
     package struct Notification: Equatable, Sendable {
@@ -80,6 +82,9 @@ package enum EditorNotice: Equatable, Sendable {
         switch method {
         case "picovim_scroll":
             self = .scroll(ScrollSnapshot(info))
+        case "picovim_line":
+            guard let line = CursorLine(info) else { return nil }
+            self = .line(line)
         case "picovim_markdown":
             guard let snapshot = MarkdownSnapshot(info) else { return nil }
             self = .markdown(snapshot)
