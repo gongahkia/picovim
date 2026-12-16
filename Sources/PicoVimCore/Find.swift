@@ -234,3 +234,28 @@ extension NeovimSession {
         _G.__picovim_find = nil
         """#
 }
+
+extension NeovimSession {
+    /// Which of `keys`, in Neovim notation such as `<D-p>`, the user mapped
+    /// in Normal, Visual or Insert mode. PicoVim leaves those keys to Neovim.
+    package func mappedKeys(_ keys: [String]) async throws -> Set<String> {
+        let reply = try await rpc.call(
+            "nvim_exec_lua", [.string(Self.mappedScript), .array([.array(keys.prefix(200).map { .string($0) })])])
+        return Set(try reply.elements().compactMap { try? $0.text })
+    }
+
+    private static let mappedScript = #"""
+        local keys = ...
+        local mapped = {}
+        for _, lhs in ipairs(keys) do
+          for _, mode in ipairs({ 'n', 'x', 'i' }) do
+            local ok, map = pcall(vim.fn.maparg, lhs, mode, false, true)
+            if ok and type(map) == 'table' and next(map) ~= nil then
+              table.insert(mapped, lhs)
+              break
+            end
+          end
+        end
+        return mapped
+        """#
+}

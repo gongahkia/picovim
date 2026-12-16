@@ -42,6 +42,8 @@ package final class WindowSession {
     package private(set) var phase: Phase = .idle
     package var onEvent: (Event) -> Void = { _ in }
     package var onWorkspace: ((WorkspaceProjection?) -> Void)?
+    /// Neovim finished starting and the observers run.
+    package var onReady: (() -> Void)?
     /// Set before start to follow the current buffer for the title bar.
     package var onTitle: ((EditorTitle) -> Void)?
     /// Set before start to receive notifications and progress.
@@ -174,6 +176,7 @@ package final class WindowSession {
             do {
                 try await editor.watchNotices(notifications: native)
                 try await editor.watchProblems(enabled: problems)
+                self?.onReady?()
             } catch NeovimError.timeout {
                 // Queued behind a startup prompt. It still runs after it.
             } catch {
@@ -308,6 +311,12 @@ package final class WindowSession {
     package func endFind() {
         guard phase == .running, let editor else { return }
         Task { try? await editor.endFind() }
+    }
+
+    /// The subset of `keys` the user mapped in Neovim.
+    package func mappedKeys(_ keys: [String]) async -> Set<String> {
+        guard phase == .running, let editor, !keys.isEmpty else { return [] }
+        return (try? await editor.mappedKeys(keys)) ?? []
     }
 
     package func problemSnapshot() async -> ProblemSnapshot? {
