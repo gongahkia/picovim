@@ -37,9 +37,10 @@ struct FileMatcherTests {
         let found = matcher.best("mod42comp7file")
         let done = ContinuousClock.now
         #expect(found.first?.hasPrefix("src/module42/component_7") == true)
-        // Generous bounds for debug builds on slow machines; release is far faster.
-        #expect(built - start < .seconds(3))
-        #expect(done - built < .seconds(2))
+        // Only catches a pathological regression: debug builds run beside
+        // other tests. `picovim-probe --search` measures the release build.
+        #expect(built - start < .seconds(20))
+        #expect(done - built < .seconds(10))
         print("FileMatcher 100k: index \(built - start), query \(done - built)")
     }
 }
