@@ -118,6 +118,45 @@ struct TabStripTests {
         }
     }
 
+    @Test func dropsTargetTheSplitUnderThePointerStripIncluded() async throws {
+        _ = NSApplication.shared
+        let profile = try Profile.smoke()
+        defer { withExtendedLifetime(profile) {} }
+        let editor = try await profile.launch(width: 112, height: 32)
+        do {
+            _ = try await nextMatch(in: editor.frames, "smoke profile") {
+                $0.rows.contains { $0.map(\.text).joined().contains("Other split") }
+            }
+            try await editor.setNativeTabline(true)
+            try await editor.resize(width: 112, height: 30)
+            let frame = try await nextMatch(in: editor.frames, "native tabline") {
+                $0.height == 30 && $0.externalTabline
+            }
+            let model = try #require(WorkspaceProjection(try await editor.state()))
+            let view = EditorView(demo: false, scale: 2)
+            let host = EditorHost(editor: view, fileTabs: true)
+            view.display(try #require(Screen(frame)))
+            host.update(model)
+            host.layoutSubtreeIfNeeded()
+            let strips = view.subviews.compactMap { $0 as? TabStrip }.sorted { $0.frame.minX < $1.frame.minX }
+            try #require(strips.count == 2)
+            let windows = model.active.windows.filter { !$0.floating }.sorted { $0.column < $1.column }
+            // On each strip, and in each split's text below it.
+            for (strip, window) in zip(strips, windows) {
+                let onStrip = view.dropTarget(at: CGPoint(x: strip.frame.midX, y: strip.frame.midY))
+                #expect(onStrip?.window == window.id)
+                let below = view.dropTarget(at: CGPoint(x: strip.frame.midX, y: strip.frame.maxY + 40))
+                #expect(below?.window == window.id)
+                #expect(onStrip?.rect.contains(strip.frame) == true)
+            }
+            #expect(view.dropTarget(at: CGPoint(x: -5, y: -5)) == nil)
+            try await editor.shutdown()
+        } catch {
+            try? await editor.discardFixture()
+            throw error
+        }
+    }
+
     @Test func breadcrumbsSitAtTheRightOfTheirWindowsStripOnly() async throws {
         _ = NSApplication.shared
         let profile = try Profile.smoke()

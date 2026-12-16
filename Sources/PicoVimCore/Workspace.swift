@@ -8,6 +8,8 @@ package enum WorkspaceAction: Sendable {
     case reorder(TabpageID, to: Int)
     /// Put the file at this zero-based position in every file strip.
     case reorderFile(BufferID, to: Int)
+    /// Open dropped files (absolute paths) in a split, or beside it.
+    case drop([String], in: WindowID?, split: Bool)
     case show(BufferID, in: WindowID)
     case closeFile(BufferID, in: WindowID)
 
@@ -19,6 +21,8 @@ package enum WorkspaceAction: Sendable {
         case .move(let tab, let left): [.string("move"), .int(tab.rawValue), .bool(left)]
         case .reorder(let tab, let position): [.string("reorder"), .int(tab.rawValue), .int(position)]
         case .reorderFile(let buffer, let position): [.string("reorder_file"), .int(buffer.rawValue), .int(position)]
+        case .drop(let paths, let window, let split):
+            [.string("drop"), .int(window?.rawValue ?? 0), .bool(split), .array(paths.map(Value.string))]
         case .show(let buffer, let window): [.string("show"), .int(buffer.rawValue), .int(window.rawValue)]
         case .closeFile(let buffer, let window): [.string("delete"), .int(buffer.rawValue), .int(window.rawValue)]
         }
@@ -106,9 +110,26 @@ extension NeovimSession {
     // Keep validation and the non-forced action in the same editor turn.
     // Autocommands can still run inside API calls, so validate again afterwards.
     private static let workspaceCommand = #"""
-        local op, id, target = ...
+        local op, id, target, paths = ...
         local api = vim.api
         if op == 'create' then vim.cmd('silent tabnew'); return end
+        if op == 'drop' then
+          for _, path in ipairs(paths) do
+            assert(type(path) == 'string' and path:sub(1, 1) == '/' and not path:find('%z'),
+                   'Dropped files need absolute paths')
+          end
+          if id > 0 and api.nvim_win_is_valid(id) and api.nvim_win_get_tabpage(id) == api.nvim_get_current_tabpage()
+              and api.nvim_win_get_config(id).relative == '' then
+            api.nvim_set_current_win(id)
+          elseif api.nvim_win_get_config(0).relative ~= '' then
+            vim.cmd('wincmd p')
+          end
+          -- Each file in turn, so all become file tabs and the last is shown.
+          for i, path in ipairs(paths) do
+            vim.cmd(((i == 1 and target) and 'vsplit ' or 'edit ') .. vim.fn.fnameescape(path))
+          end
+          return
+        end
         if op == 'reorder_file' then
           assert(id > 0 and api.nvim_buf_is_valid(id) and vim.bo[id].buflisted, 'Buffer is no longer listed')
           -- Neovim has no buffer order, so the strips' order lives here. Files

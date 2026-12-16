@@ -146,6 +146,54 @@ struct WorkspaceTests {
         }
     }
 
+    @Test func droppedFilesOpenInTheSplitTheyLandOn() async throws {
+        try await withSmoke { editor in
+            // Neovim names buffers by the real path (/private/var, not /var).
+            let temporary = FileManager.default.temporaryDirectory.path
+            let real = realpath(temporary, nil).map { pointer in
+                defer { free(pointer) }
+                return String(cString: pointer)
+            }
+            let folder = URL(fileURLWithPath: real ?? temporary).appendingPathComponent("picovim-drop-\(UUID())")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            // Names Ex would otherwise expand or split.
+            let names = ["one.txt", "two %#.txt", "three [x] $HOME.txt"]
+            let paths = names.map { folder.appendingPathComponent($0).path }
+            for (name, path) in zip(names, paths) {
+                try "\(name)\n".write(toFile: path, atomically: true, encoding: .utf8)
+            }
+            let before = try await editor.state()
+            let windows = try #require(before.tabpages.first { $0.id == before.currentTabpage }).windows
+            try #require(windows.count >= 2)
+            let target = windows.first {
+                $0.id != before.tabpages.first { $0.id == before.currentTabpage }?.currentWindow
+            }!
+
+            try await editor.perform(.drop(paths, in: target.id, split: false))
+            var state = try await editor.state()
+            var tab = try #require(state.tabpages.first { $0.id == state.currentTabpage })
+            #expect(tab.currentWindow == target.id && tab.windows.count == windows.count)
+            let shown = try #require(state.buffers.first { $0.id == tab.windows.first { $0.id == target.id }?.buffer })
+            #expect(shown.name == paths[2])
+            for path in paths { #expect(state.listedBuffers.contains { $0.name == path }) }
+            #expect(try await editor.lua("return vim.fn.getline(1)") == .string(names[2]))
+
+            // Option-drop: a new split beside the one under the pointer.
+            try await editor.perform(.drop([paths[0]], in: target.id, split: true))
+            state = try await editor.state()
+            tab = try #require(state.tabpages.first { $0.id == state.currentTabpage })
+            #expect(tab.windows.count == windows.count + 1)
+            #expect(
+                state.buffers.first { $0.id == tab.windows.first { $0.id == tab.currentWindow }?.buffer }?.name
+                    == paths[0])
+
+            await #expect(throws: (any Error).self) {
+                try await editor.perform(.drop(["relative.txt"], in: nil, split: false))
+            }
+        }
+    }
+
     @Test func tablineCanBeExternalizedAfterStartupAndRestoredWithoutOptionWrites() async throws {
         try await withSmoke { editor in
             let original = try await editor.lua("return {vim.o.tabline,vim.o.showtabline,vim.o.winbar}")

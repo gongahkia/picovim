@@ -32,6 +32,7 @@ struct WindowLook: Equatable {
     var breadcrumbs = false
     var scrollbars = false
     var sessions = false
+    var drops = true
 }
 
 @MainActor
@@ -79,6 +80,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     var onChooseNeovim: (EditorWindowController, URL) -> Void = { _, _ in }
     /// A file became current in this window, for Open Recent.
     var onRecent: (URL) -> Void = { _ in }
+    /// Folders dropped on the window, each to open in a new window.
+    var onOpenFolders: ([String]) -> Void = { _ in }
     private var current: EditorTitle?
     private var neovimTitle = ""
     var finished: Bool { session.phase == .finished }
@@ -334,6 +337,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         updateOutlineWatch()
         if !look.breadcrumbs { editorView.showBreadcrumbs([], in: nil) }
         session.nativeScrollbars = look.scrollbars
+        editorView.acceptsDrops = look.drops && !configuration.options.mode.isolated
+        editorView.openFolders = { [weak self] in self?.onOpenFolders($0) }
         session.sessionFile = look.sessions ? sessionFile : nil
         if !look.scrollbars { editorView.showScrollbars([]) }
         if !look.debugToolbar {
