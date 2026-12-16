@@ -29,6 +29,7 @@ Set `PICOVIM_COMMAND_KEYS=neovim` before launching to send Command chords to map
 | ⇧⌘N | Open another window with its own Neovim, in the front window's folder and environment. |
 | ⌘+ / ⌘− / ⌘0, pinch | Zoom the front window's font by a point, or reset it. The text scales smoothly from its old size and Neovim's grid resizes to fit. A trackpad pinch zooms a point per step. |
 | ⇧⌘P | Open the [command palette](#command-palette). Also in **View ▸ Command Palette…**. |
+| ⇧⌘M | Open [Problems](#problems). Also in **View ▸ Problems…**. |
 | ⌥⌘N | Open the [notification history](#notifications-and-progress). Also in **View ▸ Notifications…**. |
 | ⇧⌘X | Open [Packages](#packages). Also in **View ▸ Packages…** and the palette. |
 | ⌃⌘F / ⌘, | Enter full screen, or open Settings. |
@@ -58,6 +59,12 @@ PicoVim refuses Neovim options that would replace the embedded UI, such as `--he
 - **Any Ex command.** Start with `:` to run a command line. Neovim's own completion fills the list and Tab accepts the chosen line.
 
 Commands run as if typed. Errors appear as one line in Neovim's message area.
+
+## Problems
+
+⇧⌘M, or a click on the error and warning counts at the right of the title bar, opens Problems: every diagnostic in loaded buffers from `vim.diagnostic` (language servers, linters through nvim-lint or none-ls, Neovim's own Treesitter checks), grouped by file in line order. Toggle errors, warnings, info and hints, narrow to **This File**, or type to filter by message, file, source or code. **Quickfix** shows the current quickfix list in its own order, for `:make`, `:grep` and anything a plugin sent there.
+
+Arrow keys move, Return or a double-click jumps there through Neovim (`:buffer` and the cursor, or `:cc` for quickfix), so the jump list, `'switchbuf'`-free buffer reuse and folds behave as usual. If a buffer has gone, a warning says so. ⌘C copies `path:line:col: message`. **Send to Quickfix** runs `vim.diagnostic.setqflist()` and **Open :copen** shows Neovim's own window. The counts update at most every 150 ms however often servers publish. Switch Problems off in **Settings ▸ Native UI** to remove the counts and give ⇧⌘M back to Neovim.
 
 ## Notifications and progress
 

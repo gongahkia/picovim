@@ -76,6 +76,7 @@ package struct NoticeCenter: Equatable, Sendable {
         switch notice {
         case .notification(let note): notify(note, at: now)
         case .progress(let progress): update(progress, at: now)
+        case .problems: break
         }
     }
 

@@ -83,7 +83,9 @@ struct WindowSessionTests {
             _ = try await displayed(events)
             #expect(window.input(":lua vim.notify('from the editor', vim.log.levels.WARN)<CR>"))
             #expect(
-                try await nextMatch(in: notices, "native notification") { _ in true }
+                try await nextMatch(in: notices, "native notification") {
+                    if case .notification = $0 { true } else { false }
+                }
                     == .notification(.init(message: "from the editor", level: .warn)))
             // Switching the setting off hands vim.notify back to Neovim, so
             // the message is drawn in the grid instead.
@@ -107,7 +109,9 @@ struct WindowSessionTests {
             #expect(replaced == .bool(true))
             #expect(window.input(":lua vim.notify('native again')<CR>"))
             #expect(
-                try await nextMatch(in: notices, "native again") { _ in true }
+                try await nextMatch(in: notices, "native again") {
+                    if case .notification = $0 { true } else { false }
+                }
                     == .notification(.init(message: "native again")))
             try #require(window.input("<Esc>:qall!<CR>"))
             #expect(try await finished(events) == nil)

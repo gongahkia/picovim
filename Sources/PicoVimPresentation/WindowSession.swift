@@ -54,6 +54,14 @@ package final class WindowSession {
             Task { try? await editor.watchNotices(notifications: native) }
         }
     }
+    /// Sends diagnostic totals for the Problems indicator. Live.
+    package var nativeProblems = true {
+        didSet {
+            guard nativeProblems != oldValue, phase == .running, let editor else { return }
+            let native = nativeProblems
+            Task { try? await editor.watchProblems(enabled: native) }
+        }
+    }
     private var editor: NeovimSession?
     private var screen: Screen?
     private var sizes: ResizeQueue
@@ -161,9 +169,11 @@ package final class WindowSession {
 
     private func observeNotices(_ editor: NeovimSession) {
         let native = nativeNotifications
+        let problems = nativeProblems
         noticeReader = Task { [weak self] in
             do {
                 try await editor.watchNotices(notifications: native)
+                try await editor.watchProblems(enabled: problems)
             } catch NeovimError.timeout {
                 // Queued behind a startup prompt. It still runs after it.
             } catch {
@@ -281,6 +291,22 @@ package final class WindowSession {
             do { try await editor.runPackage(action) } catch { failed() }
         }
         return true
+    }
+
+    package func problemSnapshot() async -> ProblemSnapshot? {
+        guard phase == .running, let editor else { return nil }
+        return try? await editor.problemSnapshot()
+    }
+
+    /// Jumps to `problem`. Neovim's reason when it cannot, nil on success.
+    package func jump(to problem: Problem) async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not ready" }
+        do {
+            let error = try await editor.jump(to: problem)
+            return error.isEmpty ? nil : error
+        } catch {
+            return "\(error)"
+        }
     }
 
     package func completeCommandLine(_ line: String) async -> [String] {
