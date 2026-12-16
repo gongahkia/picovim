@@ -29,6 +29,7 @@ Set `PICOVIM_COMMAND_KEYS=neovim` before launching to send Command chords to map
 | ⇧⌘N | Open another window with its own Neovim, in the front window's folder and environment. |
 | ⌘+ / ⌘− / ⌘0, pinch | Zoom the front window's font by a point, or reset it. The text scales smoothly from its old size and Neovim's grid resizes to fit. A trackpad pinch zooms a point per step. |
 | ⇧⌘P | Open the [command palette](#command-palette). Also in **View ▸ Command Palette…**. |
+| ⌃⌘G | [Source Control](#source-control-and-debugging). |
 | ⌘P | [Go to File](#go-to-file-and-find-in-files): fuzzy-open a file under the working directory. ⌘Return opens it in a split. |
 | ⇧⌘F | [Find in Files](#go-to-file-and-find-in-files) across the working directory. |
 | ⌘F, ⌥⌘F | [Find, or find and replace](#find-bar), in the current window. ⌘G and ⇧⌘G go to the next and previous match. |
@@ -62,6 +63,12 @@ PicoVim refuses Neovim options that would replace the embedded UI, such as `--he
 - **Any Ex command.** Start with `:` to run a command line. Neovim's own completion fills the list and Tab accepts the chosen line.
 
 Commands run as if typed. Errors appear as one line in Neovim's message area.
+
+## Source Control and debugging
+
+⌃⌘G opens Source Control for the repository holding Neovim's working directory: the branch and its tracking state, then merge conflicts, staged changes, changes and untracked files. Space or the context menu stages and unstages; Return opens a diff in Vim's diff mode (staged files against HEAD, others against the index), through gitsigns when you set it up; a double click opens the file. Type a message and press ⌘Return or **Commit** to commit what is staged. Git reads files on disk, so write unsaved buffers first. When gitsigns.nvim is loaded, buttons step between hunks and stage, reset, preview or blame them through gitsigns itself. The panel never discards changes.
+
+While an nvim-dap session runs, a small bar at the top offers continue or pause, step over, into and out, restart and stop, with the configuration's name and why it paused. It calls nvim-dap directly and claims no keys, so your F-key mappings and nvim-dap-ui keep working.
 
 ## Go to File and Find in Files
 
