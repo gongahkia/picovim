@@ -36,8 +36,8 @@ package struct WorkspaceProjection: Sendable {
         guard let active = state.tabpages.first(where: { $0.id == state.currentTabpage }) else { return nil }
         self.active = active
         self.state = state
-        files = state.listedBuffers
-        if let previous, previous.state.buffers == state.buffers {
+        files = Self.ordered(state.listedBuffers, by: state.fileOrder)
+        if let previous, previous.state.buffers == state.buffers, previous.state.fileOrder == state.fileOrder {
             fileIndex = previous.fileIndex
             titles = previous.titles
         } else {
@@ -55,6 +55,18 @@ package struct WorkspaceProjection: Sendable {
                 modified: tab.windows.contains { modified.contains($0.buffer) })
         }
         displays = visible
+    }
+
+    /// Dragged files first, in their order, then the rest by buffer number.
+    static func ordered(_ buffers: [EditorState.Buffer], by order: [BufferID]) -> [EditorState.Buffer] {
+        guard !order.isEmpty else { return buffers }
+        var rank: [BufferID: Int] = [:]
+        for (index, id) in order.enumerated() where rank[id] == nil { rank[id] = index }
+        return buffers.enumerated().sorted {
+            let left = rank[$0.element.id] ?? Int.max
+            let right = rank[$1.element.id] ?? Int.max
+            return left != right ? left < right : $0.offset < $1.offset
+        }.map(\.element)
     }
 
     package func title(for buffer: BufferID) -> String { titles[buffer] ?? "Buffer \(buffer.rawValue)" }

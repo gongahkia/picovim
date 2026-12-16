@@ -4,6 +4,10 @@ package enum WorkspaceAction: Sendable {
     case select(TabpageID)
     case close(TabpageID)
     case move(TabpageID, left: Bool)
+    /// Put the workspace at this zero-based position, and select it.
+    case reorder(TabpageID, to: Int)
+    /// Put the file at this zero-based position in every file strip.
+    case reorderFile(BufferID, to: Int)
     case show(BufferID, in: WindowID)
     case closeFile(BufferID, in: WindowID)
 
@@ -13,6 +17,8 @@ package enum WorkspaceAction: Sendable {
         case .select(let tab): [.string("select"), .int(tab.rawValue)]
         case .close(let tab): [.string("close"), .int(tab.rawValue)]
         case .move(let tab, let left): [.string("move"), .int(tab.rawValue), .bool(left)]
+        case .reorder(let tab, let position): [.string("reorder"), .int(tab.rawValue), .int(position)]
+        case .reorderFile(let buffer, let position): [.string("reorder_file"), .int(buffer.rawValue), .int(position)]
         case .show(let buffer, let window): [.string("show"), .int(buffer.rawValue), .int(window.rawValue)]
         case .closeFile(let buffer, let window): [.string("delete"), .int(buffer.rawValue), .int(window.rawValue)]
         }
@@ -103,7 +109,28 @@ extension NeovimSession {
         local op, id, target = ...
         local api = vim.api
         if op == 'create' then vim.cmd('silent tabnew'); return end
-        if op == 'select' or op == 'move' or op == 'close' then
+        if op == 'reorder_file' then
+          assert(id > 0 and api.nvim_buf_is_valid(id) and vim.bo[id].buflisted, 'Buffer is no longer listed')
+          -- Neovim has no buffer order, so the strips' order lives here. Files
+          -- missing from it keep buffer-number order after the ordered ones.
+          local rank = {}
+          for i, b in ipairs(_G.__picovim_file_order or {}) do rank[b] = rank[b] or i end
+          local files = {}
+          for _, b in ipairs(api.nvim_list_bufs()) do
+            if b ~= id and vim.bo[b].buflisted then files[#files + 1] = b end
+          end
+          local position = {}
+          for i, b in ipairs(files) do position[b] = i end
+          table.sort(files, function(a, b)
+            local ra, rb = rank[a] or math.huge, rank[b] or math.huge
+            if ra ~= rb then return ra < rb end
+            return position[a] < position[b]
+          end)
+          table.insert(files, math.max(1, math.min(#files + 1, target + 1)), id)
+          _G.__picovim_file_order = files
+          return
+        end
+        if op == 'select' or op == 'move' or op == 'close' or op == 'reorder' then
           assert(id > 0 and api.nvim_tabpage_is_valid(id), 'Workspace is no longer open')
           if op == 'close' then
             assert(#api.nvim_list_tabpages() > 1, 'Use Close Window for the last workspace')
@@ -122,6 +149,14 @@ extension NeovimSession {
           end
           api.nvim_set_current_tabpage(id)
           assert(api.nvim_get_current_tabpage() == id, 'Workspace changed during selection')
+          if op == 'reorder' then
+            -- `:tabmove N` puts the tab after tab N, counted with it in place.
+            local n, count = api.nvim_tabpage_get_number(id), #api.nvim_list_tabpages()
+            local to = math.max(0, math.min(count - 1, target))
+            if to + 1 < n then vim.cmd('silent tabmove ' .. to)
+            elseif to + 1 > n then vim.cmd('silent tabmove ' .. (to + 1)) end
+            return
+          end
           if op == 'move' then
             local n, count = api.nvim_tabpage_get_number(id), #api.nvim_list_tabpages()
             if target and n > 1 then vim.cmd('silent -tabmove')

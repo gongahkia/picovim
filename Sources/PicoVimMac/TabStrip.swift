@@ -16,9 +16,23 @@ final class TabStrip: NSView {
     private var laidOutWidth: CGFloat?
     private var scroll: CGFloat = 0
 
+    /// A tab being dragged to a new place among the visible tabs.
+    private struct Drag {
+        let key: AnyHashable
+        let item: TabButton
+        let start: Int
+        var slot: Int
+        /// The pointer's distance from the tab's left edge when it was picked up.
+        let grab: CGFloat
+    }
+    private var drag: Drag?
+    /// The order a drop asked for, shown until Neovim's order agrees (or a
+    /// moment passes), so the tab does not jump back while the change travels.
+    private var held: (order: [AnyHashable], until: Date)?
+
     /// Tab motion is short and skipped for Reduce Motion and live resizing.
     private var animates: Bool {
-        !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && window?.inLiveResize != true
+        window != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && window?.inLiveResize != true
             && laidOutWidth == bounds.width
     }
     private static let duration = 0.18
@@ -103,6 +117,8 @@ final class TabStrip: NSView {
 
     override func layout() {
         super.layout()
+        // The dragged tab and its neighbours are placed by the drag itself.
+        if drag != nil { return }
         guard let projection else {
             for item in buttons.values { item.removeFromSuperview() }
             buttons.removeAll()
@@ -138,7 +154,17 @@ final class TabStrip: NSView {
         func key(_ index: Int) -> AnyHashable {
             split == nil ? AnyHashable(projection.tabs[index].id) : AnyHashable(projection.files[index].id)
         }
-        let visible = viewport.visible.map(key)
+        var indices = Array(viewport.visible)
+        var visible = indices.map(key)
+        if let held {
+            if held.order != visible, Set(held.order) == Set(visible), Date() < held.until {
+                let byKey = Dictionary(uniqueKeysWithValues: zip(visible, indices))
+                indices = held.order.compactMap { byKey[$0] }
+                visible = held.order
+            } else {
+                self.held = nil
+            }
+        }
         let wanted = Set(visible)
         var activeFrame: CGRect?
 
@@ -164,11 +190,10 @@ final class TabStrip: NSView {
                 }
             }
 
-            for (position, index) in viewport.visible.enumerated() {
+            for (position, index) in indices.enumerated() {
                 let id = visible[position]
-                let left = (CGFloat(position) * viewport.width).rounded()
-                let right = (CGFloat(position + 1) * viewport.width).rounded()
-                let frame = CGRect(x: left, y: 0, width: right - left, height: bounds.height)
+                let frame = slot(position)
+                let left = frame.minX
                 let item: TabButton
                 if let existing = buttons[id] {
                     item = existing
@@ -195,7 +220,9 @@ final class TabStrip: NSView {
                         detail: buffer.name.isEmpty ? title : buffer.name,
                         active: active == index, modified: buffer.modified,
                         select: .show(buffer.id, in: split.id), close: .closeFile(buffer.id, in: split.id),
-                        restriction: projection.closeRestriction(buffer, in: split.id))
+                        restriction: projection.closeRestriction(buffer, in: split.id),
+                        left: index > 0 ? .reorderFile(buffer.id, to: index - 1) : nil,
+                        right: index + 1 < count ? .reorderFile(buffer.id, to: index + 1) : nil)
                     continue
                 }
                 let tab = projection.tabs[index]
@@ -203,7 +230,9 @@ final class TabStrip: NSView {
                     title: tab.title, detail: "Workspace \(index+1) · \(tab.title)",
                     active: active == index, modified: tab.modified,
                     select: .select(tab.id), close: .close(tab.id),
-                    restriction: projection.tabs.count > 1 ? nil : "Use Close Window for the last workspace.")
+                    restriction: projection.tabs.count > 1 ? nil : "Use Close Window for the last workspace.",
+                    left: index > 0 ? .reorder(tab.id, to: index - 1) : nil,
+                    right: index + 1 < count ? .reorder(tab.id, to: index + 1) : nil)
             }
 
             // One accent bar glides to the selected tab.
@@ -220,6 +249,97 @@ final class TabStrip: NSView {
             }
         }
         order = visible
+    }
+
+    private func slot(_ position: Int) -> CGRect {
+        let left = (CGFloat(position) * viewport.width).rounded()
+        let right = (CGFloat(position + 1) * viewport.width).rounded()
+        return CGRect(x: left, y: 0, width: right - left, height: bounds.height)
+    }
+
+    // MARK: Dragging to reorder
+
+    /// Picks up a tab; false when there is nothing to reorder.
+    func beginDrag(_ item: TabButton, at x: CGFloat) -> Bool {
+        guard drag == nil, order.count > 1, let key = buttons.first(where: { $0.value === item })?.key,
+            let start = order.firstIndex(of: key)
+        else { return false }
+        held = nil
+        drag = Drag(key: key, item: item, start: start, slot: start, grab: x - item.frame.minX)
+        // Above its neighbours, below the selection bar, and lifted a little.
+        addSubview(item, positioned: .below, relativeTo: indicator)
+        item.lifted = true
+        return true
+    }
+
+    func drag(_ item: TabButton, to x: CGFloat) {
+        guard var drag, drag.item === item else { return }
+        let last = order.count - 1
+        let left = min(max(0, x - drag.grab), slot(last).minX)
+        item.frame.origin.x = left
+        let target = min(last, max(0, Int((left + viewport.width / 2) / viewport.width)))
+        if target != drag.slot {
+            drag.slot = target
+            self.drag = drag
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = animates ? Self.duration : 0
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                context.allowsImplicitAnimation = animates
+                for (position, key) in arranged(drag).enumerated() where key != drag.key {
+                    guard let other = buttons[key] else { continue }
+                    (animates ? other.animator() : other).frame = slot(position)
+                }
+            }
+        }
+        placeIndicator(for: drag)
+    }
+
+    func endDrag(_ item: TabButton) {
+        guard let drag, drag.item === item else { return }
+        self.drag = nil
+        item.lifted = false
+        let arrangement = arranged(drag)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = animates ? Self.duration : 0
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            context.allowsImplicitAnimation = animates
+            (animates ? item.animator() : item).frame = slot(drag.slot)
+            placeIndicator(for: nil)
+        }
+        guard drag.slot != drag.start else { return }
+        held = (arrangement, Date().addingTimeInterval(1.5))
+        order = arrangement
+        let target = viewport.visible.lowerBound + drag.slot
+        if let tab = drag.key.base as? TabpageID {
+            submit(.reorder(tab, to: target))
+        } else if let buffer = drag.key.base as? BufferID {
+            submit(.reorderFile(buffer, to: target))
+        }
+    }
+
+    private func arranged(_ drag: Drag) -> [AnyHashable] {
+        var keys = order.filter { $0 != drag.key }
+        keys.insert(drag.key, at: min(drag.slot, keys.count))
+        return keys
+    }
+
+    /// The selection bar stays under the selected tab, following it when it
+    /// is the one being dragged.
+    private func placeIndicator(for drag: Drag?) {
+        guard !indicator.isHidden,
+            let selected = buttons.first(where: { $0.value.isActive })
+        else { return }
+        let frame: CGRect
+        if let drag, selected.value === drag.item {
+            frame = drag.item.frame
+            indicator.frame = CGRect(x: frame.minX, y: bounds.height - 2, width: frame.width, height: 2)
+            return
+        }
+        let arrangement = drag.map(arranged) ?? order
+        guard let position = arrangement.firstIndex(of: selected.key) else { return }
+        frame = slot(position)
+        let bar = CGRect(x: frame.minX, y: bounds.height - 2, width: frame.width, height: 2)
+        (animates ? indicator.animator() : indicator).frame = bar
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -248,12 +368,27 @@ final class TabStrip: NSView {
 /// NSButton supplies tracking and pressed state. Close stays a separate
 /// accessible control. A context menu keeps the handles captured when opened.
 @MainActor
-private final class TabButton: NSButton {
+final class TabButton: NSButton {
     var submit: (WorkspaceAction) -> Void = { _ in }
     private var selection: WorkspaceAction?
     private var deletion: WorkspaceAction?
     private var restriction: String?
+    private var moveLeft: WorkspaceAction?
+    private var moveRight: WorkspaceAction?
     private var active = false
+    var isActive: Bool { active }
+    /// Raised with a shadow while dragged.
+    var lifted = false {
+        didSet {
+            guard lifted != oldValue else { return }
+            wantsLayer = true
+            layer?.shadowColor = NSColor.black.cgColor
+            layer?.shadowOffset = CGSize(width: 0, height: -1)
+            layer?.shadowRadius = 4
+            layer?.shadowOpacity = lifted ? 0.25 : 0
+            needsDisplay = true
+        }
+    }
     private var hovered = false
     private let closeButton = NSButton()
     private var tracking: NSTrackingArea?
@@ -278,8 +413,11 @@ private final class TabButton: NSButton {
 
     func configure(
         title: String, detail: String, active: Bool, modified: Bool,
-        select: WorkspaceAction, close: WorkspaceAction, restriction: String?
+        select: WorkspaceAction, close: WorkspaceAction, restriction: String?,
+        left: WorkspaceAction? = nil, right: WorkspaceAction? = nil
     ) {
+        moveLeft = left
+        moveRight = right
         self.title = (modified ? "• " : "") + title
         setAccessibilityLabel(detail + (modified ? " · Modified" : ""))
         toolTip = detail
@@ -328,8 +466,38 @@ private final class TabButton: NSButton {
     }
     override func otherMouseUp(with event: NSEvent) { if event.buttonNumber == 2 { closeTab() } }
 
+    /// A click selects; moving more than a few points first drags the tab
+    /// to a new place in its strip.
+    override func mouseDown(with event: NSEvent) {
+        guard let strip = superview as? TabStrip, let window else { return super.mouseDown(with: event) }
+        let start = event.locationInWindow
+        var dragging = false
+        isHighlighted = true
+        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            let inside = bounds.contains(convert(next.locationInWindow, from: nil))
+            if next.type == .leftMouseUp {
+                isHighlighted = false
+                if dragging {
+                    strip.endDrag(self)
+                } else if inside {
+                    choose()
+                }
+                return
+            }
+            if !dragging, abs(next.locationInWindow.x - start.x) > 4 {
+                dragging = strip.beginDrag(self, at: strip.convert(start, from: nil).x)
+                if dragging { isHighlighted = false }
+            }
+            if dragging {
+                strip.drag(self, to: strip.convert(next.locationInWindow, from: nil).x)
+            } else {
+                isHighlighted = inside
+            }
+        }
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        if active {
+        if active || lifted {
             ((superview as? TabStrip)?.canvas ?? window?.backgroundColor ?? .windowBackgroundColor).setFill()
             bounds.fill()
         }
@@ -371,10 +539,12 @@ private final class TabButton: NSButton {
             entry.representedObject = action
             entry.isEnabled = enabled
         }
-        if case .select(let tab) = selection {
+        if case .select = selection {
             item("New Workspace", .create)
-            item("Move Left", .move(tab, left: true))
-            item("Move Right", .move(tab, left: false))
+        }
+        if moveLeft != nil || moveRight != nil {
+            item("Move Left", moveLeft ?? .create, enabled: moveLeft != nil)
+            item("Move Right", moveRight ?? .create, enabled: moveRight != nil)
             menu.addItem(.separator())
         }
         if case .show = selection, let selection {

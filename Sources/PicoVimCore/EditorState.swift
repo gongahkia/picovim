@@ -43,6 +43,8 @@ public struct EditorState: Sendable, Equatable {
     public let buffers: [Buffer]
     public var listedBuffers: [Buffer] { buffers.filter(\.listed) }
     package let customTabline: Bool
+    /// The file strips' order set by dragging; may name buffers that are gone.
+    package let fileOrder: [BufferID]
     package let popupVisible: Bool
     package let columns: Int
     package let rows: Int
@@ -74,12 +76,13 @@ public struct EditorState: Sendable, Equatable {
           tabs[#tabs + 1] = { t, api.nvim_tabpage_get_win(t), windows }
         end
         return { api.nvim_get_current_tabpage(), tabs, buffers, vim.o.tabline ~= '', vim.o.columns, vim.o.lines,
-                 vim.fn.pumvisible() == 1 }
+                 vim.fn.pumvisible() == 1, _G.__picovim_file_order or {} }
         """
 
     init(_ response: Value, reusing previous: [Buffer]? = nil) throws {
-        let state = try response.elements(7)
+        let state = try response.elements(8)
         popupVisible = try state[6].flag
+        fileOrder = try state[7].elements().map { try BufferID(rawValue: $0.number) }
         currentTabpage = try .init(rawValue: state[0].number)
         customTabline = try state[3].flag
         columns = try state[4].number
