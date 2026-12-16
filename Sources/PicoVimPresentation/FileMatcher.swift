@@ -66,6 +66,20 @@ package struct FileMatcher: Sendable {
                 if let score = Self.score(query, candidates[index], slash: slash) { scored.append((score, index)) }
             }
         }
+        // A short query can match every path. Scores are small integers, so
+        // find the cutoff for the best `limit` with a count, then sort only those.
+        if scored.count > limit * 2 {
+            var counts: [Int: Int] = [:]
+            for item in scored { counts[item.score, default: 0] += 1 }
+            var kept = 0
+            var cutoff = Int.min
+            for score in counts.keys.sorted(by: >) {
+                kept += counts[score] ?? 0
+                cutoff = score
+                if kept >= limit { break }
+            }
+            scored.removeAll { $0.score < cutoff }
+        }
         scored.sort { $0.score != $1.score ? $0.score > $1.score : $0.index < $1.index }
         return scored.prefix(limit).map { candidates[$0.index].path }
     }

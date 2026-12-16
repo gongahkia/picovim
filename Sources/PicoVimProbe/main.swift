@@ -24,13 +24,18 @@ do {
         try await measurePresentation(checkpoints: arguments.contains("--sample"))
         exit(0)
     }
+    if arguments.first == "--search", arguments.count <= 2 {
+        let directory = arguments.count == 2 ? arguments[1] : FileManager.default.currentDirectoryPath
+        await measureSearch(in: URL(fileURLWithPath: directory))
+        exit(0)
+    }
     if arguments == ["--interaction"] || arguments == ["--interaction", "--sample"] {
         try await measureInteraction(checkpoints: arguments.contains("--sample"))
         exit(0)
     }
     guard arguments.isEmpty || arguments == ["--sample"] || arguments == ["--scroll"] else {
         throw NeovimError.transport(
-            "usage: picovim-probe [--demo | --sample | --scroll | --presentation | --interaction]")
+            "usage: picovim-probe [--demo | --sample | --scroll | --presentation | --interaction | --search [dir]]")
     }
     let sampling = !arguments.isEmpty
     let scroll = arguments == ["--scroll"]

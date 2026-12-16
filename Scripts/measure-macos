@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Measure PicoVim on a Mac: probe startup and input, idle CPU and memory for
+the probe and the real app, and the search workloads. Release builds only.
+
+  swift build -c release -j 2 && Scripts/bundle-macos
+  Scripts/measure-macos [--runs 20] [--skip-app]
+"""
+
+import json
+import os
+from pathlib import Path
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+PROBE = ROOT / ".build/release/picovim-probe"
+APP = ROOT / "build/PicoVim.app/Contents/MacOS/picovim"
+
+
+def tree(pid):
+    """The process and its descendants."""
+    table = subprocess.run(["ps", "-Ao", "pid=,ppid="], capture_output=True, text=True).stdout.split()
+    children = {}
+    for child, parent in zip(table[0::2], table[1::2]):
+        children.setdefault(int(parent), []).append(int(child))
+    found, pending = [], [pid]
+    while pending:
+        current = pending.pop()
+        found.append(current)
+        pending.extend(children.get(current, []))
+    return found
+
+
+def cpu_seconds(pids):
+    total = 0.0
+    out = subprocess.run(["ps", "-o", "time=", "-p", ",".join(map(str, pids))], capture_output=True, text=True).stdout
+    for line in out.split():
+        minutes, seconds = line.split(":")
+        total += int(minutes) * 60 + float(seconds)
+    return total
+
+
+def names(pids):
+    if not pids:
+        return []
+    out = subprocess.run(["ps", "-o", "comm=", "-p", ",".join(map(str, pids))], capture_output=True, text=True).stdout
+    return [Path(line.strip()).name for line in out.splitlines() if line.strip()]
+
+
+def memory(pids):
+    """Resident set size and physical footprint, in MiB, per process name."""
+    rows = []
+    for pid in pids:
+        ps = subprocess.run(["ps", "-o", "rss=,comm=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+        if not ps:
+            continue
+        rss, command = ps.split(None, 1)
+        footprint = None
+        out = subprocess.run(["footprint", "-p", str(pid)], capture_output=True, text=True).stdout
+        for line in out.splitlines():
+            if "phys_footprint:" in line:
+                value, unit = line.split("phys_footprint:")[1].split()[:2]
+                footprint = float(value) * {"KB": 1 / 1024, "MB": 1, "GB": 1024}.get(unit, 1)
+        rows.append((Path(command).name, int(rss) / 1024, footprint))
+    return rows
+
+
+def idle(pid, label, settle=2.0, window=10.0):
+    time.sleep(settle)
+    pids = tree(pid)
+    before = cpu_seconds(pids)
+    time.sleep(window)
+    used = cpu_seconds(pids) - before
+    print(f"{label}: {used * 1000:.0f} ms CPU over {window:.0f} s idle ({used / window * 100:.2f}% of one core)")
+    for name, rss, footprint in memory(pids):
+        extra = f", footprint {footprint:.1f} MiB" if footprint is not None else ""
+        print(f"  {name}: RSS {rss:.1f} MiB{extra}")
+
+
+def summary(values):
+    ordered = sorted(values)
+    p95 = ordered[min(len(ordered) - 1, max(0, -(-len(ordered) * 95 // 100) - 1))]
+    return f"{statistics.median(ordered):.2f} / {p95:.2f}"
+
+
+def main():
+    runs = int(sys.argv[sys.argv.index("--runs") + 1]) if "--runs" in sys.argv else 20
+    if not PROBE.exists():
+        sys.exit("Build first: swift build -c release -j 2")
+    print(f"Load averages {os.getloadavg()[0]:.2f} {os.getloadavg()[1]:.2f} {os.getloadavg()[2]:.2f}")
+    samples = []
+    for index in range(runs + 1):
+        with subprocess.Popen([str(PROBE), "--sample"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as probe:
+            sample = json.loads(probe.stdout.readline())
+            if index == 1:
+                idle(probe.pid, "Probe and Neovim")
+            probe.stdin.close()
+            probe.wait()
+        if index:
+            samples.append(sample)
+        else:
+            print(f"Neovim {sample['version']} · first run {sample['firstFlushMS']:.2f} ms to first flush")
+    print(f"Over {runs} runs, median / p95 in ms:")
+    print(f"  launch to first flush {summary([s['firstFlushMS'] for s in samples])}")
+    print(f"  launch to key accepted {summary([s['inputAcceptedMS'] for s in samples])}")
+    print(f"  key to matching flush {summary([s['keyToFlushMS'] for s in samples])}")
+    for mode in (["--scroll"], ["--presentation"], ["--search", str(ROOT)]):
+        print(f"$ picovim-probe {' '.join(mode)}", flush=True)
+        subprocess.run([str(PROBE), *mode], check=False, stdin=subprocess.DEVNULL)
+
+    if "--skip-app" in sys.argv or not APP.exists():
+        return
+    # A Finder launch has no TERM and reads the login shell's environment
+    # first; a terminal launch inherits it. The difference is the user's shell.
+    for label, term in (("terminal launch", "xterm-256color"), ("Finder-style launch", None)):
+        with tempfile.TemporaryDirectory() as home:
+            env = dict(os.environ)
+            env.pop("TERM", None)
+            if term:
+                env["TERM"] = term
+            for name in ("CONFIG", "DATA", "STATE", "CACHE"):
+                env[f"XDG_{name}_HOME"] = os.path.join(home, name.lower())
+            start = time.monotonic()
+            app = subprocess.Popen([str(APP), "--cwd", str(ROOT)], env=env, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL)
+            try:
+                # Neovim's start shows when it joins the app's process tree. A
+                # Finder-style launch runs the login shell there first.
+                while time.monotonic() - start < 20 and "nvim" not in names(tree(app.pid)[1:]):
+                    time.sleep(0.005)
+                print(f"{label}: app start to Neovim spawned {(time.monotonic() - start) * 1000:.0f} ms")
+                if term:
+                    idle(app.pid, "PicoVim.app and Neovim, empty profile", settle=6.0)
+            finally:
+                app.terminate()
+                app.wait(timeout=10)
+
+if __name__ == "__main__":
+    main()

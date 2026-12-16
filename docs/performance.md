@@ -175,6 +175,38 @@ These exclude earlier application startup and do not measure compositor submissi
 
 For the [integrated revision's run 49061141214](https://github.com/gongahkia/picovim/actions/runs/49061141214), the release probe measured 57.409 ms to first flush and 1.017 ms from key to matching flush. The 112×32 bitmap test recorded median / p95 of 0.359 / 0.974 ms at 1× and 0.702 / 1.313 ms at 2× over 100 draws each. These are separate VM samples. Keep them distinct from physical desktop evidence.
 
+## Physical Mac sample · 16 December 2026
+
+A 2019 13-inch MacBook Pro (MacBookPro15,2): a quad-core Intel Core i5-8279U with 8 GB of memory, running macOS 15.8.3. Built with Swift 6.1.2 release, msgpack-c from Homebrew, Neovim 0.12.4 and ripgrep 15.2.0. This is the target class of machine. A virtual machine and desktop apps shared the CPU, and the one-minute load average ranged from 4 to 46 during the session, so treat these as one loaded sample. All times are milliseconds unless marked.
+
+```sh
+swift build -c release -j 2 && Scripts/bundle-macos
+Scripts/measure-macos            # probe runs, idle samples, search, app launches
+PICOVIM_TRACE_LAUNCH=1 build/PicoVim.app/Contents/MacOS/picovim   # stage times on stderr
+```
+
+**Embedded core (`picovim-probe`, empty profile, 20 runs at load 10).** Launch to first flush took 71.8 median and 86.6 p95. A mapped key reached its matching flush in 2.10 / 2.57. A warm 10 MB file opened in 35.7. One-line scrolls took 0.59 / 1.19 over the first 2,000 and 0.55 / 0.89 over the next 18,000. Resize to flush at 320×100 took 6.07 / 6.57, the slowest repeated grid operation, as on Linux. Idle for 10 s, the probe and Neovim used no measurable CPU. Their physical footprints were 1.9 and 2.9 MiB.
+
+**The app (release bundle, empty profile).** Over 10 idle seconds PicoVim.app and Neovim used 10 ms of CPU together, about 0.1 % of one core. The physical footprint was 48.0 MiB for the app and 3.9 MiB for Neovim.
+
+**Launch stages.** These are warm terminal launches at load 5–11, from `PICOVIM_TRACE_LAUNCH=1`. Times count from the kernel's process start.
+
+| Stage | Before | After |
+| --- | ---: | ---: |
+| `main` (dyld) | 39–54 | 36–78 |
+| `NSApplication.shared` done | 347–417 | not separately marked |
+| Window shown | 376–561 | 480–624 |
+| Neovim spawned | 610–680 | 485–629 |
+| First screen drawn | 647–799 | 573–722 |
+
+A bare AppKit program on the same machine took 194–249 ms just for `NSApplication.shared`. That cost belongs to the platform, not PicoVim. Before the change, Neovim started only after the window's first display, 47–108 ms after it was shown. It now launches on a detached task, so it spawns as the window appears. Neovim itself takes 45–80 ms from spawn to UI attach.
+
+A Finder or Dock launch first reads the login shell's environment. On this machine `zsh -l -i` takes 2.6–3.1 s because of interactive startup files, against 20 ms for `zsh -l`. Finder-style launches reached Neovim in 3.0–4.4 s. The capture now starts at the top of `main`, so AppKit's own 200 ms overlaps it. Settings ▸ General ▸ Environment can leave out interactive files (`.zshrc`) when `PATH` is set in `.zprofile`, or skip the capture altogether. Interactive stays the default, because many tool managers such as nvm and pyenv set `PATH` in `.zshrc`.
+
+**Go to File and Find in Files (`picovim-probe --search`, load 10).** Indexing 100,000 synthetic paths took 51 ms. Queries took 6.6 median and 13.8 p95. Before a score cutoff replaced the full sort, a one-letter query that matched every path took 34 p95. Listing this repository with `rg --files` took 20. Searching it took 23–32 for a rare word and 69 for `func` (1,200 matches). Both run off the main thread, and ripgrep runs outside Neovim.
+
+Not measured here: visible input-to-pixel latency, frame pacing during trackpad scroll, plugin-heavy profiles and multi-hour sessions. These still need Instruments on the reference Mac, as the plan below describes.
+
 ## Mac acceptance plan
 
 After [Mac verification](macos-acceptance.md), use the [release executable](macos-acceptance.md#launch-modes) outside SwiftPM. Record `git rev-parse HEAD`, `sw_vers`, `sysctl hw.model hw.memsize hw.ncpu`, architecture, tool versions and display settings. Omit serial numbers and private paths. Use `--demo` for repeatable scene changes and `--smoke` for isolated input. For a representative session, run the same Neovim executable, configuration, plugins, project copy and language servers in PicoVim and Ghostty. Match rows, columns, font, scale, power and cache state. Record any differences.
