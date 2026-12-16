@@ -31,6 +31,7 @@ struct WindowLook: Equatable {
     /// Breadcrumbs in the file strip; only with file strips.
     var breadcrumbs = false
     var scrollbars = false
+    var sessions = false
 }
 
 @MainActor
@@ -160,7 +161,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         session.onEvent = { [weak self] in self?.handle($0) }
         if mode != .verify {
             session.onNotice = { [weak self] notice in self?.receive(notice) }
-            session.onReady = { [weak self] in self?.refreshMappedKeys() }
+            session.onReady = { [weak self] in
+                self?.refreshMappedKeys()
+                self?.reopenSession()
+            }
             toasts.onDismiss = { [weak self] id in
                 self?.notices.dismiss(id)
                 self?.showNotices()
@@ -330,6 +334,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         updateOutlineWatch()
         if !look.breadcrumbs { editorView.showBreadcrumbs([], in: nil) }
         session.nativeScrollbars = look.scrollbars
+        session.sessionFile = look.sessions ? sessionFile : nil
         if !look.scrollbars { editorView.showScrollbars([]) }
         if !look.debugToolbar {
             _ = debugBar.show(DebugState())
@@ -1391,6 +1396,44 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         alert.beginSheetModal(for: window) { response in
             guard response == .alertFirstButtonReturn else { return }
             done(field.stringValue)
+        }
+    }
+
+    // MARK: - Sessions
+
+    /// The folder's session file, when this window was opened on a folder
+    /// with no files. Kept in PicoVim's own Application Support folder.
+    private lazy var sessionFile: String? = {
+        guard let folder = configuration.options.sessionFolder,
+            let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        else { return nil }
+        let root = support.appendingPathComponent("PicoVim/Sessions", isDirectory: true)
+        return SessionFiles.file(for: folder, in: root).path
+    }()
+
+    private var reopened = false
+
+    /// Once, after Neovim and the user's configuration have started.
+    private func reopenSession() {
+        guard !reopened, currentLook.sessions, let file = sessionFile,
+            FileManager.default.fileExists(atPath: file)
+        else { return }
+        reopened = true
+        let session = session
+        let folder = (configuration.options.sessionFolder.map { ($0 as NSString).lastPathComponent }) ?? "this folder"
+        Task { @MainActor [weak self] in
+            let result = await session.restoreSession(from: file)
+            guard let self else { return }
+            if !result.error.isEmpty {
+                self.report("Could not reopen the last session in \(folder): \(result.error)")
+            } else if result.files > 0, self.currentLook.notifications {
+                let noun = result.files == 1 ? "file" : "files"
+                self.receive(
+                    .notification(
+                        .init(
+                            message: "Reopened \(result.files) \(noun) from your last session in \(folder).",
+                            level: .info, title: "PicoVim")))
+            }
         }
     }
 
