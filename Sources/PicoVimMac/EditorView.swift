@@ -510,7 +510,8 @@ package final class EditorView: NSView {
     package override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard !demo, window?.firstResponder === self, event.type == .keyDown,
             event.modifierFlags.contains(.command),
-            case .notation(let keys) = KeyboardAdapter.stroke(event).route(nativeShortcuts: nativeShortcuts)
+            case .notation(let keys) = KeyboardAdapter.stroke(event).route(nativeShortcuts: nativeShortcuts),
+            !(nativeShortcuts && MenuKeys.claims(event, in: NSApp.mainMenu))
         else { return super.performKeyEquivalent(with: event) }
         guard commitComposition() else { return true }
         if !sendInput(keys) { NSSound.beep() }

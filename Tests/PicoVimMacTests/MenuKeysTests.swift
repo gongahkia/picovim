@@ -1,0 +1,42 @@
+import AppKit
+import PicoVimMac
+import Testing
+
+@MainActor
+struct MenuKeysTests {
+    // ANSI key codes, so the layout lookup sees the real key.
+    private let codes: [String: UInt16] = ["x": 7, "n": 45, "k": 40, "f": 3]
+
+    private func key(_ characters: String, _ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+        try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
+                characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: codes[characters.lowercased()] ?? 0))
+    }
+
+    @Test func onlyKeysAMenuItemOwnsLeaveNeovim() throws {
+        let bar = NSMenu()
+        let view = NSMenu(title: "View")
+        let top = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
+        top.submenu = view
+        bar.addItem(top)
+        view.addItem(withTitle: "Packages…", action: nil, keyEquivalent: "x").keyEquivalentModifierMask = [
+            .command, .shift,
+        ]
+        view.addItem(withTitle: "Notifications…", action: nil, keyEquivalent: "n").keyEquivalentModifierMask = [
+            .command, .option,
+        ]
+        view.addItem(withTitle: "Upper", action: nil, keyEquivalent: "K")
+        #expect(MenuKeys.claims(try key("X", [.command, .shift]), in: bar))
+        #expect(MenuKeys.claims(try key("n", [.command, .option]), in: bar))
+        #expect(MenuKeys.claims(try key("K", [.command, .shift]), in: bar))
+        // Same letter, different modifiers: Neovim's <D-x> and <D-n>.
+        #expect(!MenuKeys.claims(try key("x", .command), in: bar))
+        #expect(!MenuKeys.claims(try key("n", [.command, .shift]), in: bar))
+        #expect(!MenuKeys.claims(try key("f", .command), in: bar))
+        // A surface switched off has no item, so its key goes to Neovim.
+        view.items[0].isHidden = true
+        #expect(!MenuKeys.claims(try key("X", [.command, .shift]), in: bar))
+        #expect(!MenuKeys.claims(try key("x", [.command, .shift]), in: nil))
+    }
+}

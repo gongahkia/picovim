@@ -549,7 +549,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     }
 
     private func apply(_ next: Preferences) {
-        let shortcuts = preferences.commandKeys != next.commandKeys
+        let shortcuts =
+            preferences.commandKeys != next.commandKeys || preferences.nativeSurfaces != next.nativeSurfaces
         preferences = next
         preferences.save(to: .standard)
         PressAndHold.apply(holdToRepeat: next.holdToRepeat)
@@ -636,8 +637,14 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         command(edit, "Select All", .selectAll)
         let view = menu("View")
         item(view, "Command Palette…", #selector(showPalette(_:)), "p", [.command, .shift], target: self)
-        item(view, "Packages…", #selector(showPackages(_:)), "x", [.command, .shift], target: self)
-        item(view, "Notifications…", #selector(showNotifications(_:)), "n", [.command, .option], target: self)
+        // A surface switched off has no menu item, so its key goes to Neovim.
+        let surfaces = preferences.nativeSurfaces
+        if surfaces.contains(.packages) {
+            item(view, "Packages…", #selector(showPackages(_:)), "x", [.command, .shift], target: self)
+        }
+        if surfaces.contains(.notifications) {
+            item(view, "Notifications…", #selector(showNotifications(_:)), "n", [.command, .option], target: self)
+        }
         view.addItem(.separator())
         item(view, "Bigger", #selector(zoomIn(_:)), "=", target: self)
         item(view, "Smaller", #selector(zoomOut(_:)), "-", target: self)
