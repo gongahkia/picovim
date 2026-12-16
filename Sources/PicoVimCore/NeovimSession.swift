@@ -201,3 +201,13 @@ public final class NeovimSession: Sendable {
         }
     }
 }
+
+extension NeovimSession {
+    /// Runs a Lua expression in Neovim and returns it as text, for
+    /// measurement tools.
+    package func evaluate(lua expression: String) async throws -> String {
+        let reply = try await rpc.call("nvim_exec_lua", [.string("return tostring(\(expression))"), .array([])])
+        if case .string(let text) = reply { return text }
+        return ""
+    }
+}

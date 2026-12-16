@@ -182,6 +182,7 @@ A 2019 13-inch MacBook Pro (MacBookPro15,2): a quad-core Intel Core i5-8279U wit
 ```sh
 swift build -c release -j 2 && Scripts/bundle-macos
 Scripts/measure-macos            # probe runs, idle samples, search, app launches
+Scripts/measure-macos --plugins .toolchain/plugins   # adds the plugin-heavy profile
 PICOVIM_TRACE_LAUNCH=1 build/PicoVim.app/Contents/MacOS/picovim   # stage times on stderr
 ```
 
@@ -205,7 +206,18 @@ A Finder or Dock launch first reads the login shell's environment. On this machi
 
 **Go to File and Find in Files (`picovim-probe --search`, load 10).** Indexing 100,000 synthetic paths took 51 ms. Queries took 6.6 median and 13.8 p95. Before a score cutoff replaced the full sort, a one-letter query that matched every path took 34 p95. Listing this repository with `rg --files` took 20. Searching it took 23–32 for a rare word and 69 for `func` (1,200 matches). Both run off the main thread, and ripgrep runs outside Neovim.
 
-Not measured here: visible input-to-pixel latency, frame pacing during trackpad scroll, plugin-heavy profiles and multi-hour sessions. These still need Instruments on the reference Mac, as the plan below describes.
+**Plugin-heavy profile (`picovim-probe --heavy .toolchain/plugins 5`, load 15–23).** The probe sets up 21 pinned plugins the way an eager configuration does: catppuccin, lualine, bufferline, gitsigns, nvim-cmp with buffer and LuaSnip sources, indent-blankline, noice with nvim-notify, which-key, Comment, autopairs, todo-comments, flash, telescope and fidget, with numbers, relative numbers, cursorline and a sign column. It checks that ten of them loaded and that `v:errmsg` is empty. It then opens a 400-line Lua file, moves the cursor 100 lines down and back (scrolling), and types a line in Insert mode with completion running. Each sample waits for the frame whose cursor row shows the expected text, so a stale frame never counts. The bare profile runs the same workload with no configuration. Medians of five runs each:
+
+| | Bare | Plugin-heavy |
+| --- | ---: | ---: |
+| Launch to first flush (ms) | 111 | 503 |
+| Cursor move to flush, median / p95 (ms) | 0.82 / 1.36 | 1.12 / 2.58 |
+| Typed key to flush, median / p95 (ms) | 2.16 / 3.35 | 3.73 / 7.91 |
+| Neovim resident memory (MiB) | 15.5 | 33.7 |
+
+Headless Neovim with the same `init.lua` took 425–711 ms (median 516) to reach `NVIM STARTED` by `--startuptime`. The slowest piece is nvim-cmp's `require` at 47 ms. The 503 ms first flush is therefore Neovim's own plugin setup; the UI adds nothing that stands out at this load. lazy.nvim's lazy loading is what shortens it. Once started, the plugins add about 0.3 ms to a cursor move and 1.6 ms to a typed key, both well under one 60 Hz frame. `Scripts/measure-macos --plugins .toolchain/plugins` repeats this. A run at load 31 gave the same picture: 472 against 109 ms at startup, and 1.43 / 4.22 ms for a cursor move and a typed key.
+
+Not measured here: visible input-to-pixel latency, frame pacing during trackpad scroll, the app (rather than the probe) with a plugin-heavy profile, and multi-hour sessions. These still need Instruments on the reference Mac, as the plan below describes.
 
 ## Mac acceptance plan
 
