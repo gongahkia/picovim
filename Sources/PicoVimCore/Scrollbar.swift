@@ -134,6 +134,10 @@ extension NeovimSession {
         local channel, enabled = ...
         local api = vim.api
         local group = api.nvim_create_augroup('PicoVimScroll' .. channel, { clear = true })
+        -- A send already scheduled by an earlier call stays silent.
+        local key = '__picovim_scroll_' .. channel
+        _G[key] = (_G[key] or 0) + 1
+        local generation = _G[key]
         local function notify(payload) pcall(vim.rpcnotify, channel, 'picovim_scroll', payload) end
         if not enabled then return notify({ windows = {} }) end
 
@@ -196,6 +200,7 @@ extension NeovimSession {
         end
 
         local function send()
+          if _G[key] ~= generation then return end
           local plugin = aside()
           if plugin then return notify({ windows = {}, aside = plugin }) end
           -- A new search or :nohlsearch changes every buffer's matches.

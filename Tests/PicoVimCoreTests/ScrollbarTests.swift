@@ -21,11 +21,19 @@ struct ScrollbarTests {
     @Test func markersArriveBinnedAndScrollingGoesThroughNeovim() async throws {
         try await withEditor { editor in
             var notices = editor.notices.makeAsyncIterator()
-            func next(_ label: String) async -> ScrollSnapshot? {
-                while let notice = await notices.next() {
-                    if case .scroll(let snapshot) = notice { return snapshot }
+            // A snapshot from an earlier step can still be in flight, so wait
+            // for one that shows the step's effect, nudging Neovim for another.
+            func next(_ label: String, until done: (ScrollSnapshot) -> Bool = { _ in true }) async -> ScrollSnapshot? {
+                for _ in 0..<10 {
+                    var snapshot: ScrollSnapshot?
+                    while snapshot == nil, let notice = await notices.next() {
+                        if case .scroll(let found) = notice { snapshot = found }
+                    }
+                    guard let snapshot else { break }
+                    if done(snapshot) { return snapshot }
+                    _ = try? await editor.lua("vim.cmd('doautocmd CursorMoved')")
                 }
-                Issue.record("no scroll snapshot: \(label)")
+                Issue.record("no matching scroll snapshot: \(label)")
                 return nil
             }
             _ = try await editor.lua(
@@ -54,16 +62,25 @@ struct ScrollbarTests {
                   { lnum = 899, col = 0, severity = vim.diagnostic.severity.HINT, message = 'h' },
                 })
                 """)
-            guard let diagnosed = await next("diagnostics")?.windows.first else { return }
+            guard
+                let diagnosed = await next("diagnostics", until: { $0.windows.first?.diagnostics.contains(1) == true })?
+                    .windows.first
+            else { return }
             #expect(diagnosed.diagnostics[bin(10)] == 1 && diagnosed.diagnostics[bin(900)] == 4)
             #expect(diagnosed.diagnostics.filter { $0 != 0 }.count == 2)
 
             // A highlighted search marks its lines; :nohlsearch clears them.
             _ = try await editor.lua("vim.fn.setreg('/', 'needle') vim.v.hlsearch = 1 vim.cmd('doautocmd CursorMoved')")
-            guard let searched = await next("search")?.windows.first else { return }
+            guard
+                let searched = await next("search", until: { $0.windows.first?.search.contains(1) == true })?.windows
+                    .first
+            else { return }
             #expect(searched.search[bin(500)] == 1 && searched.search.filter { $0 != 0 }.count == 1)
             _ = try await editor.lua("vim.v.hlsearch = 0 vim.cmd('doautocmd CursorMoved')")
-            guard let cleared = await next("nohlsearch")?.windows.first else { return }
+            guard
+                let cleared = await next("nohlsearch", until: { $0.windows.first?.search.contains(1) == false })?
+                    .windows.first
+            else { return }
             #expect(cleared.search.allSatisfy { $0 == 0 })
 
             // Gitsigns hunks, read through its API when it is loaded.
@@ -75,13 +92,17 @@ struct ScrollbarTests {
                 end }
                 vim.api.nvim_exec_autocmds('User', { pattern = 'GitSignsUpdate', data = { buffer = vim.api.nvim_get_current_buf() } })
                 """)
-            guard let hunks = await next("gitsigns")?.windows.first else { return }
+            guard
+                let hunks = await next("gitsigns", until: { $0.windows.first?.git.contains(1) == true })?.windows.first
+            else { return }
             #expect(hunks.git[bin(100)] == 1 && hunks.git[bin(700)] == 2)
 
             // Dragging the thumb scrolls through Neovim, and the next snapshot says so.
             try await editor.scroll(window: window.window, toTop: 400)
             _ = try await editor.lua("vim.cmd('doautocmd WinScrolled')")
-            guard let scrolled = await next("scroll")?.windows.first else { return }
+            guard let scrolled = await next("scroll", until: { $0.windows.first?.top == 400 })?.windows.first else {
+                return
+            }
             #expect(scrolled.top == 400 && scrolled.bottom >= 400)
             #expect(try await editor.lua("return vim.fn.line('w0')") == .int(400))
             // The cursor came into the new view, past 'scrolloff'.
@@ -90,11 +111,11 @@ struct ScrollbarTests {
 
             // A scrollbar plugin takes over: nothing is drawn.
             _ = try await editor.lua("package.loaded.satellite = {} vim.cmd('doautocmd CursorMoved')")
-            guard let aside = await next("aside") else { return }
+            guard let aside = await next("aside", until: { !$0.asideFor.isEmpty }) else { return }
             #expect(aside.windows.isEmpty && aside.asideFor == "satellite.nvim")
 
             try await editor.watchScrollbars(enabled: false)
-            guard let stopped = await next("stop") else { return }
+            guard let stopped = await next("stop", until: { $0.windows.isEmpty && $0.asideFor.isEmpty }) else { return }
             #expect(stopped.windows.isEmpty && stopped.asideFor == "")
             let channel = editor.capabilities.channel
             #expect(
