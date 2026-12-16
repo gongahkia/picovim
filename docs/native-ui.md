@@ -59,7 +59,7 @@ Not native: the command line, the completion menu and the message area as a whol
 | Gitsigns, vim-fugitive, diffview, lazygit | Source Control: changed files, stage and unstage, commit | Repository state lives outside the buffer, and GUI users expect a changes list | **Built 16 December 2026** (⌃⌘G). File status, stage, unstage and commit run `git` in the repository holding Neovim's working directory. Diffs open in Vim's diff mode: through gitsigns' `diffthis` when the user set gitsigns up, otherwise against the index (or HEAD for a staged file) in a read-only buffer. Hunk buttons appear only when gitsigns is loaded and call its own functions. Nothing is discarded from the panel |
 | nvim-dap with nvim-dap-ui | Debug toolbar: continue, step over, in and out, stop | Stepping is a run of single keys you must remember; dap-ui's panels stay in the grid | **Built 16 December 2026**. A bar appears while a session runs and calls nvim-dap's own functions; it follows sessions through nvim-dap's listeners (keyed per window, removed when switched off) and finds a lazily loaded nvim-dap with a one-second timer that stops once it is found. No function keys are claimed, so the user's dap mappings and nvim-dap-ui keep working |
 | nvim-tree, Neo-tree, Oil | A file sidebar outside the grid | Familiar from other editors | **Built 16 December 2026** as the sidebar (⌘B): the grid gives up columns, and the sidebar is hidden until toggled. The plugins keep working in the grid, and with the surface off ⌘B goes to your mapping |
-| Telescope, fzf-lua, Snacks picker | None | A native picker would replace pickers users configured, with their sources and actions | Not planned. Go to File covers the basic need |
+| Telescope, fzf-lua, Snacks picker | Native picker list over the plugin's own results | Users want a native list and preview, and the owner accepts replacing the grid picker | Planned 17 December 2026 as [running to-do](#running-to-do-17-december-2026) item 12. The plugin keeps its sources, actions and mappings |
 | nvim-notify, noice, fidget | None | They are the user's choice of message UI | Not planned. PicoVim's own notifications stand aside for them |
 | trouble.nvim | None beyond Problems | Problems reads the same diagnostics from Neovim | Not planned |
 | packer.nvim | None | Its repository says it is unmaintained; lazy.nvim and `vim.pack` replaced it | Not planned |
@@ -107,8 +107,16 @@ Agreed with the owner on 17 December 2026 as a list to work through, not yet sta
 | 9 | TODOs in Problems | Bucket 2 (todo-comments) | A section listing TODO, FIXME and the like across the project with the existing project search, using todo-comments' keywords when it is loaded |
 | 10 | Distribution | Groundwork | See below |
 | 11 | Housekeeping | Groundwork | Relax `ShellEnvironmentTests.aNonInteractiveCaptureSkipsDashI`'s timeout (it timed out once under heavy load); open a pull request into `main` once the owner wants one |
+| 12 | Native pickers for Telescope, fzf-lua and Snacks | Bucket 2 | The owner reopened this on 17 December 2026: replacing the grid picker is fine. Draw the plugin's own results in a native list with a preview, while its sources, actions and the user's mappings stay in charge. Needs a hook into each picker's result and selection flow; prototype with one picker first |
+| 13 | Marks and registers viewer | Bucket 1 | `getmarklist()` and `getreg()`: see what each mark and register holds, jump to a mark, paste a register |
+| 14 | Jump list and recent files switcher | Bucket 1 | `getjumplist()`, `v:oldfiles` and the buffer list behind a held-key switcher, like ⌘Tab for files |
+| 15 | Spelling panel | Bucket 1 | Every misspelling in the buffer (`spellbadword()` walked over the text) with `spellsuggest()` fixes and Add to Dictionary (`zg`) |
+| 16 | Harpoon | Bucket 2 | Show Harpoon's pinned files as native tabs or a strip, switch with a key, reorder by dragging; Harpoon's own list stays the source |
+| 17 | Trouble inside Problems | Bucket 2 | When trouble.nvim is loaded, offer its modes (symbols, LSP references, quickfix) as Problems sections, reading Trouble's own sources |
+| 18 | Commit composer and history for Neogit and fugitive | Bucket 2, partly bucket 1 | A native commit message editor and a log view beside Source Control, using Neogit or fugitive when loaded and plain `git` otherwise |
+| 19 | Debug variables and call stack | Bucket 2 (nvim-dap) | Native panels beside the existing debug toolbar, reading nvim-dap's session scopes and frames; stand aside for dap-ui's panels when open |
 
-Still not planned: a native picker, a which-key panel, a native completion menu.
+Already built, so not listed again: a quickfix and location list panel (Problems lists both). Still not planned: a which-key panel (the UI protocol does not expose the keys Neovim is waiting for), a native completion menu, and a native diagnostic hover (decided earlier above; open to revisit).
 
 ## Done means
 
