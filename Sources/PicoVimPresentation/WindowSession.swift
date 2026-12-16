@@ -407,6 +407,25 @@ package final class WindowSession {
         do { return try await editor.workspaceSymbols(query) } catch { return SymbolResult(error: "\(error)") }
     }
 
+    /// Starts or stops the Outline sidebar's `picovim_outline` reports.
+    package func watchOutline(_ enabled: Bool) {
+        guard phase == .running, let editor else { return }
+        Task { try? await editor.watchOutline(enabled: enabled) }
+    }
+
+    /// Loaded buffers with unsaved changes at or under `path`, or nil when
+    /// Neovim cannot say, so the caller refuses rather than risk an edit.
+    package func modifiedBuffers(under path: String) async -> [String]? {
+        guard phase == .running, let editor else { return nil }
+        return try? await editor.modifiedBuffers(under: path)
+    }
+
+    /// Points loaded buffers at a file or folder's new place after a move.
+    package func followMove(from old: String, to new: String) async {
+        guard phase == .running, let editor else { return }
+        _ = try? await editor.followMove(from: old, to: new)
+    }
+
     package func references() async -> ReferenceResult {
         guard phase == .running, let editor else { return ReferenceResult(error: "Neovim is not ready") }
         do { return try await editor.references() } catch { return ReferenceResult(error: "\(error)") }

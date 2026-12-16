@@ -2,19 +2,24 @@
 /// language server changed (ask for symbols again), or only the cursor moved.
 package struct OutlineEvent: Equatable, Sendable {
     package let changed: Bool
+    /// A buffer was written, so Git marks and the file list may be stale.
+    package let wrote: Bool
     /// 0-based cursor line in the window being edited.
     package let line: Int
     package let buffer: Int
 
-    package init(changed: Bool, line: Int, buffer: Int) {
+    package init(changed: Bool, wrote: Bool = false, line: Int, buffer: Int) {
         self.changed = changed
+        self.wrote = wrote
         self.line = line
         self.buffer = buffer
     }
 
     init?(_ info: [String: Value]) {
         guard case .int(let line)? = info["line"], case .int(let buffer)? = info["buffer"] else { return nil }
-        self.init(changed: info["changed"] == .bool(true), line: Int(clamping: line), buffer: Int(clamping: buffer))
+        self.init(
+            changed: info["changed"] == .bool(true), wrote: info["wrote"] == .bool(true), line: Int(clamping: line),
+            buffer: Int(clamping: buffer))
     }
 }
 
@@ -99,28 +104,30 @@ extension NeovimSession {
         local group = api.nvim_create_augroup('PicoVimOutline' .. channel, { clear = true })
         if not enabled then return end
         local timers = {}
-        local function send(changed)
+        -- kind is 'changed', 'wrote' (also a change) or 'cursor'.
+        local function send(kind)
           if api.nvim_win_get_config(0).relative ~= '' then return end
           pcall(vim.rpcnotify, channel, 'picovim_outline', {
-            changed = changed, line = api.nvim_win_get_cursor(0)[1] - 1, buffer = api.nvim_get_current_buf(),
+            changed = kind ~= 'cursor', wrote = kind == 'wrote',
+            line = api.nvim_win_get_cursor(0)[1] - 1, buffer = api.nvim_get_current_buf(),
           })
         end
         -- One report per burst, on a timer per kind.
-        local function later(changed, delay)
-          local key = changed and 'changed' or 'cursor'
-          if timers[key] then return end
-          timers[key] = true
+        local function later(kind, delay)
+          if timers[kind] then return end
+          timers[kind] = true
           vim.defer_fn(function()
-            timers[key] = nil
-            send(changed)
+            timers[kind] = nil
+            send(kind)
           end, delay)
         end
-        api.nvim_create_autocmd({ 'BufEnter', 'BufWritePost', 'LspAttach', 'TextChanged', 'InsertLeave' }, {
-          group = group, callback = function() later(true, 400) end,
+        api.nvim_create_autocmd({ 'BufEnter', 'LspAttach', 'TextChanged', 'InsertLeave' }, {
+          group = group, callback = function() later('changed', 400) end,
         })
+        api.nvim_create_autocmd('BufWritePost', { group = group, callback = function() later('wrote', 100) end })
         api.nvim_create_autocmd({ 'CursorMoved', 'CursorMovedI' }, {
-          group = group, callback = function() later(false, 120) end,
+          group = group, callback = function() later('cursor', 120) end,
         })
-        send(true)
+        send('changed')
         """#
 }
