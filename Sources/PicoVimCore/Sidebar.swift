@@ -102,11 +102,15 @@ extension NeovimSession {
         local channel, enabled = ...
         local api = vim.api
         local group = api.nvim_create_augroup('PicoVimOutline' .. channel, { clear = true })
+        -- A report already scheduled by an earlier call stays silent.
+        local key = '__picovim_outline_' .. channel
+        _G[key] = (_G[key] or 0) + 1
+        local generation = _G[key]
         if not enabled then return end
         local timers = {}
         -- kind is 'changed', 'wrote' (also a change) or 'cursor'.
         local function send(kind)
-          if api.nvim_win_get_config(0).relative ~= '' then return end
+          if _G[key] ~= generation or api.nvim_win_get_config(0).relative ~= '' then return end
           pcall(vim.rpcnotify, channel, 'picovim_outline', {
             changed = kind ~= 'cursor', wrote = kind == 'wrote',
             line = api.nvim_win_get_cursor(0)[1] - 1, buffer = api.nvim_get_current_buf(),
