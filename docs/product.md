@@ -29,6 +29,7 @@ Set `PICOVIM_COMMAND_KEYS=neovim` before launching to send Command chords to map
 | ⇧⌘N | Open another window with its own Neovim, in the front window's folder and environment. |
 | ⌘+ / ⌘− / ⌘0, pinch | Zoom the front window's font by a point, or reset it. The text scales smoothly from its old size and Neovim's grid resizes to fit. A trackpad pinch zooms a point per step. |
 | ⇧⌘P | Open the [command palette](#command-palette). Also in **View ▸ Command Palette…**. |
+| ⌥⌘N | Open the [notification history](#notifications-and-progress). Also in **View ▸ Notifications…**. |
 | ⇧⌘X | Open [Packages](#packages). Also in **View ▸ Packages…** and the palette. |
 | ⌃⌘F / ⌘, | Enter full screen, or open Settings. |
 
@@ -57,6 +58,16 @@ PicoVim refuses Neovim options that would replace the embedded UI, such as `--he
 - **Any Ex command.** Start with `:` to run a command line. Neovim's own completion fills the list and Tab accepts the chosen line.
 
 Commands run as if typed. Errors appear as one line in Neovim's message area.
+
+## Notifications and progress
+
+Neovim's own `vim.notify` appears as a native toast at the top right instead of in the message line. A multi-line message never waits for Enter, a later message no longer hides an earlier one, and a repeat counts up (×3) instead of stacking. Errors stay 10 seconds, warnings 7 and other notices 4, longer for long text; a pointer resting on a toast holds it. Debug and trace go to the history only. VoiceOver announces warnings and errors.
+
+Progress appears in the title bar beside the window title: a bar when the task reports a percentage, otherwise a spinner, then a tick when it finishes. It comes from Neovim 0.12's progress messages (`vim.pack`, `:checkhealth`, and any plugin using them) and from language servers (`LspProgress`, 0.10 and later). Neovim still prints its own progress line in the message area.
+
+⌥⌘N, a click on a toast or a click on the progress opens the history: every notification this window received, with its time, running tasks above, ⌘C to copy a message, **Clear**, and **Show :messages** for Neovim's own history.
+
+PicoVim stands aside for what you installed: nvim-notify and noice keep `vim.notify`, and fidget and noice keep progress. Turn native notifications off in **Settings ▸ General** to give `vim.notify` back to Neovim; messages then appear in the grid and in `:messages` as usual.
 
 ## Packages
 

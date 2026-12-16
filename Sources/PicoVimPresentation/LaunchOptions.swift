@@ -234,6 +234,9 @@ package struct Preferences: Equatable, Sendable {
     package var shellEnvironment = true
     package var openFiles = OpenTarget.newWindow
     package var quitWithLastWindow = true
+    /// Show Neovim's own `vim.notify` as native notifications. Plugins such as
+    /// nvim-notify and noice take precedence either way.
+    package var nativeNotifications = true
     /// Regular, or a heavier or lighter face of the same family.
     package var fontWeight = FontWeight.regular
     /// Space between the grid and the window edge, in points.
@@ -306,6 +309,9 @@ package struct Preferences: Equatable, Sendable {
         if defaults.object(forKey: Stored.quitWithLastWindow) != nil {
             quitWithLastWindow = defaults.bool(forKey: Stored.quitWithLastWindow)
         }
+        if defaults.object(forKey: Stored.nativeNotifications) != nil {
+            nativeNotifications = defaults.bool(forKey: Stored.nativeNotifications)
+        }
         if let value = defaults.string(forKey: Stored.fontWeight).flatMap(FontWeight.init) { fontWeight = value }
         func number(_ key: String, in range: ClosedRange<Double>) -> Double? {
             guard defaults.object(forKey: key) != nil else { return nil }
@@ -336,6 +342,7 @@ package struct Preferences: Equatable, Sendable {
         defaults.set(shellEnvironment, forKey: Stored.shellEnvironment)
         defaults.set(openFiles.rawValue, forKey: Stored.openFiles)
         defaults.set(quitWithLastWindow, forKey: Stored.quitWithLastWindow)
+        defaults.set(nativeNotifications, forKey: Stored.nativeNotifications)
         defaults.set(fontWeight.rawValue, forKey: Stored.fontWeight)
         defaults.set(padding, forKey: Stored.padding)
         defaults.set(opacity, forKey: Stored.opacity)
@@ -371,6 +378,7 @@ package struct Preferences: Equatable, Sendable {
         static let shellEnvironment = "ShellEnvironment"
         static let openFiles = "OpenFiles"
         static let quitWithLastWindow = "QuitWithLastWindow"
+        static let nativeNotifications = "NativeNotifications"
         static let fontWeight = "FontWeight"
         static let padding = "Padding"
         static let opacity = "Opacity"

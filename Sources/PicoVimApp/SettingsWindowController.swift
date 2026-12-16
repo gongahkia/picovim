@@ -17,6 +17,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         checkboxWithTitle: "Read PATH and variables from the login shell", target: nil, action: nil)
     private let openFiles = NSPopUpButton()
     private let quitLast = NSButton(checkboxWithTitle: "Quit when the last window closes", target: nil, action: nil)
+    private let notifications = NSButton(
+        checkboxWithTitle: "Show Neovim notifications as native toasts", target: nil, action: nil)
     private let optionMeta = NSPopUpButton()
     private let weight = NSPopUpButton()
     private let padding = NSTextField()
@@ -79,6 +81,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         shell.state = preferences.shellEnvironment ? .on : .off
         openFiles.selectItem(withTitle: Self.openLabels[preferences.openFiles] ?? "")
         quitLast.state = preferences.quitWithLastWindow ? .on : .off
+        notifications.state = preferences.nativeNotifications ? .on : .off
         optionMeta.selectItem(withTitle: Self.optionLabels[preferences.optionKey] ?? "")
         weight.selectItem(withTitle: preferences.fontWeight.rawValue.capitalized)
         padding.doubleValue = preferences.padding
@@ -149,7 +152,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         backgroundWell.widthAnchor.constraint(equalToConstant: 44).isActive = true
         let ghostty = NSButton(title: "Import from Ghostty", target: self, action: #selector(importGhostty(_:)))
         for control in [
-            font, tabs, commandKeys, openFiles, shell, quitLast, sizeStepper, optionMeta, weight, padding,
+            font, tabs, commandKeys, openFiles, shell, quitLast, notifications, sizeStepper, optionMeta, weight,
+            padding,
             paddingStepper, opacity, blur, useBackground, backgroundWell, animate, speed, trail,
         ] as [NSControl] {
             control.target = self
@@ -205,6 +209,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             [empty, note("Applies when PicoVim starts from Finder or the Dock.")],
             [label("Open files in:"), openFiles],
             [label("Windows:"), quitLast],
+            [label("Notifications:"), notifications],
+            [empty, note("nvim-notify and noice take precedence when installed.")],
             [empty, note("Tab, Neovim and environment changes apply to new windows.")],
         ])
         ghosttyNote.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -262,6 +268,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         next.neovimPath = neovim.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         next.shellEnvironment = shell.state == .on
         next.quitWithLastWindow = quitLast.state == .on
+        next.nativeNotifications = notifications.state == .on
         next.optionKey = selected(optionMeta, Self.optionLabels, next.optionKey)
         next.fontWeight = Preferences.FontWeight(rawValue: weight.titleOfSelectedItem?.lowercased() ?? "") ?? .regular
         let gap = (sender as? NSStepper) === paddingStepper ? paddingStepper.doubleValue : padding.doubleValue

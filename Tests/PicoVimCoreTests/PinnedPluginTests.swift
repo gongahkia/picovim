@@ -6,6 +6,9 @@ import Testing
 @testable import PicoVimCore
 
 private let pluginRoot = ProcessInfo.processInfo.environment["PICOVIM_PLUGIN_ROOT"]
+/// A comma-separated subset, such as `notify,fidget`, for a focused run.
+private let pluginOnly = ProcessInfo.processInfo.environment["PICOVIM_PLUGIN_ONLY"]?.split(separator: ",").map(
+    String.init)
 
 @Suite(.serialized, .enabled(if: pluginRoot != nil, "Run Scripts/verify-plugins to fetch the pinned test sources"))
 struct PinnedPluginTests {
@@ -16,7 +19,7 @@ struct PinnedPluginTests {
             markdown, packages
     }
 
-    @Test(arguments: Scenario.allCases)
+    @Test(arguments: Scenario.allCases.filter { pluginOnly?.contains($0.rawValue) ?? true })
     func interaction(_ scenario: Scenario) async throws {
         let root = try #require(pluginRoot)
         try #require(root.hasPrefix("/"))
@@ -58,6 +61,36 @@ struct PinnedPluginTests {
                 throw error
             }
         }
+    }
+
+    /// With nvim-notify, noice or fidget loaded, PicoVim's notice observer
+    /// leaves `vim.notify` to the plugin and sends nothing. nvim-notify does
+    /// not show progress, so there PicoVim still does (`progress: false`).
+    private func picoVimStandsAside(_ editor: NeovimSession, progress: Bool = true) async throws {
+        try await editor.watchNotices(notifications: true)
+        _ = try await editor.lua(
+            """
+            if not package.loaded.fidget then vim.notify('PicoVim aside check') end
+            if \(progress) then
+              vim.api.nvim_exec_autocmds('LspProgress', { pattern = 'begin', data = { client_id = 1,
+                params = { token = 'aside', value = { kind = 'begin', title = 'Aside' } } } })
+            end
+            """)
+        let notices = editor.notices
+        let received = await withTaskGroup(of: EditorNotice?.self) { group in
+            group.addTask {
+                var iterator = notices.makeAsyncIterator()
+                return await iterator.next()
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(1))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+        #expect(received == nil, "PicoVim must stand aside for the configured plugin")
     }
 
     /// The first package snapshot within 15 seconds that satisfies `predicate`.
@@ -459,6 +492,7 @@ struct PinnedPluginTests {
             }
             return
         case .notify:
+            try await picoVimStandsAside(editor, progress: false)
             _ = try await editor.lua("vim.notify('Pico notice', vim.log.levels.INFO, {title = 'Pico'})")
             // The fade animation ends with the message fully drawn in a float.
             _ = try await nextMatch(in: editor.frames, "notification") { $0.contains("Pico notice") }
@@ -467,6 +501,7 @@ struct PinnedPluginTests {
             _ = try await nextMatch(in: editor.frames, "notification dismissed") { !$0.contains("Pico notice") }
             return
         case .noice:
+            try await picoVimStandsAside(editor)
             // noice draws the command line in its own popup through vim.ui_attach.
             try await editor.input(":")
             _ = try await nextMatch(in: editor.frames, "noice command line") { $0.contains("Cmdline") }
@@ -482,6 +517,7 @@ struct PinnedPluginTests {
             _ = try await nextMatch(in: editor.frames, "noice dismissed") { !$0.contains("pico noice") }
             return
         case .fidget:
+            try await picoVimStandsAside(editor)
             _ = try await editor.lua("require('fidget').notify('Pico fidget', vim.log.levels.INFO)")
             let note = try await nextMatch(in: editor.frames, "fidget notification") { $0.contains("Pico fidget") }
             // Fidget's window has 'winblend' 100. Without multigrid Neovim blends

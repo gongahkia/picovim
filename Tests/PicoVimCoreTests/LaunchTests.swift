@@ -93,6 +93,7 @@ struct PreferencesTests {
         custom.shellEnvironment = false
         custom.openFiles = .frontWindow
         custom.quitWithLastWindow = false
+        custom.nativeNotifications = false
         custom.save(to: defaults)
         #expect(Preferences(defaults) == custom)
         defaults.set(400.0, forKey: "FontSize")

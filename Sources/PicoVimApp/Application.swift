@@ -234,7 +234,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     private func look(_ preferences: Preferences) -> WindowLook {
         WindowLook(
             cursorMotion: preferences.cursorMotion, opacity: preferences.opacity, blur: preferences.blur,
-            background: preferences.backgroundRGB, optionKey: preferences.optionKey)
+            background: preferences.backgroundRGB, optionKey: preferences.optionKey,
+            notifications: preferences.nativeNotifications)
     }
 
     @discardableResult
@@ -453,6 +454,15 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         editor.togglePalette(appEntries: paletteEntries())
     }
 
+    @objc func showNotifications(_ sender: Any?) {
+        guard let editor = paletteEditor else {
+            NSSound.beep()
+            return
+        }
+        editor.window?.makeKeyAndOrderFront(nil)
+        editor.toggleNotifications()
+    }
+
     @objc func showPackages(_ sender: Any?) {
         guard let editor = paletteEditor else {
             NSSound.beep()
@@ -621,6 +631,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         let view = menu("View")
         item(view, "Command Palette…", #selector(showPalette(_:)), "p", [.command, .shift], target: self)
         item(view, "Packages…", #selector(showPackages(_:)), "x", [.command, .shift], target: self)
+        item(view, "Notifications…", #selector(showNotifications(_:)), "n", [.command, .option], target: self)
         view.addItem(.separator())
         item(view, "Bigger", #selector(zoomIn(_:)), "=", target: self)
         item(view, "Smaller", #selector(zoomOut(_:)), "-", target: self)
