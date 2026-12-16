@@ -90,6 +90,26 @@ Alongside the surfaces, and outside the two buckets:
 - **Measure the app, not only the probe,** with the plugin-heavy profile, and run a one-hour soak that samples memory to catch growth.
 - **Distribution.** Bundle the dependency notices in the app, add a release script that builds, signs and zips or makes a disk image, and prepare notarization so it runs once the owner provides a Developer ID. The account, the channel (a download, Homebrew) and the timing are the owner's decisions.
 
+## Running to-do (17 December 2026)
+
+Agreed with the owner on 17 December 2026 as a list to work through, not yet started. Every feature belongs to one of the two buckets above; the rest is groundwork.
+
+| # | Item | Kind | Notes |
+| --- | --- | --- | --- |
+| 1 | Manual checks | Groundwork | The owner works through [manual checks](manual-checks.md); fix what Findings lists first |
+| 2 | App measurements and one-hour memory soak | Groundwork | The owner's plan for the morning of 17 December, with the plugin-heavy profile |
+| 3 | A user-facing plugin page, linked from the README | Groundwork | Per plugin: does it work, what PicoVim adds on top, what PicoVim stands aside for. Gathers [plugins.md](plugins.md), [testing](testing.md#plugin-compatibility) and the tables above; refresh the bucket 2 table while at it |
+| 4 | Pin and test the plugins PicoVim stands aside for | Groundwork (protects both buckets) | satellite.nvim, nvim-scrollbar, nvim-scrollview, persistence.nvim, auto-session, nvim-navic with barbecue or dropbar, git-blame.nvim, markdown-preview.nvim, peek.nvim, render-markdown.nvim. Tests now only fake their presence; prove each real plugin, lazily loaded too, makes PicoVim step aside. Also finish the queue's markdown-preview and md-headers |
+| 5 | Native right-click menu | Bucket 1 | Cut, Copy, Paste, Go to Definition, Find References, Rename, Code Actions through Neovim's own functions, and spelling suggestions (`spellsuggest`) on a misspelled word |
+| 6 | Undo history panel | Bucket 1 | Neovim's own `undotree()`: a time-ordered list to step back and forth through; stands aside for undotree |
+| 7 | Format Document | Bucket 1, with a bucket 2 side | `vim.lsp.buf.format()`, or conform.nvim's `format()` when it is loaded |
+| 8 | Git change actions from the scrollbar | Bucket 2 (gitsigns) | Clicking a change mark previews the hunk in a popover with Stage and Reset, calling gitsigns itself |
+| 9 | TODOs in Problems | Bucket 2 (todo-comments) | A section listing TODO, FIXME and the like across the project with the existing project search, using todo-comments' keywords when it is loaded |
+| 10 | Distribution | Groundwork | See below |
+| 11 | Housekeeping | Groundwork | Relax `ShellEnvironmentTests.aNonInteractiveCaptureSkipsDashI`'s timeout (it timed out once under heavy load); open a pull request into `main` once the owner wants one |
+
+Still not planned: a native picker, a which-key panel, a native completion menu.
+
 ## Done means
 
 A surface is done when its snapshot or observer has live tests against a real Neovim (with stub modules where the plugin needs a network), its model has unit tests, the view has been checked on the MacBook with screenshots or pixel reads, the palette and menu reach it, and [product](product.md), [architecture](architecture.md) and the [handoff](handoff.md) describe it.
