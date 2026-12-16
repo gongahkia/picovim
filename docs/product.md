@@ -95,6 +95,7 @@ On the first launch with no saved appearance, PicoVim reads Ghostty's configurat
 | Environment | Read the login shell's environment for Finder and Dock launches. |
 | Open files in | A new window or the front window, for Finder opens. |
 | Quit when the last window closes | Otherwise the app stays open with its menus. Clicking the Dock icon opens a window. |
+| Held keys | Holding a key repeats it at the system's key-repeat rate, so holding `j` keeps moving down. macOS would otherwise open its accent menu on a held letter and stop repeating. PicoVim changes this for its own process only, without writing to your defaults. Clear **Settings ▸ General ▸ Hold a key to repeat it** to get the accent menu back. |
 | Option key | By default Option types special characters and dead keys. Left, right or both Option keys can instead send `<M-x>` to Neovim, as Ghostty's `macos-option-as-alt` does. |
 | Weight and padding | The fallback font's weight, and the space around the grid in points. |
 | Opacity and blur | Below 100%, cells using Neovim's default background let the desktop show through, optionally blurred. Highlighted cells stay opaque. |

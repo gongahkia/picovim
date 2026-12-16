@@ -17,6 +17,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         checkboxWithTitle: "Read PATH and variables from the login shell", target: nil, action: nil)
     private let openFiles = NSPopUpButton()
     private let quitLast = NSButton(checkboxWithTitle: "Quit when the last window closes", target: nil, action: nil)
+    private let holdToRepeat = NSButton(
+        checkboxWithTitle: "Hold a key to repeat it (instead of the accent menu)", target: nil, action: nil)
     private let notifications = NSButton(
         checkboxWithTitle: "Show Neovim notifications as native toasts", target: nil, action: nil)
     private let optionMeta = NSPopUpButton()
@@ -82,6 +84,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         openFiles.selectItem(withTitle: Self.openLabels[preferences.openFiles] ?? "")
         quitLast.state = preferences.quitWithLastWindow ? .on : .off
         notifications.state = preferences.nativeNotifications ? .on : .off
+        holdToRepeat.state = preferences.holdToRepeat ? .on : .off
         optionMeta.selectItem(withTitle: Self.optionLabels[preferences.optionKey] ?? "")
         weight.selectItem(withTitle: preferences.fontWeight.rawValue.capitalized)
         padding.doubleValue = preferences.padding
@@ -152,7 +155,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         backgroundWell.widthAnchor.constraint(equalToConstant: 44).isActive = true
         let ghostty = NSButton(title: "Import from Ghostty", target: self, action: #selector(importGhostty(_:)))
         for control in [
-            font, tabs, commandKeys, openFiles, shell, quitLast, notifications, sizeStepper, optionMeta, weight,
+            font, tabs, commandKeys, openFiles, shell, quitLast, notifications, holdToRepeat, sizeStepper, optionMeta,
+            weight,
             padding,
             paddingStepper, opacity, blur, useBackground, backgroundWell, animate, speed, trail,
         ] as [NSControl] {
@@ -211,6 +215,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             [label("Windows:"), quitLast],
             [label("Notifications:"), notifications],
             [empty, note("nvim-notify and noice take precedence when installed.")],
+            [label("Keys:"), holdToRepeat],
             [empty, note("Tab, Neovim and environment changes apply to new windows.")],
         ])
         ghosttyNote.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -269,6 +274,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         next.shellEnvironment = shell.state == .on
         next.quitWithLastWindow = quitLast.state == .on
         next.nativeNotifications = notifications.state == .on
+        next.holdToRepeat = holdToRepeat.state == .on
         next.optionKey = selected(optionMeta, Self.optionLabels, next.optionKey)
         next.fontWeight = Preferences.FontWeight(rawValue: weight.titleOfSelectedItem?.lowercased() ?? "") ?? .regular
         let gap = (sender as? NSStepper) === paddingStepper ? paddingStepper.doubleValue : padding.doubleValue

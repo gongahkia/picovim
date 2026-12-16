@@ -151,6 +151,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         if launched { open(paths) } else { pendingOpens += paths }
     }
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Before any text input context reads it.
+        PressAndHold.apply(holdToRepeat: preferences.holdToRepeat)
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMenus()
         if #available(macOS 14.0, *) {
@@ -547,6 +552,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         let shortcuts = preferences.commandKeys != next.commandKeys
         preferences = next
         preferences.save(to: .standard)
+        PressAndHold.apply(holdToRepeat: next.holdToRepeat)
         for controller in controllers {
             guard !controller.configuration.options.mode.isolated else {
                 if controller.configuration.options.mode != .verify {

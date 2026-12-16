@@ -237,6 +237,9 @@ package struct Preferences: Equatable, Sendable {
     /// Show Neovim's own `vim.notify` as native notifications. Plugins such as
     /// nvim-notify and noice take precedence either way.
     package var nativeNotifications = true
+    /// Holding a key repeats it, as Vim users expect (`jjjj`), instead of
+    /// opening the macOS accent menu.
+    package var holdToRepeat = true
     /// Regular, or a heavier or lighter face of the same family.
     package var fontWeight = FontWeight.regular
     /// Space between the grid and the window edge, in points.
@@ -309,6 +312,9 @@ package struct Preferences: Equatable, Sendable {
         if defaults.object(forKey: Stored.quitWithLastWindow) != nil {
             quitWithLastWindow = defaults.bool(forKey: Stored.quitWithLastWindow)
         }
+        if defaults.object(forKey: Stored.holdToRepeat) != nil {
+            holdToRepeat = defaults.bool(forKey: Stored.holdToRepeat)
+        }
         if defaults.object(forKey: Stored.nativeNotifications) != nil {
             nativeNotifications = defaults.bool(forKey: Stored.nativeNotifications)
         }
@@ -343,6 +349,7 @@ package struct Preferences: Equatable, Sendable {
         defaults.set(openFiles.rawValue, forKey: Stored.openFiles)
         defaults.set(quitWithLastWindow, forKey: Stored.quitWithLastWindow)
         defaults.set(nativeNotifications, forKey: Stored.nativeNotifications)
+        defaults.set(holdToRepeat, forKey: Stored.holdToRepeat)
         defaults.set(fontWeight.rawValue, forKey: Stored.fontWeight)
         defaults.set(padding, forKey: Stored.padding)
         defaults.set(opacity, forKey: Stored.opacity)
@@ -379,6 +386,7 @@ package struct Preferences: Equatable, Sendable {
         static let openFiles = "OpenFiles"
         static let quitWithLastWindow = "QuitWithLastWindow"
         static let nativeNotifications = "NativeNotifications"
+        static let holdToRepeat = "HoldToRepeat"
         static let fontWeight = "FontWeight"
         static let padding = "Padding"
         static let opacity = "Opacity"
