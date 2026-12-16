@@ -104,6 +104,8 @@ printf '%s\n' "$bin/picovim"
 
 ## Desktop checklist
 
+For the native panels and the work since this checklist was written, use [manual checks](manual-checks.md), which follows a normal day of use.
+
 Run the demo, then interactive smoke. Record each item as passed, failed or untested in the [session record](handoff.md#session-record). If desktop automation is unavailable, ask the user only for the remaining physical observations.
 
 - [ ] **Demo.** Check 01 Source, then press Space for Cursor, Edit, Highlight, Scroll, Buffer, Resize, Float, Dismiss and Day. One more Space resets. Switch apps to check the inactive cursor outline. Inspect Retina baselines, long columns, CJK, combining accents, emoji, available Nerd Font glyphs, bold, italic, reverse, undercurl and strike. Check no stale pixels after the float, theme change, rapid resize, minimize/restore or full screen. Cross displays if possible.
