@@ -274,7 +274,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             breadcrumbs: preferences.nativeSurfaces.contains(.breadcrumbs),
             scrollbars: preferences.nativeSurfaces.contains(.scrollbar),
             sessions: preferences.nativeSurfaces.contains(.sessions),
-            drops: preferences.nativeSurfaces.contains(.drops))
+            drops: preferences.nativeSurfaces.contains(.drops),
+            markdownPreview: preferences.nativeSurfaces.contains(.markdownPreview))
     }
 
     @discardableResult
@@ -506,6 +507,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     @objc func showWorkspaceSymbols(_ sender: Any?) { keyEditor { $0.toggleSymbols(.workspace) } }
     @objc func showReferences(_ sender: Any?) { keyEditor { $0.toggleReferences() } }
     @objc func flipSidebar(_ sender: Any?) { keyEditor { $0.toggleSidebar() } }
+    @objc func flipMarkdownPreview(_ sender: Any?) { keyEditor { $0.toggleMarkdownPreview() } }
     @objc func showFilesSidebar(_ sender: Any?) { keyEditor { $0.showSidebar(.files) } }
     @objc func showOutlineSidebar(_ sender: Any?) { keyEditor { $0.showSidebar(.outline) } }
     @objc func showCallHierarchy(_ sender: Any?) { keyEditor { $0.toggleCallHierarchy() } }
@@ -753,6 +755,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             item(view, "Sidebar", #selector(flipSidebar(_:)), "b", target: self)
             item(view, "Files", #selector(showFilesSidebar(_:)), "", target: self)
             item(view, "Outline", #selector(showOutlineSidebar(_:)), "", target: self)
+            view.addItem(.separator())
+        }
+        if surfaces.contains(.markdownPreview) {
+            item(view, "Markdown Preview", #selector(flipMarkdownPreview(_:)), "v", [.command, .shift], target: self)
             view.addItem(.separator())
         }
         if surfaces.contains(.problems) {

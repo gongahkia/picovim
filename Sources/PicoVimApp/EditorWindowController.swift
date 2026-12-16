@@ -33,6 +33,7 @@ struct WindowLook: Equatable {
     var scrollbars = false
     var sessions = false
     var drops = true
+    var markdownPreview = true
 }
 
 @MainActor
@@ -57,6 +58,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private var referencesPanel: ReferencesPanel?
     private var callPanel: CallHierarchyPanel?
     private var sidebar: SidebarView?
+    private var preview: MarkdownPreviewView?
     private var fileStrips = false
     private var choicePanel: ChoicePanel?
     private var promptPopover: PromptPopover?
@@ -339,6 +341,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         session.nativeScrollbars = look.scrollbars
         editorView.acceptsDrops = look.drops && !configuration.options.mode.isolated
         editorView.openFolders = { [weak self] in self?.onOpenFolders($0) }
+        if !look.markdownPreview, preview != nil, container?.preview === preview { toggleMarkdownPreview() }
         session.sessionFile = look.sessions ? sessionFile : nil
         if !look.scrollbars { editorView.showScrollbars([]) }
         if !look.debugToolbar {
@@ -360,6 +363,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         container?.titleColor = editorView.canvasColor
         host?.canvas = editorView.canvasColor
         sidebar?.canvas = editorView.canvasColor
+        preview?.canvas = editorView.canvasColor
         window.invalidateShadow()
         if !clear { editorView.needsDisplay = true }
     }
@@ -400,6 +404,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         if case .input(let request) = notice {
             ask(request)
+            return
+        }
+        if case .markdown(let snapshot) = notice {
+            preview?.show(snapshot)
             return
         }
         if case .scroll(let snapshot) = notice {
@@ -1087,6 +1095,60 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// Shared by every window and kept between launches.
+    // MARK: Markdown preview
+
+    /// Shows the preview beside the editor, or hides it.
+    func toggleMarkdownPreview() {
+        if let preview, container?.preview === preview {
+            container?.preview = nil
+            session.nativeMarkdown = false
+            return
+        }
+        let preview = self.preview ?? makePreview()
+        container?.previewWidth = Self.previewWidth
+        container?.preview = preview
+        preview.canvas = editorView.canvasColor
+        session.nativeMarkdown = true
+    }
+
+    private func makePreview() -> MarkdownPreviewView {
+        let preview = MarkdownPreviewView()
+        self.preview = preview
+        preview.close = { [weak self] in self?.toggleMarkdownPreview() }
+        preview.resized = { [weak self] width in
+            let width = min(max(width, 240), 900)
+            Self.previewWidth = width
+            self?.container?.previewWidth = width
+        }
+        preview.openLink = { [weak self] url in self?.openPreviewLink(url) }
+        return preview
+    }
+
+    /// Web and mail links go to their apps; a local file opens in Neovim.
+    private func openPreviewLink(_ url: URL) {
+        switch url.scheme?.lowercased() {
+        case "http", "https", "mailto":
+            NSWorkspace.shared.open(url)
+        case "file":
+            if FileManager.default.fileExists(atPath: url.path) {
+                open([url.path])
+                window?.makeFirstResponder(editorView)
+            } else {
+                report("No file at \(url.path)")
+            }
+        default:
+            NSSound.beep()
+        }
+    }
+
+    private static var previewWidth: CGFloat {
+        get {
+            let stored = UserDefaults.standard.double(forKey: "PreviewWidth")
+            return stored > 0 ? CGFloat(stored) : 420
+        }
+        set { UserDefaults.standard.set(Double(newValue), forKey: "PreviewWidth") }
+    }
+
     private static var sidebarWidth: CGFloat {
         get {
             let stored = UserDefaults.standard.double(forKey: "SidebarWidth")
@@ -1648,6 +1710,20 @@ final class WindowContainer: NSView {
         didSet { if sidebar != nil { needsLayout = true } }
     }
 
+    /// The Markdown preview at the right edge, taking columns as the sidebar does.
+    var preview: NSView? {
+        didSet {
+            guard preview !== oldValue else { return }
+            oldValue?.removeFromSuperview()
+            if let preview { addSubview(preview, positioned: .above, relativeTo: host) }
+            needsLayout = true
+        }
+    }
+
+    var previewWidth: CGFloat = 420 {
+        didSet { if preview != nil { needsLayout = true } }
+    }
+
     /// The editor keeps at least this much, however wide the sidebar is set.
     static let editorMinimum: CGFloat = 240
 
@@ -1659,7 +1735,9 @@ final class WindowContainer: NSView {
         titleBar.frame = CGRect(x: 0, y: 0, width: bounds.width, height: top)
         let side = sidebar == nil ? 0 : max(0, min(sidebarWidth, bounds.width - Self.editorMinimum))
         sidebar?.frame = CGRect(x: 0, y: top, width: side, height: height)
-        host.frame = CGRect(x: side, y: top, width: max(0, bounds.width - side), height: height)
+        let right = preview == nil ? 0 : max(0, min(previewWidth, bounds.width - side - Self.editorMinimum))
+        preview?.frame = CGRect(x: bounds.width - right, y: top, width: right, height: height)
+        host.frame = CGRect(x: side, y: top, width: max(0, bounds.width - side - right), height: height)
         arrangeOverlays?()
     }
 

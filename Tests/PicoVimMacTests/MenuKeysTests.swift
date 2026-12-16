@@ -6,7 +6,7 @@ import Testing
 struct MenuKeysTests {
     // ANSI key codes, so the layout lookup sees the real key.
     private let codes: [String: UInt16] = [
-        "x": 7, "n": 45, "k": 40, "f": 3, ".": 47, "r": 15, "o": 31, "t": 17, "h": 4, "b": 11,
+        "x": 7, "n": 45, "k": 40, "f": 3, ".": 47, "r": 15, "o": 31, "t": 17, "h": 4, "b": 11, "v": 9,
     ]
 
     private func key(_ characters: String, _ flags: NSEvent.ModifierFlags) throws -> NSEvent {
@@ -99,5 +99,21 @@ struct MenuKeysTests {
         sidebar.isHidden = true
         #expect(!MenuKeys.claims(try key("b", .command), in: bar))
         #expect(MenuKeys.notations(in: bar).isEmpty)
+    }
+
+    /// ⇧⌘V for the Markdown preview; ⌘V stays Paste.
+    @Test func thePreviewKeyIsClaimedOnlyWhileItsItemExists() throws {
+        let bar = NSMenu()
+        let view = NSMenu(title: "View")
+        let top = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
+        top.submenu = view
+        bar.addItem(top)
+        let preview = view.addItem(withTitle: "Markdown Preview", action: nil, keyEquivalent: "v")
+        preview.keyEquivalentModifierMask = [.command, .shift]
+        #expect(MenuKeys.claims(try key("V", [.command, .shift]), in: bar))
+        #expect(!MenuKeys.claims(try key("v", .command), in: bar))
+        #expect(MenuKeys.notations(in: bar) == ["<S-D-v>"])
+        preview.isHidden = true
+        #expect(!MenuKeys.claims(try key("V", [.command, .shift]), in: bar))
     }
 }
