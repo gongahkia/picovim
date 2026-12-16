@@ -11,7 +11,9 @@ struct LanguageServerTests {
     static let server = #"""
         local function R(a, b, c, d) return { start = { line = a, character = b }, ['end'] = { line = c, character = d } } end
         vim.fn.writefile({ 'local Greeter = {}', 'function Greeter.hello() end', 'return Greeter' }, 'greeter.lua')
-        vim.fn.writefile({ 'local M = {}', 'function M.helper() end', 'function M.other() end', 'return M' }, 'other.lua')
+        vim.fn.writefile({ 'local M = {}', 'function M.helper() end', 'function M.other() end', 'return M',
+          'local é = Greeter.hello()' }, 'other.lua')
+        vim.fn.writefile({ string.rep('-', 500) .. 'hello' .. string.rep('-', 200) }, 'long.lua')
         vim.cmd('edit greeter.lua')
         local function cmd(dispatchers)
           local closing = false
@@ -21,7 +23,31 @@ struct LanguageServerTests {
             local other = vim.uri_from_fname(vim.fn.getcwd() .. '/other.lua')
             if method == 'initialize' then
               callback(nil, { capabilities = { documentSymbolProvider = true, workspaceSymbolProvider = true,
-                codeActionProvider = true, renameProvider = true } })
+                codeActionProvider = true, renameProvider = true, referencesProvider = true,
+                callHierarchyProvider = true } })
+            elseif method == 'textDocument/references' then
+              local here = params.textDocument.uri
+              local long = vim.uri_from_fname(vim.fn.getcwd() .. '/long.lua')
+              _G.reference_context = params.context and params.context.includeDeclaration
+              callback(nil, {
+                { uri = here, range = R(1, 17, 1, 22) }, { uri = here, range = R(1, 17, 1, 22) },
+                { uri = other, range = R(4, 18, 4, 23) }, { uri = long, range = R(0, 500, 0, 505) },
+              })
+            elseif method == 'textDocument/prepareCallHierarchy' then
+              callback(nil, { { name = 'hello', kind = 12, detail = 'function', uri = uri, range = R(1, 0, 1, 27),
+                selectionRange = R(1, 17, 1, 22), data = { secret = 1 } } })
+            elseif method == 'callHierarchy/incomingCalls' then
+              if params.item.name ~= 'hello' then
+                callback(nil, {})
+              elseif not (params.item.data and params.item.data.secret == 1) then
+                callback({ code = -32602, message = 'lost data' }, nil)
+              else callback(nil, { { from = { name = 'caller', kind = 12, uri = other, range = R(4, 0, 4, 25),
+                selectionRange = R(4, 6, 4, 7) }, fromRanges = { R(4, 18, 4, 23), R(4, 18, 4, 23) } } }) end
+            elseif method == 'callHierarchy/outgoingCalls' then
+              if params.item.name ~= 'hello' then
+                callback({ code = -32601, message = 'method not found' }, nil)
+              else callback(nil, { { to = { name = 'print', kind = 12, uri = params.item.uri, range = R(0, 0, 0, 5),
+                selectionRange = R(0, 6, 0, 13) }, fromRanges = { R(1, 0, 1, 8) } } }) end
             elseif method == 'textDocument/documentSymbol' then
               callback(nil, { { name = 'Greeter', kind = 5, detail = 'table', range = R(0, 0, 2, 14), selectionRange = R(0, 6, 0, 13),
                 children = { { name = 'hello', kind = 12, range = R(1, 0, 1, 27), selectionRange = R(1, 17, 1, 22) } } } })
@@ -152,6 +178,73 @@ struct LanguageServerTests {
             #expect(
                 try await editor.lua("return debug.getinfo(vim.ui.input, 'S').source:match('vim/ui%.lua$') ~= nil")
                     == .bool(true))
+        }
+    }
+
+    @Test func referencesAreGroupedWithTheirLineTextInEachClientsEncoding() async throws {
+        try await withEditor { editor in
+            #expect(try await editor.references().error.contains("No language server"))
+            #expect(try await editor.lua(Self.server) == .bool(true))
+            _ = try await editor.lua("vim.api.nvim_win_set_cursor(0, { 2, 18 })")
+            let result = try await editor.references()
+            #expect(result.error == "" && result.name == "hello")
+            #expect(try await editor.lua("return _G.reference_context") == .bool(true))
+            // The duplicate is dropped; the current file comes first, then by path.
+            #expect(result.references.map(\.match.path) == ["greeter.lua", "long.lua", "other.lua"])
+            let here = result.references[0].match
+            #expect(here.line == 2 && here.column == 18 && here.text == "function Greeter.hello() end")
+            #expect(here.range == 17..<22)
+            // other.lua is not loaded: its text comes from disk, and the UTF-16
+            // position after "é" becomes the right byte column.
+            let other = result.references[2].match
+            #expect(other.text == "local é = Greeter.hello()" && other.column == 20 && other.range == 19..<24)
+            // A 705-byte line keeps a window around the match.
+            let long = result.references[1].match
+            #expect(long.column == 501 && long.text.utf8.count == 325 && long.range == 120..<125)
+            #expect(try await editor.references(limit: 2).truncated)
+            #expect(try await editor.jump(to: result.references[2]) == "")
+            #expect(
+                try await editor.lua("return { vim.fn.expand('%:t'), vim.fn.line('.'), vim.fn.col('.') }")
+                    == .array([.string("other.lua"), .int(5), .int(20)]))
+        }
+    }
+
+    @Test func callHierarchyExpandsBothWaysAndKeepsTheServersItems() async throws {
+        try await withEditor { editor in
+            #expect(try await editor.prepareCalls().error.contains("No language server"))
+            #expect(try await editor.lua(Self.server) == .bool(true))
+            _ = try await editor.lua("vim.api.nvim_win_set_cursor(0, { 2, 18 })")
+            let roots = try await editor.prepareCalls()
+            #expect(roots.error == "")
+            let root = try #require(roots.nodes.first)
+            #expect(root.name == "hello" && root.kindName == "Function" && root.site == nil)
+            #expect(root.definition.match.path == "greeter.lua" && root.definition.match.line == 2)
+
+            // The item goes back with its data field, or the stand-in refuses it.
+            let incoming = try await editor.calls(.incoming, of: root.id)
+            #expect(incoming.error == "")
+            let caller = try #require(incoming.nodes.first)
+            #expect(caller.name == "caller" && caller.calls == 2)
+            #expect(caller.definition.match.path == "other.lua")
+            let site = try #require(caller.site)
+            #expect(site.match.path == "other.lua" && site.match.line == 5 && site.match.column == 20)
+            let none = try await editor.calls(.incoming, of: caller.id)
+            #expect(none.nodes.isEmpty && none.error == "")
+
+            // Outgoing call sites are in the function being expanded.
+            let outgoing = try await editor.calls(.outgoing, of: root.id)
+            let callee = try #require(outgoing.nodes.first)
+            #expect(callee.name == "print" && callee.calls == 1)
+            #expect(callee.site?.match.path == "greeter.lua" && callee.site?.match.line == 2)
+
+            // A server without outgoing calls for an item says so plainly.
+            let unsupported = try await editor.calls(.outgoing, of: callee.id).error
+            #expect(unsupported == "stand-in does not list callees", "\(unsupported)")
+            #expect(try await editor.calls(.incoming, of: 999).error.contains("out of date"))
+            #expect(try await editor.jump(to: site) == "")
+            #expect(
+                try await editor.lua("return { vim.fn.expand('%:t'), vim.fn.line('.'), vim.fn.col('.') }")
+                    == .array([.string("other.lua"), .int(5), .int(20)]))
         }
     }
 

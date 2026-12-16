@@ -49,6 +49,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private let debugBar = DebugToolbar()
     private var sourceControl: SourceControlPanel?
     private var symbolPanel: SymbolPanel?
+    private var referencesPanel: ReferencesPanel?
+    private var callPanel: CallHierarchyPanel?
     private var choicePanel: ChoicePanel?
     private var promptPopover: PromptPopover?
     private var problemCounts = ProblemCounts()
@@ -485,6 +487,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         sourceControl?.close()
         symbolPanel?.close()
         choicePanel?.close()
+        referencesPanel?.close()
+        callPanel?.close()
     }
 
     // MARK: - Language server
@@ -516,6 +520,56 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         panel.present(in: container) { [weak self] in
             guard let self else { return }
             self.window?.makeFirstResponder(self.editorView)
+        }
+    }
+
+    /// ⇧⌘R: every use of the symbol under the cursor.
+    func toggleReferences() {
+        if let referencesPanel {
+            referencesPanel.close()
+            return
+        }
+        closePanels()
+        guard let container else { return }
+        let panel = ReferencesPanel()
+        referencesPanel = panel
+        let session = session
+        panel.load = { await session.references() }
+        panel.choose = { [weak self] reference in self?.jump(to: reference) }
+        panel.sendToQuickfix = { matches, title in session.sendToQuickfix(matches, title: title) }
+        panel.dismissed = { [weak self] in self?.referencesPanel = nil }
+        panel.present(in: container) { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self.editorView)
+        }
+    }
+
+    /// ⌃⌘H: callers and callees of the function at the cursor.
+    func toggleCallHierarchy() {
+        if let callPanel {
+            callPanel.close()
+            return
+        }
+        closePanels()
+        guard let container else { return }
+        let panel = CallHierarchyPanel()
+        callPanel = panel
+        let session = session
+        panel.prepare = { await session.prepareCalls() }
+        panel.expand = { direction, id in await session.calls(direction, of: id) }
+        panel.choose = { [weak self] reference in self?.jump(to: reference) }
+        panel.dismissed = { [weak self] in self?.callPanel = nil }
+        panel.present(in: container) { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self.editorView)
+        }
+    }
+
+    private func jump(to reference: Reference) {
+        let session = session
+        Task { @MainActor [weak self] in
+            guard let error = await session.jump(to: reference) else { return }
+            self?.report("Could not open \(reference.match.path): \(error)")
         }
     }
 

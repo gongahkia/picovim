@@ -475,6 +475,23 @@ final class NotificationsPanel: NSView, NSTableViewDataSource, NSTableViewDelega
 }
 
 /// A table that hands Escape and ⌘C to its panel.
+/// An outline with the same keys as `KeyTable`; arrows still expand and
+/// collapse.
+@MainActor
+final class KeyOutline: NSOutlineView {
+    var onEscape: () -> Void = {}
+    var onReturn: (() -> Void)?
+    var onTab: (() -> Void)?
+
+    override func cancelOperation(_ sender: Any?) { onEscape() }
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { return onEscape() }
+        if event.keyCode == 36 || event.keyCode == 76, let onReturn { return onReturn() }
+        if event.keyCode == 48, let onTab { return onTab() }
+        super.keyDown(with: event)
+    }
+}
+
 @MainActor
 final class KeyTable: NSTableView {
     var onEscape: () -> Void = {}

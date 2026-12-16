@@ -407,6 +407,27 @@ package final class WindowSession {
         do { return try await editor.workspaceSymbols(query) } catch { return SymbolResult(error: "\(error)") }
     }
 
+    package func references() async -> ReferenceResult {
+        guard phase == .running, let editor else { return ReferenceResult(error: "Neovim is not ready") }
+        do { return try await editor.references() } catch { return ReferenceResult(error: "\(error)") }
+    }
+
+    package func prepareCalls() async -> CallResult {
+        guard phase == .running, let editor else { return CallResult(error: "Neovim is not ready") }
+        do { return try await editor.prepareCalls() } catch { return CallResult(error: "\(error)") }
+    }
+
+    package func calls(_ direction: CallDirection, of id: Int) async -> CallResult {
+        guard phase == .running, let editor else { return CallResult(error: "Neovim is not ready") }
+        do { return try await editor.calls(direction, of: id) } catch { return CallResult(error: "\(error)") }
+    }
+
+    package func jump(to reference: Reference) async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not ready" }
+        let error = (try? await editor.jump(to: reference)) ?? ""
+        return error.isEmpty ? nil : error
+    }
+
     package func jump(to symbol: Symbol) async -> String? {
         guard phase == .running, let editor else { return "Neovim is not ready" }
         let error = (try? await editor.jump(to: symbol)) ?? ""

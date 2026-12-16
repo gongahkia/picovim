@@ -33,6 +33,7 @@ Set `PICOVIM_COMMAND_KEYS=neovim` before launching to send Command chords to map
 | ⌘P | [Go to File](#go-to-file-and-find-in-files): fuzzy-open a file under the working directory. ⌘Return opens it in a split. |
 | ⇧⌘O / ⌘T | [Go to Symbol](#language-server) in the file or across the project. |
 | ⌘. / ⌥⌘R | [Code Actions and Rename](#language-server) at the cursor. |
+| ⇧⌘R / ⌃⌘H | [Find References and Call Hierarchy](#language-server) for the symbol at the cursor. |
 | ⇧⌘F | [Find in Files](#go-to-file-and-find-in-files) across the working directory. |
 | ⌘F, ⌥⌘F | [Find, or find and replace](#find-bar), in the current window. ⌘G and ⇧⌘G go to the next and previous match. |
 | ⇧⌘M | Open [Problems](#problems). Also in **View ▸ Problems…**. |
@@ -86,9 +87,11 @@ These use Neovim's built-in LSP client, so they work with whatever servers your 
 
 ⇧⌘O opens the current file's outline: every symbol the server reports, nested under its parent, with its kind and detail. Type to filter. ⌘T searches symbols across the project, asking the server as you type. Return jumps through Neovim's own LSP handling, so `<C-o>` comes back. If no attached server offers symbols, the panel says so.
 
+⇧⌘R lists every use of the symbol under the cursor, grouped by file with the line's text and the use highlighted; the current file comes first. Type to narrow by file or text. Return jumps there, and **Open in Quickfix** hands the list to Neovim. ⌃⌘H shows the call hierarchy of the function at the cursor: its callers, or with Tab or the **Callees** button, the functions it calls. → or a click on the arrow asks the server for the next level. Return on a caller opens the line where it makes the call; on a callee, its definition. Right-click for the other one. If your server does not support one direction (some clangd versions list only callers), the tree says so.
+
 ⌘. runs `vim.lsp.buf.code_action()` and ⌥⌘R runs `vim.lsp.buf.rename()`, exactly as a mapping of yours would. When they ask a question, PicoVim answers natively: a menu at the cursor for a short list (1 to 9 pick), a filterable list for a long one, and a field under the cursor for the new name. Escape or clicking away cancels. The same native menu and field serve any plugin that calls `vim.ui.select` or `vim.ui.input`, unless you installed dressing.nvim, Snacks or telescope-ui-select, which keep their own.
 
-Each piece can be turned off in **Settings ▸ Native UI**: Go to Symbol, Code Actions and Rename, and Native menus for `vim.ui`. Off, the keys go to your own mappings and Neovim's prompts draw in the grid.
+Each piece can be turned off in **Settings ▸ Native UI**: Go to Symbol, Find References and Call Hierarchy, Code Actions and Rename, and Native menus for `vim.ui`. Off, the keys go to your own mappings and Neovim's prompts draw in the grid.
 
 ## Find bar
 
