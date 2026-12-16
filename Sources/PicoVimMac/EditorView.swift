@@ -5,7 +5,7 @@ import PicoVimPresentation
 
 @MainActor
 package final class EditorView: NSView {
-    private let renderer: GridRenderer
+    let renderer: GridRenderer
     private let demo: Bool
     private var screen: Screen?
     private var background: Int?
@@ -220,6 +220,46 @@ package final class EditorView: NSView {
         renderer.geometry.grid(for: CGSize(width: bounds.width, height: bounds.height - fileLayout.reserved))
     }
 
+    private var scrollbars: [Int: ScrollMarkers] = [:]
+    private var scrollStates: [ScrollWindow] = []
+
+    /// A scrollbar asked for a window's first line to change.
+    package var scrollRequested: (_ window: Int, _ top: Int) -> Void = { _, _ in }
+
+    /// Shows a scrollbar over each window's right edge; an empty list clears them.
+    package func showScrollbars(_ windows: [ScrollWindow]) {
+        scrollStates = windows
+        placeScrollbars()
+    }
+
+    private func placeScrollbars() {
+        let wanted = Set(scrollStates.map(\.window))
+        for (id, view) in scrollbars where !wanted.contains(id) {
+            view.removeFromSuperview()
+            scrollbars[id] = nil
+        }
+        let geometry = renderer.geometry
+        for state in scrollStates {
+            // Too narrow or short for a bar to help.
+            guard state.width >= 20, state.height >= 3 else {
+                scrollbars.removeValue(forKey: state.window)?.removeFromSuperview()
+                continue
+            }
+            let view = scrollbars[state.window] ?? ScrollMarkers()
+            if view.superview == nil {
+                view.scrollTo = { [weak self] top in self?.scrollRequested(state.window, top) }
+                addSubview(view)
+                scrollbars[state.window] = view
+            }
+            view.scrollTo = { [weak self] top in self?.scrollRequested(state.window, top) }
+            let top = fileLayout.displayPoint(geometry.rect(row: state.row, column: state.column).origin)
+            let right = geometry.rect(row: state.row, column: state.column + state.width).minX
+            let height = geometry.cell.height * CGFloat(state.height)
+            view.frame = CGRect(x: right - ScrollMarkers.width, y: top.y, width: ScrollMarkers.width, height: height)
+            view.show(state)
+        }
+    }
+
     private let breadcrumbs = BreadcrumbBar()
     private var breadcrumbWindow: WindowID?
 
@@ -276,6 +316,7 @@ package final class EditorView: NSView {
             strip.update(workspace, split: header.window)
         }
         attachBreadcrumbs()
+        placeScrollbars()
         if old != fileLayout.reserved { viewportChanged(gridSize) }
         if hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
         updateCursor(jump: false)

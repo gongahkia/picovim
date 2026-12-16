@@ -80,6 +80,21 @@ package final class WindowSession {
             Task { try? await editor.watchOutline(enabled: native) }
         }
     }
+    /// Sends `picovim_scroll` for the scrollbars. Live.
+    package var nativeScrollbars = false {
+        didSet {
+            guard nativeScrollbars != oldValue, phase == .running, let editor else { return }
+            let native = nativeScrollbars
+            Task { try? await editor.watchScrollbars(enabled: native) }
+        }
+    }
+
+    /// Scrolls a window so `top` is its first line.
+    package func scroll(window: Int, toTop top: Int) {
+        guard phase == .running, let editor else { return }
+        Task { try? await editor.scroll(window: window, toTop: top) }
+    }
+
     /// Follows nvim-dap sessions for the debug toolbar. Live.
     package var nativeDebug = true {
         didSet {
@@ -206,6 +221,7 @@ package final class WindowSession {
                 if prompts { try await editor.watchPrompts(enabled: true) }
                 // Read now, so a sidebar opened during startup is not missed.
                 if self?.nativeOutline == true { try await editor.watchOutline(enabled: true) }
+                if self?.nativeScrollbars == true { try await editor.watchScrollbars(enabled: true) }
                 self?.onReady?()
             } catch NeovimError.timeout {
                 // Queued behind a startup prompt. It still runs after it.

@@ -30,6 +30,7 @@ struct WindowLook: Equatable {
     var prompts = true
     /// Breadcrumbs in the file strip; only with file strips.
     var breadcrumbs = false
+    var scrollbars = false
 }
 
 @MainActor
@@ -138,6 +139,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         view.backgroundChanged = { [weak self] _, opacity in self?.translucent(opacity) }
         apply(configuration.look)
         view.sendAction = { [weak session] action in session?.submit(action) ?? false }
+        view.scrollRequested = { [weak session] window, top in session?.scroll(window: window, toTop: top) }
         view.breadcrumbChosen = { [weak self] index in
             guard let self, let symbols = self.symbolOutline?.symbols, symbols.indices.contains(index) else { return }
             let session = self.session
@@ -327,6 +329,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         session.nativePrompts = look.prompts
         updateOutlineWatch()
         if !look.breadcrumbs { editorView.showBreadcrumbs([], in: nil) }
+        session.nativeScrollbars = look.scrollbars
+        if !look.scrollbars { editorView.showScrollbars([]) }
         if !look.debugToolbar {
             _ = debugBar.show(DebugState())
         }
@@ -386,6 +390,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         if case .input(let request) = notice {
             ask(request)
+            return
+        }
+        if case .scroll(let snapshot) = notice {
+            editorView.showScrollbars(currentLook.scrollbars ? snapshot.windows : [])
             return
         }
         if case .outline(let event) = notice {

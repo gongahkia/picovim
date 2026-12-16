@@ -86,6 +86,10 @@ With per-window file strips (Tabs set to one strip per window), the current wind
 
 nvim-tree, Neo-tree, Oil and aerial keep working in the grid. Switch the sidebar off in **Settings ▸ Native UI** and ⌘B goes to your own mapping.
 
+## Scrollbar
+
+Each window has a thin scrollbar over its right edge. The thumb shows the part of the buffer in view and a line marks the cursor. Beside it, three lanes mark Git hunks (green added, orange changed, red deleted, when gitsigns is loaded), search matches while `hlsearch` shows them (yellow, up to 2000), and diagnostics (red errors, orange warnings, blue information, grey hints). Drag the thumb to scroll, or click the track to centre the view there; the cursor moves into view as it does with the mouse wheel. Narrow or very short windows and floats get none. With satellite.nvim, nvim-scrollbar or nvim-scrollview loaded, PicoVim draws nothing and theirs shows; switch it off in **Settings ▸ Native UI** too.
+
 ## Go to File and Find in Files
 
 ⌘P lists the files under Neovim's working directory, as `rg --files` or `git ls-files` sees them, so `.gitignore` applies; without either, PicoVim walks the folder and skips hidden, dependency and build folders. Open buffers and `v:oldfiles` come first. Type any characters of the path in order: file names, word starts and runs rank highest, and a slash matches across folders. Return opens the file with `:edit`, ⌘Return with `:vsplit`. The list is reused for a minute, so ⌘P opens at once.
@@ -104,7 +108,7 @@ These use Neovim's built-in LSP client, so they work with whatever servers your 
 
 ⌘. runs `vim.lsp.buf.code_action()` and ⌥⌘R runs `vim.lsp.buf.rename()`, exactly as a mapping of yours would. When they ask a question, PicoVim answers natively: a menu at the cursor for a short list (1 to 9 pick), a filterable list for a long one, and a field under the cursor for the new name. Escape or clicking away cancels. The same native menu and field serve any plugin that calls `vim.ui.select` or `vim.ui.input`, unless you installed dressing.nvim, Snacks or telescope-ui-select, which keep their own.
 
-Each piece can be turned off in **Settings ▸ Native UI**: the sidebar, breadcrumbs, Go to Symbol, Find References and Call Hierarchy, Code Actions and Rename, and Native menus for `vim.ui`. Off, the keys go to your own mappings and Neovim's prompts draw in the grid.
+Each piece can be turned off in **Settings ▸ Native UI**: the sidebar, breadcrumbs, the scrollbar, Go to Symbol, Find References and Call Hierarchy, Code Actions and Rename, and Native menus for `vim.ui`. Off, the keys go to your own mappings and Neovim's prompts draw in the grid.
 
 ## Find bar
 

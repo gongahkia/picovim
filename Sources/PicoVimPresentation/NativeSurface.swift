@@ -11,6 +11,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
     case references
     case sidebar
     case breadcrumbs
+    case scrollbar
     case languageCommands
     case prompts
     case packages
@@ -28,6 +29,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .references: "Find References and Call Hierarchy"
         case .sidebar: "Sidebar with Files and Outline"
         case .breadcrumbs: "Breadcrumbs"
+        case .scrollbar: "Scrollbar with markers"
         case .languageCommands: "Code Actions and Rename"
         case .prompts: "Native menus for vim.ui"
         case .packages: "Packages"
@@ -47,6 +49,8 @@ package enum NativeSurface: String, CaseIterable, Sendable {
             "Project files with Git marks and the current file's symbols (⌘B). Off: ⌘B goes to your mappings, such as nvim-tree."
         case .breadcrumbs:
             "The symbol path at the cursor in the file strip, each part a menu. Off, or with a winbar of your own: nothing is added."
+        case .scrollbar:
+            "A thin bar per window marking diagnostics, search matches and gitsigns hunks; drag to scroll. Off, or with satellite.nvim or nvim-scrollbar: nothing is drawn."
         case .symbols:
             "Outline and project symbols from the language server (⇧⌘O, ⌘T). Off: those keys go to your mappings."
         case .languageCommands: "⌘. runs vim.lsp.buf.code_action() and ⌥⌘R rename(). Off: use your own mappings."

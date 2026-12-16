@@ -13,6 +13,8 @@ package enum EditorNotice: Equatable, Sendable {
     case select(SelectRequest)
     /// The Outline sidebar should refresh or follow the cursor.
     case outline(OutlineEvent)
+    /// Scrollbars for the current tab page's windows.
+    case scroll(ScrollSnapshot)
     case input(InputRequest)
 
     package struct Notification: Equatable, Sendable {
@@ -74,6 +76,8 @@ package enum EditorNotice: Equatable, Sendable {
             return String(value.prefix(limit))
         }
         switch method {
+        case "picovim_scroll":
+            self = .scroll(ScrollSnapshot(info))
         case "picovim_outline":
             guard let event = OutlineEvent(info) else { return nil }
             self = .outline(event)
