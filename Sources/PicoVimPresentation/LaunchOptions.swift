@@ -189,6 +189,17 @@ package struct LaunchOptions: Equatable, Sendable {
         return options
     }
 
+    /// The folder whose last session PicoVim may reopen: a normal launch on a
+    /// folder (an argument or the terminal's working directory) with no files
+    /// and no options for Neovim, such as -c or +cmd. nil otherwise.
+    package var sessionFolder: String? {
+        guard mode == .normal, editorOptions.isEmpty, let directory, Self.directoryExists(directory) else { return nil }
+        let folder = (directory as NSString).standardizingPath
+        let only = files.map { ($0 as NSString).standardizingPath }
+        guard only.isEmpty || only == [folder] else { return nil }
+        return folder
+    }
+
     package static func directoryExists(_ path: String) -> Bool {
         var directory: ObjCBool = false
         return FileManager.default.fileExists(atPath: path, isDirectory: &directory) && directory.boolValue

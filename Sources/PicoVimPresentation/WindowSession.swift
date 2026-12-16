@@ -95,6 +95,21 @@ package final class WindowSession {
         Task { try? await editor.scroll(window: window, toTop: top) }
     }
 
+    /// Where Neovim writes its session as it quits; nil writes none. Live.
+    package var sessionFile: String? {
+        didSet {
+            guard sessionFile != oldValue, phase == .running, let editor else { return }
+            let file = sessionFile
+            Task { try? await editor.saveSessionOnQuit(to: file ?? "", enabled: file != nil) }
+        }
+    }
+
+    /// Reopens the session saved in `file`, when nothing is open yet.
+    package func restoreSession(from file: String) async -> SessionRestore {
+        guard phase == .running, let editor else { return SessionRestore(error: "Neovim is not ready") }
+        do { return try await editor.restoreSession(from: file) } catch { return SessionRestore(error: "\(error)") }
+    }
+
     /// Follows nvim-dap sessions for the debug toolbar. Live.
     package var nativeDebug = true {
         didSet {
@@ -222,6 +237,7 @@ package final class WindowSession {
                 // Read now, so a sidebar opened during startup is not missed.
                 if self?.nativeOutline == true { try await editor.watchOutline(enabled: true) }
                 if self?.nativeScrollbars == true { try await editor.watchScrollbars(enabled: true) }
+                if let file = self?.sessionFile { try await editor.saveSessionOnQuit(to: file, enabled: true) }
                 self?.onReady?()
             } catch NeovimError.timeout {
                 // Queued behind a startup prompt. It still runs after it.
