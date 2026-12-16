@@ -55,6 +55,69 @@ struct TabStripTests {
         }
     }
 
+    @Test func draggingATabSlidesItsNeighboursAndSendsTheNewPlace() async throws {
+        _ = NSApplication.shared
+        let profile = try Profile.smoke()
+        defer { withExtendedLifetime(profile) {} }
+        let editor = try await profile.launch(width: 112, height: 32)
+        do {
+            try await editor.perform(.create)
+            try await editor.perform(.create)
+            let model = try #require(WorkspaceProjection(try await editor.state()))
+            try #require(model.tabs.count == 4)
+            let strip = TabStrip(frame: CGRect(x: 0, y: 0, width: 800, height: 30))
+            var submitted: [WorkspaceAction] = []
+            strip.submit = { submitted.append($0) }
+            strip.update(model)
+            strip.layoutSubtreeIfNeeded()
+            let buttons = strip.subviews.compactMap { $0 as? TabButton }.filter { !$0.isHidden }
+                .sorted { $0.frame.minX < $1.frame.minX }
+            try #require(buttons.count == 4)
+            let slots = buttons.map(\.frame)
+            let width = slots[1].minX - slots[0].minX
+
+            // Picked up by the middle and carried just over two places right.
+            #expect(strip.beginDrag(buttons[0], at: slots[0].midX))
+            strip.drag(buttons[0], to: slots[0].midX + 2.2 * width)
+            #expect(abs(buttons[0].frame.minX - (slots[0].minX + 2.2 * width)) < 1)
+            #expect(buttons[1].frame.minX == slots[0].minX && buttons[2].frame.minX == slots[1].minX)
+            #expect(buttons[3].frame.minX == slots[3].minX)
+            // Neovim's order does not change the strip mid-drag.
+            strip.update(model)
+            strip.layoutSubtreeIfNeeded()
+            #expect(buttons[1].frame.minX == slots[0].minX)
+            strip.endDrag(buttons[0])
+            #expect(buttons[0].frame == slots[2])
+            guard case .reorder(let moved, let target) = try #require(submitted.last) else {
+                Issue.record("expected a reorder")
+                return
+            }
+            #expect(moved == model.tabs[0].id && target == 2)
+
+            // The new order holds until Neovim's catches up, then Neovim's is used.
+            strip.update(model)
+            strip.layoutSubtreeIfNeeded()
+            #expect(buttons[0].frame == slots[2] && buttons[1].frame == slots[0])
+            try await editor.perform(submitted.last!)
+            let after = try #require(WorkspaceProjection(try await editor.state()))
+            #expect(after.tabs.map(\.id)[2] == model.tabs[0].id)
+            strip.update(after)
+            strip.layoutSubtreeIfNeeded()
+            #expect(buttons[0].frame == slots[2] && buttons[3].frame == slots[3])
+
+            // Put back where it started: nothing is sent.
+            let count = submitted.count
+            #expect(strip.beginDrag(buttons[3], at: slots[3].midX))
+            strip.drag(buttons[3], to: slots[3].midX - 0.3 * width)
+            strip.endDrag(buttons[3])
+            #expect(submitted.count == count && buttons[3].frame == slots[3])
+            try await editor.shutdown()
+        } catch {
+            try? await editor.discardFixture()
+            throw error
+        }
+    }
+
     @Test func breadcrumbsSitAtTheRightOfTheirWindowsStripOnly() async throws {
         _ = NSApplication.shared
         let profile = try Profile.smoke()

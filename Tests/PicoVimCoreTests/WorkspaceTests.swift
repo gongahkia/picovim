@@ -103,6 +103,49 @@ struct WorkspaceTests {
         }
     }
 
+    @Test func draggedWorkspacesAndFilesTakeTheirNewPlaces() async throws {
+        try await withSmoke { editor in
+            try await editor.command("tabnew | tabnew | badd one.txt | badd two.txt")
+            func tabs() async throws -> [TabpageID] { try await editor.state().tabpages.map(\.id) }
+            let original = try await tabs()
+            try #require(original.count >= 4)
+            // Every target, rightward and leftward, ends where it was dropped.
+            for (tab, target) in [(0, 2), (3, 0), (1, 3), (2, 1), (0, 0), (1, 99)] {
+                let before = try await tabs()
+                try await editor.perform(.reorder(before[tab], to: target))
+                var expected = before
+                let moved = expected.remove(at: tab)
+                expected.insert(moved, at: min(target, expected.count))
+                #expect(try await tabs() == expected, "tab \(tab) to \(target)")
+                #expect(try await editor.state().currentTabpage == moved)
+            }
+
+            // Files keep a PicoVim order that every strip reads.
+            let state = try await editor.state()
+            let files = try #require(WorkspaceProjection(state)).files.map(\.id)
+            try #require(files.count >= 3)
+            #expect(state.fileOrder.isEmpty)
+            try await editor.perform(.reorderFile(files.last!, to: 0))
+            var model = try #require(WorkspaceProjection(try await editor.state()))
+            #expect(model.files.map(\.id) == [files.last!] + files.dropLast())
+            #expect(model.fileIndex[files.last!] == 0)
+            try await editor.perform(.reorderFile(files.last!, to: 2))
+            model = try #require(WorkspaceProjection(try await editor.state()))
+            var expected = Array(files.dropLast())
+            expected.insert(files.last!, at: 2)
+            #expect(model.files.map(\.id) == expected)
+            // A new file joins at the end; a deleted one simply drops out.
+            try await editor.command("badd three.txt")
+            try await editor.command("bdelete \(expected[0].rawValue)")
+            model = try #require(WorkspaceProjection(try await editor.state()))
+            #expect(Array(model.files.map(\.id).dropLast()) == Array(expected.dropFirst()))
+            #expect(model.files.last.map { $0.name.hasSuffix("three.txt") } == true)
+            await #expect(throws: (any Error).self) {
+                try await editor.perform(.reorderFile(expected[0], to: 0))
+            }
+        }
+    }
+
     @Test func tablineCanBeExternalizedAfterStartupAndRestoredWithoutOptionWrites() async throws {
         try await withSmoke { editor in
             let original = try await editor.lua("return {vim.o.tabline,vim.o.showtabline,vim.o.winbar}")
