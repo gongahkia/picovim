@@ -25,7 +25,7 @@ Native UI comes in two buckets:
 All four must hold:
 
 1. **Many people meet it.** A core operation, or a plugin near the top of [dotfyle's usage ranking](plugins.md#how-the-order-is-set).
-2. **The grid version has a known pain.** It interrupts (a multi-line message that waits for Enter), hides (LSP progress has no default display), or makes you hunt (a quickfix list you read line by line).
+2. **The grid version has a known pain, or simply does not feel like a Mac app.** It interrupts (a multi-line message that waits for Enter), hides (LSP progress has no default display), makes you hunt (a quickfix list you read line by line), or works but looks like text drawn in a terminal. The owner decided on 17 December 2026 that "it already works in the grid" is not a reason to skip a surface: PicoVim's promise is a native Mac app on the user's own Neovim.
 3. **A GUI clearly does better.** Glanceable state, lists you scan and act on, or a Mac convention people reach for without thinking (⌘F, ⌘G).
 4. **It works through a public API** without replacing behaviour the user chose.
 
@@ -83,7 +83,7 @@ Planned on 16 December 2026, after the first thirteen surfaces were built. All f
 | 8 | Git blame for the current line: **built 16 December 2026** | 1 | Who changed a line and why takes a command and a split | A `picovim_line` observer reports the current file, line and modified state 200 ms after the cursor rests. PicoVim runs `git blame --line-porcelain` once per saved file in its own process, cached until the file changes on disk, and shows "You · 3 days ago · summary" in the title bar at the right, with the full commit in a tooltip and a popover on click. Unsaved buffers, files over 2 MB and files outside a repository show nothing | gitsigns with `current_line_blame` on, git-blame.nvim |
 | 9 | Tab dragging, finished: **built 16 December 2026** | 1 | Dragged tabs stop at the strip | A file tab pulled off its strip floats as a picture: dropped on another split's strip or text it shows there (`.show`); dropped on the workspace bar it opens in a new workspace (`:tab split`, then the buffer, so no empty buffer is added). The target lights up; its tab stays where it was. A drag resting at either end of an overflowing strip scrolls it, and places count across all tabs | Nothing; plugin tablines replace the strips entirely |
 
-Not planned after this survey: native hover and signature help (Neovim's floats work and lsp_signature, noice and blink already style them), a native completion menu (the protocol rule above), a terminal panel (`:terminal` and toggleterm work; it would reuse the sidebar's layout work if asked for later), and a test runner panel (neotest is not near the top of the ranking).
+Not planned after this survey: a native completion menu (the protocol rule above), a terminal panel (`:terminal` and toggleterm work; it would reuse the sidebar's layout work if asked for later), and a test runner panel (neotest is not near the top of the ranking).
 
 Alongside the surfaces, and outside the two buckets:
 
@@ -115,8 +115,9 @@ Agreed with the owner on 17 December 2026 as a list to work through, not yet sta
 | 17 | Trouble inside Problems | Bucket 2 | When trouble.nvim is loaded, offer its modes (symbols, LSP references, quickfix) as Problems sections, reading Trouble's own sources |
 | 18 | Commit composer and history for Neogit and fugitive | Bucket 2, partly bucket 1 | A native commit message editor and a log view beside Source Control, using Neogit or fugitive when loaded and plain `git` otherwise |
 | 19 | Debug variables and call stack | Bucket 2 (nvim-dap) | Native panels beside the existing debug toolbar, reading nvim-dap's session scopes and frames; stand aside for dap-ui's panels when open |
+| 20 | Native hover, diagnostics and signature help | Bucket 1 | Owner's call, 17 December 2026, reversing the earlier "Neovim's floats already work". Mac popovers for the diagnostic under the cursor (full text, source, code, quick fixes through code actions), LSP hover (`textDocument/hover` Markdown through the preview renderer) and signature help. Stand aside when noice, lsp_signature or blink's signature window handle the same job, and when the user mapped `K` |
 
-Already built, so not listed again: a quickfix and location list panel (Problems lists both). Still not planned: a which-key panel (the UI protocol does not expose the keys Neovim is waiting for), a native completion menu, and a native diagnostic hover (decided earlier above; open to revisit).
+Already built, so not listed again: a quickfix and location list panel (Problems lists both). Still not planned: a which-key panel (the UI protocol does not expose the keys Neovim is waiting for), a native completion menu, which the protocol rule above keeps out.
 
 ## Done means
 
