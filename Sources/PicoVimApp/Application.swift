@@ -460,6 +460,20 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         editor.togglePalette(appEntries: paletteEntries())
     }
 
+    @objc func showFind(_ sender: Any?) { keyEditor { $0.showFind() } }
+    @objc func showFindReplace(_ sender: Any?) { keyEditor { $0.showFind(replace: true) } }
+    @objc func findNextMatch(_ sender: Any?) { keyEditor { $0.findAgain(forward: true) } }
+    @objc func findPreviousMatch(_ sender: Any?) { keyEditor { $0.findAgain(forward: false) } }
+
+    private func keyEditor(_ action: (EditorWindowController) -> Void) {
+        guard let editor = paletteEditor else {
+            NSSound.beep()
+            return
+        }
+        editor.window?.makeKeyAndOrderFront(nil)
+        action(editor)
+    }
+
     @objc func showProblems(_ sender: Any?) {
         guard let editor = paletteEditor else {
             NSSound.beep()
@@ -645,6 +659,16 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         command(edit, "Copy", .copy)
         command(edit, "Paste", .paste)
         command(edit, "Select All", .selectAll)
+        if preferences.nativeSurfaces.contains(.find) {
+            edit.addItem(.separator())
+            let findItem = edit.addItem(withTitle: "Find", action: nil, keyEquivalent: "")
+            let find = NSMenu(title: "Find")
+            findItem.submenu = find
+            item(find, "Find…", #selector(showFind(_:)), "f", target: self)
+            item(find, "Find and Replace…", #selector(showFindReplace(_:)), "f", [.command, .option], target: self)
+            item(find, "Find Next", #selector(findNextMatch(_:)), "g", target: self)
+            item(find, "Find Previous", #selector(findPreviousMatch(_:)), "g", [.command, .shift], target: self)
+        }
         let view = menu("View")
         item(view, "Command Palette…", #selector(showPalette(_:)), "p", [.command, .shift], target: self)
         // A surface switched off has no menu item, so its key goes to Neovim.
