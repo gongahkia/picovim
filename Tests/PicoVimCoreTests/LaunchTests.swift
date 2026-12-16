@@ -94,6 +94,7 @@ struct PreferencesTests {
         custom.openFiles = .frontWindow
         custom.quitWithLastWindow = false
         custom.nativeNotifications = false
+        custom.nativeSurfaces.remove(.packages)
         custom.holdToRepeat = false
         custom.save(to: defaults)
         #expect(Preferences(defaults) == custom)

@@ -19,8 +19,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let quitLast = NSButton(checkboxWithTitle: "Quit when the last window closes", target: nil, action: nil)
     private let holdToRepeat = NSButton(
         checkboxWithTitle: "Hold a key to repeat it (instead of the accent menu)", target: nil, action: nil)
-    private let notifications = NSButton(
-        checkboxWithTitle: "Show Neovim notifications as native toasts", target: nil, action: nil)
+    private let surfaces: [(NativeSurface, NSButton)] = NativeSurface.allCases.map {
+        ($0, NSButton(checkboxWithTitle: $0.title, target: nil, action: nil))
+    }
     private let optionMeta = NSPopUpButton()
     private let weight = NSPopUpButton()
     private let padding = NSTextField()
@@ -83,7 +84,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         shell.state = preferences.shellEnvironment ? .on : .off
         openFiles.selectItem(withTitle: Self.openLabels[preferences.openFiles] ?? "")
         quitLast.state = preferences.quitWithLastWindow ? .on : .off
-        notifications.state = preferences.nativeNotifications ? .on : .off
+        for (surface, box) in surfaces { box.state = preferences.nativeSurfaces.contains(surface) ? .on : .off }
         holdToRepeat.state = preferences.holdToRepeat ? .on : .off
         optionMeta.selectItem(withTitle: Self.optionLabels[preferences.optionKey] ?? "")
         weight.selectItem(withTitle: preferences.fontWeight.rawValue.capitalized)
@@ -155,7 +156,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         backgroundWell.widthAnchor.constraint(equalToConstant: 44).isActive = true
         let ghostty = NSButton(title: "Import from Ghostty", target: self, action: #selector(importGhostty(_:)))
         for control in [
-            font, tabs, commandKeys, openFiles, shell, quitLast, notifications, holdToRepeat, sizeStepper, optionMeta,
+            font, tabs, commandKeys, openFiles, shell, quitLast, holdToRepeat, sizeStepper, optionMeta,
             weight,
             padding,
             paddingStepper, opacity, blur, useBackground, backgroundWell, animate, speed, trail,
@@ -213,8 +214,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             [empty, note("Applies when PicoVim starts from Finder or the Dock.")],
             [label("Open files in:"), openFiles],
             [label("Windows:"), quitLast],
-            [label("Notifications:"), notifications],
-            [empty, note("nvim-notify and noice take precedence when installed.")],
             [label("Keys:"), holdToRepeat],
             [empty, note("Tab, Neovim and environment changes apply to new windows.")],
         ])
@@ -237,8 +236,21 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             [label("Trail:"), row(note("Rigid"), trail, note("Long"))],
             [empty, note("Follows guicursor shapes and blinking. Reduce Motion turns movement off.")],
         ])
+        var nativeRows: [[NSView]] = [
+            [empty, note("Each surface is optional. Off, PicoVim gives its shortcut and job back to Neovim.")]
+        ]
+        for (surface, box) in surfaces {
+            box.target = self
+            box.action = #selector(controlChanged(_:))
+            nativeRows.append([empty, box])
+            nativeRows.append([empty, note(surface.detail)])
+        }
+        nativeRows.append([empty, note("Plugins you configure, such as nvim-notify, noice and fidget, always win.")])
+        let native = grid(nativeRows)
         let tabsView = NSTabView()
-        for (title, view) in [("General", general), ("Appearance", appearance), ("Cursor", cursor)] {
+        for (title, view) in [
+            ("General", general), ("Appearance", appearance), ("Cursor", cursor), ("Native UI", native),
+        ] {
             let item = NSTabViewItem(identifier: title)
             item.label = title
             item.view = view
@@ -273,7 +285,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         next.neovimPath = neovim.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         next.shellEnvironment = shell.state == .on
         next.quitWithLastWindow = quitLast.state == .on
-        next.nativeNotifications = notifications.state == .on
+        next.nativeSurfaces = Set(surfaces.filter { $0.1.state == .on }.map(\.0))
         next.holdToRepeat = holdToRepeat.state == .on
         next.optionKey = selected(optionMeta, Self.optionLabels, next.optionKey)
         next.fontWeight = Preferences.FontWeight(rawValue: weight.titleOfSelectedItem?.lowercased() ?? "") ?? .regular
