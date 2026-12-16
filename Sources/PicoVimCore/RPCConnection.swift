@@ -308,7 +308,8 @@ final class RPCConnection: @unchecked Sendable {
             case "picovim_title":
                 // A malformed hint is ignored. It never affects editing.
                 if let title = EditorTitle(arguments) { titleSink.yield(title) }
-            case "picovim_notify", "picovim_progress", "picovim_problems", "picovim_debug":
+            case "picovim_notify", "picovim_progress", "picovim_problems", "picovim_debug", "picovim_select",
+                "picovim_input":
                 if let notice = EditorNotice(method: method, arguments: arguments) { noticeSink.yield(notice) }
             case "picovim_workspace_changed":
                 workspaceChanged(buffersChanged: arguments.first != .bool(false))

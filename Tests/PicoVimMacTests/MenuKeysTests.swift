@@ -5,7 +5,7 @@ import Testing
 @MainActor
 struct MenuKeysTests {
     // ANSI key codes, so the layout lookup sees the real key.
-    private let codes: [String: UInt16] = ["x": 7, "n": 45, "k": 40, "f": 3]
+    private let codes: [String: UInt16] = ["x": 7, "n": 45, "k": 40, "f": 3, ".": 47, "r": 15, "o": 31, "t": 17]
 
     private func key(_ characters: String, _ flags: NSEvent.ModifierFlags) throws -> NSEvent {
         try #require(
@@ -41,5 +41,32 @@ struct MenuKeysTests {
         view.items[0].isHidden = true
         #expect(!MenuKeys.claims(try key("X", [.command, .shift]), in: bar))
         #expect(!MenuKeys.claims(try key("x", [.command, .shift]), in: nil))
+    }
+
+    /// ⌘. and ⌥⌘R (Code Actions, Rename), ⇧⌘O and ⌘T (Go to Symbol).
+    @Test func languageServerKeysAreClaimedOnlyWhileTheirItemsExist() throws {
+        let bar = NSMenu()
+        let edit = NSMenu(title: "Edit")
+        let top = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        top.submenu = edit
+        bar.addItem(top)
+        edit.addItem(withTitle: "Code Actions…", action: nil, keyEquivalent: ".")
+        edit.addItem(withTitle: "Rename Symbol…", action: nil, keyEquivalent: "r").keyEquivalentModifierMask = [
+            .command, .option,
+        ]
+        edit.addItem(withTitle: "Go to Symbol in File…", action: nil, keyEquivalent: "o").keyEquivalentModifierMask = [
+            .command, .shift,
+        ]
+        edit.addItem(withTitle: "Go to Symbol in Workspace…", action: nil, keyEquivalent: "t")
+        #expect(MenuKeys.claims(try key(".", .command), in: bar))
+        #expect(MenuKeys.claims(try key("r", [.command, .option]), in: bar))
+        #expect(MenuKeys.claims(try key("O", [.command, .shift]), in: bar))
+        #expect(MenuKeys.claims(try key("t", .command), in: bar))
+        #expect(!MenuKeys.claims(try key("r", .command), in: bar))
+        #expect(!MenuKeys.claims(try key("o", .command), in: bar))
+        #expect(MenuKeys.notations(in: bar) == ["<D-.>", "<M-D-r>", "<S-D-o>", "<D-t>"])
+        for item in edit.items { item.isHidden = true }
+        #expect(!MenuKeys.claims(try key(".", .command), in: bar))
+        #expect(!MenuKeys.claims(try key("t", .command), in: bar))
     }
 }

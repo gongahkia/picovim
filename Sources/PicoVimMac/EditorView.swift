@@ -60,6 +60,13 @@ package final class EditorView: NSView {
         return (rect.offsetBy(dx: 0, dy: offset), offset)
     }
 
+    /// The cursor's cell in this view's coordinates, for anchoring native
+    /// menus and fields where the user is typing.
+    package var cursorRect: CGRect? {
+        guard let screen else { return nil }
+        return cursorTarget(screen)?.rect
+    }
+
     private func updateCursor(jump: Bool) {
         guard let screen, let cursor = screen.cursor, let target = cursorTarget(screen) else {
             cursorKey = nil

@@ -9,6 +9,9 @@ package enum EditorNotice: Equatable, Sendable {
     case problems(ProblemCounts)
     /// An nvim-dap session started, paused, resumed or ended.
     case debug(DebugState)
+    /// `vim.ui.select` and `vim.ui.input`, waiting for an answer.
+    case select(SelectRequest)
+    case input(InputRequest)
 
     package struct Notification: Equatable, Sendable {
         /// `vim.log.levels`, from trace to error.
@@ -69,6 +72,12 @@ package enum EditorNotice: Equatable, Sendable {
             return String(value.prefix(limit))
         }
         switch method {
+        case "picovim_select":
+            guard let request = SelectRequest(info) else { return nil }
+            self = .select(request)
+        case "picovim_input":
+            guard let request = InputRequest(info) else { return nil }
+            self = .input(request)
         case "picovim_debug":
             guard let state = DebugState(arguments) else { return nil }
             self = .debug(state)

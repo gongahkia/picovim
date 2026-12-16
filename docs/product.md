@@ -31,6 +31,8 @@ Set `PICOVIM_COMMAND_KEYS=neovim` before launching to send Command chords to map
 | ⇧⌘P | Open the [command palette](#command-palette). Also in **View ▸ Command Palette…**. |
 | ⌃⌘G | [Source Control](#source-control-and-debugging). |
 | ⌘P | [Go to File](#go-to-file-and-find-in-files): fuzzy-open a file under the working directory. ⌘Return opens it in a split. |
+| ⇧⌘O / ⌘T | [Go to Symbol](#language-server) in the file or across the project. |
+| ⌘. / ⌥⌘R | [Code Actions and Rename](#language-server) at the cursor. |
 | ⇧⌘F | [Find in Files](#go-to-file-and-find-in-files) across the working directory. |
 | ⌘F, ⌥⌘F | [Find, or find and replace](#find-bar), in the current window. ⌘G and ⇧⌘G go to the next and previous match. |
 | ⇧⌘M | Open [Problems](#problems). Also in **View ▸ Problems…**. |
@@ -77,6 +79,16 @@ While an nvim-dap session runs, a small bar at the top offers continue or pause,
 ⇧⌘F searches every file with ripgrep (or `git grep` or `grep`), in PicoVim's own process so Neovim never waits. Results arrive grouped by file with the match highlighted, at most 5000; type to refine (searches restart 180 ms after the last key and cancel the previous one). Case follows your `ignorecase` and `smartcase` unless **Aa** is on; **ab** is whole words, **.\*** a ripgrep regular expression, and **Files to include** takes globs such as `*.lua, src`. Return opens a match at its line and column. **Open in Quickfix** gives the results to Neovim for `:cnext`, `:cdo` and friends.
 
 **Replace All** (literal text only) asks first, then changes the matching lines through `:cdo` in Neovim. Every change stays in a modified, unsaved buffer with its own undo, so you review and `:wa` when ready; nothing is written behind your back. A visual selection on one line seeds both searches.
+
+## Language server
+
+These use Neovim's built-in LSP client, so they work with whatever servers your configuration starts (lspconfig, mason or `vim.lsp.enable`).
+
+⇧⌘O opens the current file's outline: every symbol the server reports, nested under its parent, with its kind and detail. Type to filter. ⌘T searches symbols across the project, asking the server as you type. Return jumps through Neovim's own LSP handling, so `<C-o>` comes back. If no attached server offers symbols, the panel says so.
+
+⌘. runs `vim.lsp.buf.code_action()` and ⌥⌘R runs `vim.lsp.buf.rename()`, exactly as a mapping of yours would. When they ask a question, PicoVim answers natively: a menu at the cursor for a short list (1 to 9 pick), a filterable list for a long one, and a field under the cursor for the new name. Escape or clicking away cancels. The same native menu and field serve any plugin that calls `vim.ui.select` or `vim.ui.input`, unless you installed dressing.nvim, Snacks or telescope-ui-select, which keep their own.
+
+Each piece can be turned off in **Settings ▸ Native UI**: Go to Symbol, Code Actions and Rename, and Native menus for `vim.ui`. Off, the keys go to your own mappings and Neovim's prompts draw in the grid.
 
 ## Find bar
 
