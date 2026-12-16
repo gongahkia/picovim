@@ -550,7 +550,7 @@ final class FindInFilesPanel: OverlayPanel, NSSearchFieldDelegate, NSTableViewDa
 }
 
 @MainActor
-private final class MatchRow: NSTableCellView {
+final class MatchRow: NSTableCellView {
     static let identifier = NSUserInterfaceItemIdentifier("MatchRow")
     private let label = NSTextField(labelWithString: "")
     override var isFlipped: Bool { true }
@@ -565,7 +565,7 @@ private final class MatchRow: NSTableCellView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { return nil }
 
-    func showFile(_ path: String, _ count: Int) {
+    func showFile(_ path: String, _ count: Int, noun: String = "matches") {
         let text = NSMutableAttributedString(
             string: path, attributes: [.font: NSFont.boldSystemFont(ofSize: 12), .foregroundColor: NSColor.labelColor])
         text.append(
@@ -574,7 +574,7 @@ private final class MatchRow: NSTableCellView {
                 attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]))
         label.attributedStringValue = text
         label.lineBreakMode = .byTruncatingHead
-        setAccessibilityLabel("\(path), \(count) matches")
+        setAccessibilityLabel("\(path), \(count) \(noun)")
     }
 
     func show(_ match: WorkspaceSearch.Match) {

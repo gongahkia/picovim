@@ -492,6 +492,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     @objc func showFind(_ sender: Any?) { keyEditor { $0.showFind() } }
     @objc func showDocumentSymbols(_ sender: Any?) { keyEditor { $0.toggleSymbols(.document) } }
     @objc func showWorkspaceSymbols(_ sender: Any?) { keyEditor { $0.toggleSymbols(.workspace) } }
+    @objc func showReferences(_ sender: Any?) { keyEditor { $0.toggleReferences() } }
+    @objc func showCallHierarchy(_ sender: Any?) { keyEditor { $0.toggleCallHierarchy() } }
     @objc func showCodeActions(_ sender: Any?) { keyEditor { $0.runLanguage(.codeAction) } }
     @objc func renameSymbol(_ sender: Any?) { keyEditor { $0.runLanguage(.rename) } }
     @objc func showSourceControl(_ sender: Any?) { keyEditor { $0.toggleSourceControl() } }
@@ -718,6 +720,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             edit.addItem(.separator())
             item(edit, "Code Actions…", #selector(showCodeActions(_:)), ".", target: self)
             item(edit, "Rename Symbol…", #selector(renameSymbol(_:)), "r", [.command, .option], target: self)
+        }
+        if preferences.nativeSurfaces.contains(.references) {
+            if !preferences.nativeSurfaces.contains(.languageCommands) { edit.addItem(.separator()) }
+            item(edit, "Find References…", #selector(showReferences(_:)), "r", [.command, .shift], target: self)
+            item(edit, "Call Hierarchy…", #selector(showCallHierarchy(_:)), "h", [.command, .control], target: self)
         }
         if preferences.nativeSurfaces.contains(.findInFiles) {
             if !preferences.nativeSurfaces.contains(.find) { edit.addItem(.separator()) }

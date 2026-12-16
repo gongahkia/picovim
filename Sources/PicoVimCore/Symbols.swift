@@ -73,7 +73,7 @@ extension NeovimSession {
         let reply = try await rpc.call(
             "nvim_exec_lua",
             [
-                .string(Self.jumpToSymbol),
+                .string(Self.jumpToLocation),
                 .array([.string(symbol.uri), .int(symbol.line), .int(symbol.character), .string(symbol.encoding)]),
             ])
         if case .string(let error) = reply { return error }
@@ -164,23 +164,5 @@ extension NeovimSession {
           end
         end
         return { items = items, truncated = truncated }
-        """#
-
-    private static let jumpToSymbol = #"""
-        local uri, line, character, encoding = ...
-        local ok, err = pcall(function()
-          if vim.api.nvim_win_get_config(0).relative ~= '' then vim.cmd('wincmd p') end
-          vim.cmd("normal! m'")
-          local position = { line = line, character = character }
-          local location = { uri = uri, range = { start = position, ['end'] = position } }
-          if vim.lsp.util.show_document then
-            vim.lsp.util.show_document(location, encoding, { focus = true })
-          else
-            vim.lsp.util.jump_to_location(location, encoding)
-          end
-          vim.cmd('normal! zv')
-        end)
-        if ok then return '' end
-        return (tostring(err):gsub('^.-:%d+: ', ''):gsub('^Vim%(%a+%):', ''))
         """#
 }
