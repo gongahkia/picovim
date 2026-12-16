@@ -493,6 +493,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     @objc func showDocumentSymbols(_ sender: Any?) { keyEditor { $0.toggleSymbols(.document) } }
     @objc func showWorkspaceSymbols(_ sender: Any?) { keyEditor { $0.toggleSymbols(.workspace) } }
     @objc func showReferences(_ sender: Any?) { keyEditor { $0.toggleReferences() } }
+    @objc func flipSidebar(_ sender: Any?) { keyEditor { $0.toggleSidebar() } }
+    @objc func showFilesSidebar(_ sender: Any?) { keyEditor { $0.showSidebar(.files) } }
+    @objc func showOutlineSidebar(_ sender: Any?) { keyEditor { $0.showSidebar(.outline) } }
     @objc func showCallHierarchy(_ sender: Any?) { keyEditor { $0.toggleCallHierarchy() } }
     @objc func showCodeActions(_ sender: Any?) { keyEditor { $0.runLanguage(.codeAction) } }
     @objc func renameSymbol(_ sender: Any?) { keyEditor { $0.runLanguage(.rename) } }
@@ -734,6 +737,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         item(view, "Command Palette…", #selector(showPalette(_:)), "p", [.command, .shift], target: self)
         // A surface switched off has no menu item, so its key goes to Neovim.
         let surfaces = preferences.nativeSurfaces
+        if surfaces.contains(.sidebar) {
+            item(view, "Sidebar", #selector(flipSidebar(_:)), "b", target: self)
+            item(view, "Files", #selector(showFilesSidebar(_:)), "", target: self)
+            item(view, "Outline", #selector(showOutlineSidebar(_:)), "", target: self)
+            view.addItem(.separator())
+        }
         if surfaces.contains(.problems) {
             item(view, "Problems…", #selector(showProblems(_:)), "m", [.command, .shift], target: self)
         }

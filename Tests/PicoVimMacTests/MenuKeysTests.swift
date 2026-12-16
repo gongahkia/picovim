@@ -6,7 +6,7 @@ import Testing
 struct MenuKeysTests {
     // ANSI key codes, so the layout lookup sees the real key.
     private let codes: [String: UInt16] = [
-        "x": 7, "n": 45, "k": 40, "f": 3, ".": 47, "r": 15, "o": 31, "t": 17, "h": 4,
+        "x": 7, "n": 45, "k": 40, "f": 3, ".": 47, "r": 15, "o": 31, "t": 17, "h": 4, "b": 11,
     ]
 
     private func key(_ characters: String, _ flags: NSEvent.ModifierFlags) throws -> NSEvent {
@@ -80,5 +80,24 @@ struct MenuKeysTests {
         for item in edit.items { item.isHidden = true }
         #expect(!MenuKeys.claims(try key(".", .command), in: bar))
         #expect(!MenuKeys.claims(try key("t", .command), in: bar))
+    }
+
+    /// ⌘B toggles the sidebar only while the item exists; the Files and
+    /// Outline items have no key and claim nothing.
+    @Test func theSidebarKeyIsClaimedOnlyWhileItsItemExists() throws {
+        let bar = NSMenu()
+        let view = NSMenu(title: "View")
+        let top = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
+        top.submenu = view
+        bar.addItem(top)
+        let sidebar = view.addItem(withTitle: "Sidebar", action: nil, keyEquivalent: "b")
+        view.addItem(withTitle: "Files", action: nil, keyEquivalent: "")
+        view.addItem(withTitle: "Outline", action: nil, keyEquivalent: "")
+        #expect(MenuKeys.claims(try key("b", .command), in: bar))
+        #expect(!MenuKeys.claims(try key("b", [.command, .shift]), in: bar))
+        #expect(MenuKeys.notations(in: bar) == ["<D-b>"])
+        sidebar.isHidden = true
+        #expect(!MenuKeys.claims(try key("b", .command), in: bar))
+        #expect(MenuKeys.notations(in: bar).isEmpty)
     }
 }

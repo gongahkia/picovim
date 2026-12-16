@@ -482,9 +482,12 @@ final class KeyOutline: NSOutlineView {
     var onEscape: () -> Void = {}
     var onReturn: (() -> Void)?
     var onTab: (() -> Void)?
+    /// Sees every key first; true when it handled the key.
+    var onKey: ((NSEvent) -> Bool)?
 
     override func cancelOperation(_ sender: Any?) { onEscape() }
     override func keyDown(with event: NSEvent) {
+        if let onKey, onKey(event) { return }
         if event.keyCode == 53 { return onEscape() }
         if event.keyCode == 36 || event.keyCode == 76, let onReturn { return onReturn() }
         if event.keyCode == 48, let onTab { return onTab() }

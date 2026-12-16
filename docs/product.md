@@ -28,6 +28,7 @@ Set `PICOVIM_COMMAND_KEYS=neovim` before launching to send Command chords to map
 | ⌘W / ⌘Q | Close the window or request app termination through the same protected quit path, including during startup. |
 | ⇧⌘N | Open another window with its own Neovim, in the front window's folder and environment. |
 | ⌘+ / ⌘− / ⌘0, pinch | Zoom the front window's font by a point, or reset it. The text scales smoothly from its old size and Neovim's grid resizes to fit. A trackpad pinch zooms a point per step. |
+| ⌘B | Show the [sidebar](#sidebar) and focus it; press again to hide it. **View ▸ Files** and **View ▸ Outline** pick a tab. |
 | ⇧⌘P | Open the [command palette](#command-palette). Also in **View ▸ Command Palette…**. |
 | ⌃⌘G | [Source Control](#source-control-and-debugging). |
 | ⌘P | [Go to File](#go-to-file-and-find-in-files): fuzzy-open a file under the working directory. ⌘Return opens it in a split. |
@@ -72,6 +73,16 @@ Commands run as if typed. Errors appear as one line in Neovim's message area.
 ⌃⌘G opens Source Control for the repository holding Neovim's working directory: the branch and its tracking state, then merge conflicts, staged changes, changes and untracked files. Space or the context menu stages and unstages; Return opens a diff in Vim's diff mode (staged files against HEAD, others against the index), through gitsigns when you set it up; a double click opens the file. Type a message and press ⌘Return or **Commit** to commit what is staged. Git reads files on disk, so write unsaved buffers first. When gitsigns.nvim is loaded, buttons step between hunks and stage, reset, preview or blame them through gitsigns itself. The panel never discards changes.
 
 While an nvim-dap session runs, a small bar at the top offers continue or pause, step over, into and out, restart and stop, with the configuration's name and why it paused. It calls nvim-dap directly and claims no keys, so your F-key mappings and nvim-dap-ui keep working.
+
+## Sidebar
+
+⌘B opens a sidebar at the window's left edge and puts the keyboard there. Neovim gives up the columns it covers, so nothing is drawn underneath and mouse positions stay exact; drag the sidebar's right edge to change its width, which every window shares and PicoVim remembers. ⌘B again while the sidebar has focus hides it; while the editor has focus, it moves focus back to the sidebar. Escape returns to the editor and leaves the sidebar open. Tab switches between the two tabs.
+
+**Files** lists Neovim's working directory as Go to File does, so `.gitignore` applies, folders first in Finder order. Changed files and the folders holding them take Git's colours and letters (M modified, U untracked, A added, S staged, ! conflict), refreshed when you save and when the window comes forward. The current file is bold and revealed as you move between buffers, and the list follows `:cd`. Arrow keys move and → and ← open and close folders. Return opens a file with `:edit` and moves to the editor; ⌥Return or ⌘Return opens it with `:vsplit`; Space or a click opens it and keeps the sidebar focused. Right-click for **New File…** (type `a/b.txt` to make folders; the file is written on `:w`), **Rename or Move…**, **Move to Trash…** (asks first; ⌘⌫ too), **Reveal in Finder**, **Copy Path** and **Refresh**. A rename, move or trash is refused while a buffer under that path has unsaved changes, so an edit is never lost; after a move, open buffers follow the file and keep their windows.
+
+**Outline** shows the current file's symbols from its language server, nested, and highlights the innermost one around the cursor as you move. It refreshes when you change buffer, pause typing or a server attaches. Return jumps to a symbol and moves to the editor; Space or a click jumps and keeps the sidebar focused.
+
+nvim-tree, Neo-tree, Oil and aerial keep working in the grid. Switch the sidebar off in **Settings ▸ Native UI** and ⌘B goes to your own mapping.
 
 ## Go to File and Find in Files
 

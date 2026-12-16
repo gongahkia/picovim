@@ -51,6 +51,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private var symbolPanel: SymbolPanel?
     private var referencesPanel: ReferencesPanel?
     private var callPanel: CallHierarchyPanel?
+    private var sidebar: SidebarView?
     private var choicePanel: ChoicePanel?
     private var promptPopover: PromptPopover?
     private var problemCounts = ProblemCounts()
@@ -193,7 +194,13 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     private func follow(_ title: EditorTitle) {
         let entered = title.path != current?.path
+        let moved = title.directory != current?.directory
         current = title
+        if sidebarVisible {
+            if title.isFile { sidebar?.follow(file: title.path) }
+            // :cd changes what the Files tab lists.
+            if moved && !title.directory.isEmpty && title.directory != sidebar?.root { reloadSidebarFiles() }
+        }
         if let normal = title.normalBackground { editorView.neovimHasBackground = normal }
         updateTitle()
         if entered && title.isFile && FileManager.default.fileExists(atPath: title.path) {
@@ -318,6 +325,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         backdrop.isHidden = !(clear && currentLook.blur)
         container?.titleColor = editorView.canvasColor
         host?.canvas = editorView.canvasColor
+        sidebar?.canvas = editorView.canvasColor
         window.invalidateShadow()
         if !clear { editorView.needsDisplay = true }
     }
@@ -358,6 +366,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         if case .input(let request) = notice {
             ask(request)
+            return
+        }
+        if case .outline(let event) = notice {
+            outlineEvent(event)
             return
         }
         if case .debug(let state) = notice {
@@ -989,10 +1001,336 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    // MARK: - Sidebar
+
+    /// ⌘B: shows the sidebar and focuses it; when it already has focus,
+    /// hides it; when it is open but the editor has focus, focuses it.
+    func toggleSidebar() {
+        if let sidebar, container?.sidebar === sidebar {
+            if window?.firstResponder === sidebar.outline {
+                hideSidebar()
+            } else {
+                window?.makeFirstResponder(sidebar.outline)
+            }
+            return
+        }
+        showSidebar(nil)
+    }
+
+    /// Shows the sidebar on `tab` (or the last one) and focuses it.
+    func showSidebar(_ tab: SidebarView.Tab?) {
+        let sidebar = self.sidebar ?? makeSidebar()
+        if let tab { sidebar.show(tab) }
+        if container?.sidebar !== sidebar {
+            container?.sidebarWidth = Self.sidebarWidth
+            container?.sidebar = sidebar
+            sidebar.canvas = editorView.canvasColor
+            session.watchOutline(true)
+            if let current, current.isFile { sidebar.follow(file: current.path) }
+            reloadSidebarFiles()
+        }
+        window?.makeFirstResponder(sidebar.outline)
+    }
+
+    private func hideSidebar() {
+        guard container?.sidebar != nil else { return }
+        container?.sidebar = nil
+        session.watchOutline(false)
+        filesTask?.cancel()
+        window?.makeFirstResponder(editorView)
+    }
+
+    private var sidebarVisible: Bool { sidebar != nil && container?.sidebar === sidebar }
+
+    /// Shared by every window and kept between launches.
+    private static var sidebarWidth: CGFloat {
+        get {
+            let stored = UserDefaults.standard.double(forKey: "SidebarWidth")
+            return stored > 0 ? CGFloat(stored) : 240
+        }
+        set { UserDefaults.standard.set(Double(newValue), forKey: "SidebarWidth") }
+    }
+
+    private func makeSidebar() -> SidebarView {
+        let sidebar = SidebarView()
+        self.sidebar = sidebar
+        sidebar.focusEditor = { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self.editorView)
+        }
+        sidebar.resized = { [weak self] width in
+            let width = min(max(width, 160), 560)
+            Self.sidebarWidth = width
+            self?.container?.sidebarWidth = width
+        }
+        sidebar.tabChanged = { [weak self] tab in
+            if tab == .outline { self?.reloadOutline() }
+        }
+        sidebar.jump = { [weak self] symbol, focus in
+            guard let self else { return }
+            let session = self.session
+            Task { @MainActor [weak self] in
+                if let error = await session.jump(to: symbol) { self?.report(error) }
+                if focus, let self { self.window?.makeFirstResponder(self.editorView) }
+            }
+        }
+        sidebar.fileAction = { [weak self] action in self?.perform(action) }
+        return sidebar
+    }
+
+    private var filesTask: Task<Void, Never>?
+    private var outlineTask: Task<Void, Never>?
+    private var outlineBuffer = -1
+    private var outlineLine = 0
+
+    /// Reads the file list (reusing Go to File's for a minute unless
+    /// `fresh`) and Git status for Neovim's working directory.
+    private func reloadSidebarFiles(fresh: Bool = false) {
+        guard let sidebar, sidebarVisible else { return }
+        filesTask?.cancel()
+        let session = session
+        filesTask = Task { @MainActor [weak self, weak sidebar] in
+            guard let context = await session.searchContext(), let self else {
+                sidebar?.showFilesError("Neovim is not ready")
+                return
+            }
+            let directory = context.directory
+            let index = await self.files(in: directory, fresh: fresh)
+            guard !Task.isCancelled else { return }
+            let paths = index.paths
+            let tree = await Task.detached(priority: .userInitiated) { FileTree(paths: paths) }.value
+            guard !Task.isCancelled, let sidebar else { return }
+            var note = index.truncated ? "first \(paths.count)" : ""
+            if index.source == "walk" { note = "install ripgrep or use git to honour .gitignore" }
+            sidebar.showFiles(tree, root: directory, note: note)
+            await self.reloadMarks(in: directory)
+        }
+    }
+
+    private func reloadMarks(in directory: String) async {
+        let marks = await Task.detached(priority: .utility) { () -> FileMarks in
+            guard let root = await Git.root(of: URL(fileURLWithPath: directory)),
+                let status = await Git.status(root)
+            else { return FileMarks() }
+            return FileMarks(status, gitRoot: root.path, root: directory)
+        }.value
+        guard !Task.isCancelled else { return }
+        sidebar?.showMarks(marks)
+    }
+
+    private func files(in directory: String, fresh: Bool) async -> FileIndex {
+        if !fresh, let cached = fileIndex, cached.directory == directory, cached.made.timeIntervalSinceNow > -60 {
+            return cached.index
+        }
+        let index = await Task.detached(priority: .userInitiated) {
+            await FileIndex.list(URL(fileURLWithPath: directory))
+        }.value
+        fileIndex = (directory, index, Date())
+        return index
+    }
+
+    private func reloadOutline() {
+        guard let sidebar, sidebarVisible, sidebar.tab == .outline else { return }
+        outlineTask?.cancel()
+        let session = session
+        let line = outlineLine
+        outlineTask = Task { @MainActor [weak sidebar] in
+            let result = await session.documentSymbols()
+            guard !Task.isCancelled else { return }
+            sidebar?.showSymbols(result, cursorLine: line)
+        }
+    }
+
+    private func outlineEvent(_ event: OutlineEvent) {
+        guard let sidebar, sidebarVisible else { return }
+        outlineLine = event.line
+        let entered = event.buffer != outlineBuffer
+        outlineBuffer = event.buffer
+        if event.changed || entered {
+            reloadOutline()
+        } else if sidebar.tab == .outline {
+            sidebar.follow(cursorLine: event.line)
+        }
+        if event.wrote {
+            // A new file appears on its first write; otherwise only Git changed.
+            if sidebar.listsCurrentFile {
+                Task { @MainActor [weak self] in
+                    guard let self, let root = self.sidebar?.root, !root.isEmpty else { return }
+                    await self.reloadMarks(in: root)
+                }
+            } else {
+                reloadSidebarFiles(fresh: true)
+            }
+        }
+    }
+
+    // MARK: Files actions
+
+    private func perform(_ action: SidebarFileAction) {
+        guard let sidebar else { return }
+        let root = sidebar.root
+        func absolute(_ path: String) -> String { path.isEmpty ? root : root + "/" + path }
+        switch action {
+        case .open(let path, let split, let focus):
+            let session = session
+            Task { @MainActor [weak self] in
+                if let error = await session.open(absolute(path), split: split) {
+                    self?.report("Could not open \(path): \(error)")
+                } else if focus, let self {
+                    self.window?.makeFirstResponder(self.editorView)
+                }
+            }
+        case .newFile(let folder):
+            ask(
+                "New File",
+                detail: "A name inside the project. Use / for folders, such as docs/notes.md. "
+                    + "It is written to disk when you save it.",
+                initial: folder.isEmpty ? "" : folder + "/", button: "Create"
+            ) { [weak self] name in
+                self?.createFile(name, root: root)
+            }
+        case .rename(let path):
+            ask(
+                "Rename or Move", detail: "A new path inside the project. Folders are made as needed.",
+                initial: path, button: "Move"
+            ) { [weak self] target in
+                self?.move(path, to: target, root: root)
+            }
+        case .trash(let path):
+            trash(path, root: root)
+        case .reveal(let path):
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: absolute(path))])
+        case .copyPath(let path, let relative):
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(relative ? path : absolute(path), forType: .string)
+        case .refresh:
+            reloadSidebarFiles(fresh: true)
+        }
+    }
+
+    /// A relative path inside `root`, or nil with a message for anything
+    /// that would leave it.
+    private func inside(_ path: String, root: String) -> String? {
+        let trimmed = path.trimmingCharacters(in: .whitespaces)
+        let standard = (root as NSString).appendingPathComponent(trimmed) as NSString
+        let resolved = standard.standardizingPath
+        guard !trimmed.isEmpty, !trimmed.hasPrefix("/"), resolved.hasPrefix(root + "/"), !trimmed.hasSuffix("/")
+        else {
+            report("Choose a file name inside \((root as NSString).lastPathComponent)")
+            return nil
+        }
+        return resolved
+    }
+
+    private func createFile(_ name: String, root: String) {
+        guard let target = inside(name, root: root) else { return }
+        if FileManager.default.fileExists(atPath: target) { return perform(.open(name, split: false, focus: true)) }
+        do {
+            try FileManager.default.createDirectory(
+                atPath: (target as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        } catch {
+            return report("Could not make the folder: \(error.localizedDescription)")
+        }
+        // Neovim makes the buffer; the file exists once it is written.
+        let session = session
+        Task { @MainActor [weak self] in
+            let error = await session.open(target)
+            guard let self else { return }
+            if let error { return self.report("Could not open \(name): \(error)") }
+            self.window?.makeFirstResponder(self.editorView)
+        }
+    }
+
+    private func move(_ path: String, to target: String, root: String) {
+        guard let destination = inside(target, root: root) else { return }
+        let source = root + "/" + path
+        guard destination != source else { return }
+        guard !FileManager.default.fileExists(atPath: destination) else {
+            return report("\(target) already exists")
+        }
+        guard !destination.hasPrefix(source + "/") else { return report("A folder cannot move inside itself") }
+        let session = session
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            // Unsaved edits would be written to the old place, so refuse.
+            guard let modified = await session.modifiedBuffers(under: source) else {
+                return self.report("Neovim did not answer, so nothing was moved")
+            }
+            if let first = modified.first {
+                let name = (first as NSString).lastPathComponent
+                return self.report("Save or undo the changes to \(name) first; nothing was moved")
+            }
+            do {
+                try FileManager.default.createDirectory(
+                    atPath: (destination as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+                try FileManager.default.moveItem(atPath: source, toPath: destination)
+            } catch {
+                return self.report("Could not move \(path): \(error.localizedDescription)")
+            }
+            await session.followMove(from: source, to: destination)
+            self.reloadSidebarFiles(fresh: true)
+        }
+    }
+
+    private func trash(_ path: String, root: String) {
+        guard let window, !path.isEmpty else { return }
+        let source = root + "/" + path
+        let session = session
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            guard let modified = await session.modifiedBuffers(under: source) else {
+                return self.report("Neovim did not answer, so nothing was moved to the Trash")
+            }
+            if let first = modified.first {
+                let name = (first as NSString).lastPathComponent
+                return self.report("\(name) has unsaved changes; save or undo them first")
+            }
+            let alert = NSAlert()
+            alert.messageText = "Move “\((path as NSString).lastPathComponent)” to the Trash?"
+            alert.informativeText = "You can put it back from the Trash in Finder. Open buffers keep their text."
+            alert.addButton(withTitle: "Move to Trash")
+            alert.addButton(withTitle: "Cancel")
+            alert.buttons.first?.hasDestructiveAction = true
+            alert.beginSheetModal(for: window) { [weak self] response in
+                guard response == .alertFirstButtonReturn, let self else { return }
+                do {
+                    try FileManager.default.trashItem(at: URL(fileURLWithPath: source), resultingItemURL: nil)
+                } catch {
+                    return self.report("Could not move \(path) to the Trash: \(error.localizedDescription)")
+                }
+                self.reloadSidebarFiles(fresh: true)
+            }
+        }
+    }
+
+    /// A sheet with one text field; `done` runs only on the button.
+    private func ask(
+        _ title: String, detail: String, initial: String, button: String, done: @escaping (String) -> Void
+    ) {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        let field = NSTextField(string: initial)
+        field.frame = CGRect(x: 0, y: 0, width: 320, height: 24)
+        alert.accessoryView = field
+        alert.addButton(withTitle: button)
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            done(field.stringValue)
+        }
+    }
+
     // MARK: - Window and session events
 
     func windowDidBecomeKey(_ notification: Notification) {
         session.focus(true)
+        // Files may have changed in another app.
+        if sidebarVisible, let root = sidebar?.root, !root.isEmpty {
+            Task { @MainActor [weak self] in await self?.reloadMarks(in: root) }
+        }
         refreshMappedKeys()
         editorView.focusChanged()
     }
@@ -1176,12 +1514,33 @@ final class WindowContainer: NSView {
         return max(0, window.frame.height - window.contentLayoutRect.height)
     }
 
+    /// The sidebar at the left edge; the editor gives up its width, so
+    /// Neovim is resized to the columns that remain.
+    var sidebar: NSView? {
+        didSet {
+            guard sidebar !== oldValue else { return }
+            oldValue?.removeFromSuperview()
+            if let sidebar { addSubview(sidebar, positioned: .above, relativeTo: host) }
+            needsLayout = true
+        }
+    }
+
+    var sidebarWidth: CGFloat = 240 {
+        didSet { if sidebar != nil { needsLayout = true } }
+    }
+
+    /// The editor keeps at least this much, however wide the sidebar is set.
+    static let editorMinimum: CGFloat = 240
+
     override func layout() {
         super.layout()
         let top = titleHeight
+        let height = max(0, bounds.height - top)
         backdrop.frame = bounds
         titleBar.frame = CGRect(x: 0, y: 0, width: bounds.width, height: top)
-        host.frame = CGRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
+        let side = sidebar == nil ? 0 : max(0, min(sidebarWidth, bounds.width - Self.editorMinimum))
+        sidebar?.frame = CGRect(x: 0, y: top, width: side, height: height)
+        host.frame = CGRect(x: side, y: top, width: max(0, bounds.width - side), height: height)
         arrangeOverlays?()
     }
 

@@ -97,7 +97,13 @@ struct SidebarTests {
                 Issue.record("no change event")
                 return
             }
-            #expect(changed.changed)
+            #expect(changed.changed && !changed.wrote)
+            _ = try await editor.lua("vim.cmd('doautocmd BufWritePost')")
+            guard case .outline(let wrote)? = await notices.next() else {
+                Issue.record("no write event")
+                return
+            }
+            #expect(wrote.changed && wrote.wrote)
             try await editor.watchOutline(enabled: false)
             let channel = editor.capabilities.channel
             #expect(
