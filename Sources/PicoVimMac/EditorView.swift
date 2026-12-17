@@ -60,6 +60,10 @@ package final class EditorView: NSView {
         return (rect.offsetBy(dx: 0, dy: offset), offset)
     }
 
+    /// One cell's size and the grid's font, for a native field drawn over text.
+    package var cellSize: CGSize { renderer.geometry.cell }
+    package var gridFont: NSFont { renderer.baseFont }
+
     /// The cursor's cell in this view's coordinates, for anchoring native
     /// menus and fields where the user is typing.
     package var cursorRect: CGRect? {

@@ -6,6 +6,8 @@ import PicoVimPresentation
 @MainActor
 package final class GridRenderer {
     private var font: GridFont
+    /// The grid's resolved regular face, for native fields drawn over text.
+    var baseFont: NSFont { font.base }
     var compositionFont: NSFont { font.base }
     private var option = ""
     private var lineSpace = 0

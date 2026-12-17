@@ -20,11 +20,20 @@ package struct InputRequest: Equatable, Sendable {
     package let id: Int
     package let prompt: String
     package let text: String
+    /// When the default text is the word under the cursor, as for a rename:
+    /// how many screen cells of it lie before the cursor, and its width.
+    package let word: (before: Int, width: Int)?
 
-    package init(id: Int, prompt: String = "", text: String = "") {
+    package init(id: Int, prompt: String = "", text: String = "", word: (before: Int, width: Int)? = nil) {
         self.id = id
         self.prompt = prompt
         self.text = text
+        self.word = word
+    }
+
+    package static func == (a: InputRequest, b: InputRequest) -> Bool {
+        a.id == b.id && a.prompt == b.prompt && a.text == b.text && a.word?.before == b.word?.before
+            && a.word?.width == b.word?.width
     }
 }
 
@@ -44,6 +53,13 @@ extension InputRequest {
         self.id = Int(clamping: id)
         prompt = info["prompt"].flatMap { if case .string(let s) = $0 { String(s.prefix(300)) } else { nil } } ?? ""
         text = info["default"].flatMap { if case .string(let s) = $0 { String(s.prefix(4000)) } else { nil } } ?? ""
+        if case .map(let word)? = info["word"], case .int(let before)? = word["before"],
+            case .int(let width)? = word["width"], before >= 0, width > before, width <= 500
+        {
+            self.word = (before, width)
+        } else {
+            word = nil
+        }
     }
 }
 
@@ -160,7 +176,28 @@ extension NeovimSession {
           state.original_input = original
           state.input = function(opts, on_confirm)
             opts = opts or {}
-            ask('picovim_input', { prompt = opts.prompt or '', default = opts.default or '' },
+            local default = opts.default or ''
+            -- A default that is the word under the cursor, as rename passes,
+            -- lets the field sit over that word.
+            local word
+            if default ~= '' and not default:find('\n') then
+              local line = vim.api.nvim_get_current_line()
+              local col = vim.api.nvim_win_get_cursor(0)[2]
+              local from = 1
+              while true do
+                local first, last = line:find(default, from, true)
+                if not first then break end
+                if first - 1 <= col and col < last then
+                  word = {
+                    before = vim.fn.strdisplaywidth(line:sub(1, col)) - vim.fn.strdisplaywidth(line:sub(1, first - 1)),
+                    width = vim.fn.strdisplaywidth(default),
+                  }
+                  break
+                end
+                from = first + 1
+              end
+            end
+            ask('picovim_input', { prompt = opts.prompt or '', default = default, word = word },
               function(text) on_confirm(type(text) == 'string' and text or nil) end,
               function() original(opts, on_confirm) end)
           end

@@ -372,6 +372,85 @@ final class PromptPopover: NSObject, NSPopoverDelegate, NSTextFieldDelegate {
     }
 }
 
+/// `vim.ui.input` for the word under the cursor, such as a rename: a field
+/// in the editor's own font laid over that word, so the name is edited in
+/// place. Return answers; Escape or leaving the field cancels.
+@MainActor
+final class InlinePromptField: NSTextField, NSTextFieldDelegate {
+    private var answered: ((String?) -> Void)?
+    private var answer: String?
+    private var cell0 = CGSize(width: 8, height: 16)
+    private var minimumCells = 1
+
+    init(_ request: InputRequest, answered: @escaping (String?) -> Void) {
+        self.answered = answered
+        super.init(frame: .zero)
+        stringValue = request.text
+        isBordered = false
+        isBezeled = false
+        drawsBackground = true
+        backgroundColor = .textBackgroundColor
+        focusRingType = .exterior
+        wantsLayer = true
+        layer?.cornerRadius = 3
+        layer?.borderWidth = 1
+        layer?.borderColor = NSColor.controlAccentColor.cgColor
+        delegate = self
+        let prompt = request.prompt.trimmingCharacters(in: .whitespaces)
+        placeholderString = prompt
+        toolTip = prompt.isEmpty ? nil : "\(prompt) Return to confirm, Escape to cancel"
+        setAccessibilityLabel(prompt.isEmpty ? "Input" : prompt)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    /// Lays the field over the word: `cursor` is the cursor's cell rect.
+    func show(over cursor: CGRect, word: (before: Int, width: Int), in view: NSView, font: NSFont, cell: CGSize) {
+        self.font = font
+        cell0 = cell
+        minimumCells = word.width
+        let origin = CGPoint(x: cursor.minX - CGFloat(word.before) * cell.width - 3, y: cursor.minY - 2)
+        frame = CGRect(origin: origin, size: CGSize(width: 0, height: cell.height + 4))
+        fit()
+        // Keep the whole field inside the editor.
+        if frame.maxX > view.bounds.maxX { frame.origin.x = max(0, view.bounds.maxX - frame.width) }
+        frame.origin.x = max(0, frame.origin.x)
+        view.addSubview(self)
+        window?.makeFirstResponder(self)
+        currentEditor()?.selectAll(nil)
+    }
+
+    private func fit() {
+        let cells = max(minimumCells, stringValue.count) + 2
+        frame.size.width = CGFloat(cells) * cell0.width + 6
+    }
+
+    func controlTextDidChange(_ obj: Notification) { fit() }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)):
+            finish(stringValue)
+        case #selector(NSResponder.cancelOperation(_:)):
+            finish(nil)
+        default: return false
+        }
+        return true
+    }
+
+    /// Clicking elsewhere cancels, as clicking away from a popover does.
+    func controlTextDidEndEditing(_ obj: Notification) { finish(answer) }
+
+    private func finish(_ text: String?) {
+        guard let answered else { return }
+        self.answered = nil
+        answer = text
+        removeFromSuperview()
+        answered(text)
+    }
+}
+
 /// A short `vim.ui.select` list as a menu at the cursor; 1 to 9 pick.
 @MainActor
 final class ChoiceMenu: NSObject {
