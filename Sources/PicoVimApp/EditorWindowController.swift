@@ -751,7 +751,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         // After this notice returns, so the menu's own event loop runs freely.
         DispatchQueue.main.async { [weak self] in
             guard let self else { return session.answer(request, index: nil) }
-            let index = ChoiceMenu().choose(request, at: point, in: self.editorView)
+            // Menu items hold their target weakly: keep the chooser alive while its menu is open.
+            let chooser = ChoiceMenu()
+            let index = withExtendedLifetime(chooser) { chooser.choose(request, at: point, in: self.editorView) }
             session.answer(request, index: index)
             self.window?.makeFirstResponder(self.editorView)
         }
