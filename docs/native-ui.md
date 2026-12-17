@@ -56,14 +56,20 @@ Not native: the command line, the completion menu and the message area as a whol
 | Plugins | Native surface | Why | Decision |
 | --- | --- | --- | --- |
 | lazy.nvim, Neovim's `vim.pack`, mason.nvim | [Packages](product.md#packages) | Installed, loading, failing and outdated state lives outside the buffer | **Built 16 December 2026** |
-| Gitsigns, vim-fugitive, diffview, lazygit | Source Control: changed files, stage and unstage, commit | Repository state lives outside the buffer, and GUI users expect a changes list | **Built 16 December 2026** (⌃⌘G). File status, stage, unstage and commit run `git` in the repository holding Neovim's working directory. Diffs open in Vim's diff mode: through gitsigns' `diffthis` when the user set gitsigns up, otherwise against the index (or HEAD for a staged file) in a read-only buffer. Hunk buttons appear only when gitsigns is loaded and call its own functions. Nothing is discarded from the panel |
+| Gitsigns, vim-fugitive, diffview, lazygit | Source Control: changed files, stage and unstage, commit; gitsigns' change marks on the scrollbar; line blame stands aside for gitsigns' `current_line_blame` | Repository state lives outside the buffer, and GUI users expect a changes list | **Built 16 December 2026** (⌃⌘G). File status, stage, unstage and commit run `git` in the repository holding Neovim's working directory. Diffs open in Vim's diff mode: through gitsigns' `diffthis` when the user set gitsigns up, otherwise against the index (or HEAD for a staged file) in a read-only buffer. Hunk buttons appear only when gitsigns is loaded and call its own functions. Nothing is discarded from the panel |
 | nvim-dap with nvim-dap-ui | Debug toolbar: continue, step over, in and out, stop | Stepping is a run of single keys you must remember; dap-ui's panels stay in the grid | **Built 16 December 2026**. A bar appears while a session runs and calls nvim-dap's own functions; it follows sessions through nvim-dap's listeners (keyed per window, removed when switched off) and finds a lazily loaded nvim-dap with a one-second timer that stops once it is found. No function keys are claimed, so the user's dap mappings and nvim-dap-ui keep working |
 | nvim-tree, Neo-tree, Oil | A file sidebar outside the grid | Familiar from other editors | **Built 16 December 2026** as the sidebar (⌘B): the grid gives up columns, and the sidebar is hidden until toggled. The plugins keep working in the grid, and with the surface off ⌘B goes to your mapping |
 | Telescope, fzf-lua, Snacks picker | Native picker list over the plugin's own results | Users want a native list and preview, and the owner accepts replacing the grid picker | Planned 17 December 2026 as [running to-do](#running-to-do-17-december-2026) item 12. The plugin keeps its sources, actions and mappings |
 | nvim-notify, noice, fidget | None | They are the user's choice of message UI | Not planned. PicoVim's own notifications stand aside for them |
-| trouble.nvim | None beyond Problems | Problems reads the same diagnostics from Neovim | Not planned |
+| trouble.nvim | Trouble's modes as Problems sections | Problems already reads the same diagnostics; Trouble adds symbols, references and more | Planned: [running to-do](#running-to-do-17-december-2026) item 17 |
 | packer.nvim | None | Its repository says it is unmaintained; lazy.nvim and `vim.pack` replaced it | Not planned |
-| which-key | None | A hint panel needs the keys Neovim is waiting for, which the UI protocol does not expose, and which-key's popup works | Not planned |
+| which-key | A native key-hint panel | The UI protocol does not expose pending keys, but which-key builds the list itself | Research: running to-do item 27 reads which-key's own state instead |
+| satellite.nvim, nvim-scrollbar, nvim-scrollview | None: the native scrollbar stands aside | They draw the same markers | Scrollbar markers turn off while one is loaded |
+| persistence.nvim, auto-session, possession.nvim, mini.sessions | None: session reopening stands aside | They own sessions | Also for a user's own ungrouped `SessionLoadPost`; found through lazy.nvim before they load |
+| nvim-navic, barbecue, dropbar | None: breadcrumbs stand aside | They own the `winbar` | A window with its own `winbar` gets no breadcrumbs |
+| git-blame.nvim | None: line blame stands aside | It shows the same blame | Checked through `vim.g.gitblame_enabled` |
+
+The user-facing summary of all of this is [plugin support](plugin-support.md).
 
 Tabs are the earlier example of this kind of work: native workspace and file strips replace Neovim's own tabline through `ext_tabline`, with a custom `tabline` (bufferline) still taking priority.
 
