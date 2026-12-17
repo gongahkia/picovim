@@ -2,7 +2,7 @@
 
 ## Start here
 
-**State on 16 December 2026.** Work is on the branch `feat/m7-daily-driver`. It was pushed through `601be54` at the owner's request. It is not merged into `main` and has no pull request. Desktop acceptance ran on a physical Intel MacBook. M7 (app, launcher, windows, settings, palette, cursor animation, appearance) is implemented. The [session record](#session-record) lists evidence, untested items and the next action. What the owner still has to try by hand is gathered in [manual checks](manual-checks.md); read its Findings first and fix what is listed there. Publication, merging and releases need the owner's fresh authorization.
+**State on 17 December 2026.** Work is on the branch `feat/m7-daily-driver`, which the owner had pushed and fast-forwarded into `main` on 17 December 2026 before changing laptops. The half-built spelling panel (to-do item 15) is on its own branch, `wip/spelling-panel`, and is not in `main`. Desktop acceptance ran on a physical Intel MacBook. M7 (app, launcher, windows, settings, palette, cursor animation, appearance) is implemented. The [session record](#session-record) lists evidence, untested items and the next action, and [Left to do](#left-to-do-17-december-2026) lists what remains. What the owner still has to try by hand is gathered in [manual checks](manual-checks.md); read its Findings first and fix what is listed there. Further publication and releases need the owner's fresh authorization.
 
 Pick the section for the device you are on.
 
@@ -143,4 +143,53 @@ The owner asked for M7 implementation before desktop acceptance. Desktop accepta
 - Checks: full suite 247/247 with warnings as errors (peak 137 MB), pinned plugins in native and composed modes (peaks 65 MB), strict lint and `git diff --check`. New suites `MarkdownTests`, `MarkdownPreviewTests`, `BlameTests`; new cases in `WorkspaceTests`, `TabStripTests` and `MenuKeysTests`. Tests found and fixed: strings compared as one msgpack case, relative links resolving one folder up, an unsized preview text view, and parsed hard breaks.
 - Not seen on screen (no screen control this session): all four. Each has a [manual check](manual-checks.md). SwiftPM's planning step hung once after a test run was stopped mid-way; a plain rebuild cleared it.
 
-**Next action.** Work through the [running to-do](native-ui.md#running-to-do-17-december-2026) in order, starting with the owner's manual checks and the app measurements and memory soak. Nothing on it is started. On Omarchy, run `./Scripts/verify-linux` as described in [Start here](#start-here). Keep private logs and user data out of Git. Publication requires fresh authorization.
+## Left to do · 17 December 2026
+
+Built on 17 December 2026, all committed: to-do items 3 to 14 of the [running to-do](native-ui.md#running-to-do-17-december-2026), plus the soak script (`Scripts/soak-macos`) and the release script (`Scripts/release-macos`). Item 12 covers Telescope only.
+
+**First, on the new laptop.**
+
+1. **Compile the tests before running anything.** The test target has not compiled since 17 December 2026 morning, which was item 9. Items 12–14 added tests that were never compiled: `MarksRegistersTests`, `RecentPlacesTests` and the `telescopepicker` scenario in `PinnedPluginTests`. On the 8 GB MacBook, compiling `PinnedPluginTests.swift` took 2–6 GB. Most of that comes from `exercise(_:)`, a single function of about 800 lines holding every scenario in one `switch`. Before compiling, move each scenario's body into its own helper, as `nativePicker(_:)` already is. On a small Mac, build tests with `-j 1`.
+2. **Fix what fails, then run the batch-end checks one at a time:**
+   - the full suite;
+   - the pinned plugins natively (`PICOVIM_PLUGIN_ROOT=$PWD/.toolchain/plugins`, `-j 1`);
+   - the pinned plugins composed (`PICOVIM_PLUGIN_UI=composed`).
+   Then fill in docs/performance.md from a 60-minute soak: `Scripts/bundle-macos && Scripts/soak-macos --plugins .toolchain/plugins --minutes 60 --csv soak.csv`. A partial run on 17 December 2026 measured:
+   - about 3.6 s from app start to Neovim's server;
+   - idle CPU of 0.05% for the app and 0.85% for Neovim;
+   - an app footprint of 150–190 MiB under load;
+   - Neovim growing from 40 to 52 MiB over 10 minutes, which the full run should confirm or clear.
+3. **Item 15, the spelling panel.** Run `git checkout wip/spelling-panel`. Its last commit is uncompiled:
+   - `Spelling.swift`, whose scan was checked in headless Neovim;
+   - `SpellingPanel.swift`;
+   - the wiring: surface `.spelling`, Edit ▸ Spelling… ⌘:.
+   To finish it: build, add a live test like `MarksRegistersTests`, write the docs (native-ui row 15, product, manual checks, testing), then merge into `main`.
+
+**Then the rest of the running to-do, in order.**
+
+- **12, the rest:** fzf-lua and Snacks pickers. The Telescope panel in `PickerPanel.swift` and `Pickers.swift` is the pattern.
+- **16:** Harpoon.
+- **17:** Trouble inside Problems.
+- **18:** commit composer and history.
+- **19:** debug variables and call stack.
+- **20:** native hover, diagnostics and signature help.
+- **21–23:** native command line, messages and prompt dialogs. **Ask the owner first** whether to relax the "no protocol takeover" rule (`ext_cmdline` / `ext_messages`) and stand aside for noice.
+- **24–26.**
+- **27, which-key:** research first. Prove it can be done before building it.
+- **28–32.**
+
+**Each item ends with the same steps:**
+- its switch in Settings ▸ Native UI;
+- a menu item only while it is on;
+- the user's own mappings win;
+- a live Neovim test;
+- docs in native-ui, product, testing, decisions and manual checks;
+- one atomic commit.
+
+**Owner-only.**
+- The manual checks (item 1).
+- A Developer ID and a notarytool keychain profile, so that `Scripts/release-macos --sign … --notarize …` can run.
+- The distribution channel.
+- A week of real editing before calling V1 ready.
+
+**Next action.** On the new laptop, run `git checkout main && git pull`. Then do step 1 above: split `exercise(_:)` and compile the tests. Keep private logs and user data out of Git. Publication requires fresh authorization.
