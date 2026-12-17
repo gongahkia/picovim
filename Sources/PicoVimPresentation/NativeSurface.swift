@@ -29,6 +29,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
     case switcher
     case spelling
     case harpoon
+    case debugPanels
 
     package var title: String {
         switch self {
@@ -59,6 +60,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .switcher: "Recent files and jumps switcher"
         case .spelling: "Spelling panel"
         case .harpoon: "Harpoon panel"
+        case .debugPanels: "Debug variables and call stack"
         }
     }
 
@@ -102,6 +104,8 @@ package enum NativeSurface: String, CaseIterable, Sendable {
             "Changes, staging and commits (⌃⌘G), with gitsigns hunks. Off: use fugitive, neogit or :!git."
         case .debugToolbar: "Continue and step buttons while nvim-dap runs. Off: use your dap mappings or nvim-dap-ui."
         case .packages: "lazy.nvim, vim.pack and mason in one panel (⇧⌘X). Off: use :Lazy and :Mason."
+        case .debugPanels:
+            "A paused nvim-dap session's variables and frames (⇧⌘Y), read from nvim-dap. Off, or while nvim-dap-ui's panels are open: use dap-ui or dap.ui.widgets."
         case .harpoon:
             "Harpoon 2's pinned files in a list (⌥⌘P): 1–9 opens, drag reorders, Delete unpins, ⌘D pins this file. Harpoon keeps the list. Off: ⌥⌘P goes to your mappings."
         case .spelling:

@@ -159,6 +159,12 @@ function setup.dap()
   vim.wo.signcolumn = 'yes'
   require('dapui').setup()
 end
+function setup.dapinspect()
+  load('nvim-dap')
+  local dap = require('dap')
+  dap.adapters.pico = {type='executable', command='python3', args={(peer:gsub('lsp%-peer%.py$', 'dap-peer.py'))}}
+  dap.configurations.lua = {{type='pico', request='launch', name='Pico launch', program='${file}'}}
+end
 function setup.flash()
   load('flash.nvim')
   require('flash').setup({})

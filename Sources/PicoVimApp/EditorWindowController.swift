@@ -448,6 +448,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             return
         }
         if case .debug(let state) = notice {
+            // A step or stop changes what the variables panel shows.
+            debugPanel?.reload()
             guard look.debugToolbar else { return }
             _ = debugBar.show(state)
             layoutNotices()
@@ -654,6 +656,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         switcher?.close()
         spellingPanel?.close()
         harpoonPanel?.close()
+        debugPanel?.close()
     }
 
     // MARK: - Language server
@@ -747,6 +750,28 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private var switcher: SwitcherPanel?
     private var spellingPanel: SpellingPanel?
     private var harpoonPanel: HarpoonPanel?
+    private var debugPanel: DebugPanel?
+
+    /// ⇧⌘Y: the paused debug session's variables and call stack.
+    func toggleDebugPanel() {
+        if let debugPanel {
+            debugPanel.close()
+            return
+        }
+        closePanels()
+        guard let container else { return }
+        let panel = DebugPanel()
+        debugPanel = panel
+        let session = session
+        panel.load = { await session.debugInspection() }
+        panel.children = { reference in await session.debugVariables(reference) }
+        panel.selectFrame = { id in await session.selectDebugFrame(id) }
+        panel.dismissed = { [weak self] in self?.debugPanel = nil }
+        panel.present(in: container) { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self.editorView)
+        }
+    }
 
     /// ⌥⌘P: Harpoon 2's pinned files.
     func toggleHarpoon() {

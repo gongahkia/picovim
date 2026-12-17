@@ -21,7 +21,7 @@ struct PinnedPluginTests {
             satellite, nvimscrollbar, scrollview, persistence, autosession, possession, minisessions, dropbar,
             barbecue, gitblame, gitsignsblame, mdplugins,
             // Native surfaces over a plugin that stays in charge.
-            telescopepicker, snackspicker, harpoon
+            telescopepicker, snackspicker, harpoon, dapinspect
     }
 
     @Test(arguments: Scenario.allCases.filter { pluginOnly?.contains($0.rawValue) ?? true })
@@ -267,6 +267,9 @@ struct PinnedPluginTests {
             try await nativePicker(editor, source: "snacks")
         case .harpoon:
             try await harpoonList(editor)
+        case .dapinspect:
+            try await debugInspection(editor)
+            return
         case .nvimtree, .neotree, .oil, .lazy:
             try await nvimtreeNeotreeOilLazyScenario(editor, scenario)
         case .whichkey:
@@ -1076,6 +1079,50 @@ struct PinnedPluginTests {
         _ = try await packages(editor, "picotool removed") {
             $0.tools.allSatisfy { !$0.installed && !$0.installing }
         }
+    }
+
+    /// The Variables and Call Stack panel reads nvim-dap's own session.
+    private func debugInspection(_ editor: NeovimSession) async throws {
+        #expect(try await editor.debugInspection() == DebugInspection())
+        _ = try await editor.lua("require('dap').continue()")
+        let stopped = try await editor.lua(
+            """
+            return vim.wait(5000, function()
+              local s = require('dap').session()
+              return s ~= nil and s.stopped_thread_id ~= nil
+            end, 10)
+            """)
+        try #require(stopped == .bool(true), "the fake adapter stops")
+        var inspection = try await editor.debugInspection()
+        #expect(inspection.active && inspection.stopped && !inspection.dapUI)
+        #expect(inspection.thread == "Main Thread")
+        #expect(inspection.frames.map(\.name) == ["inner", "main"])
+        #expect(inspection.frames[0].current && inspection.frames[0].path.hasSuffix("alpha.lua"))
+        #expect(inspection.frames[0].line == 3)
+        let locals = try #require(inspection.scopes.first)
+        #expect(locals.name == "Locals" && locals.variables.map(\.name) == ["count", "point"])
+        #expect(locals.variables[0].value == "42" && locals.variables[0].type == "integer")
+        let point = locals.variables[1]
+        #expect(point.reference > 0)
+        #expect(try await editor.debugVariables(point.reference).map { "\($0.name)=\($0.value)" } == ["x=1", "y=2"])
+        // Choosing a frame makes it current, as nvim-dap's frames widget does.
+        #expect(try await editor.selectDebugFrame(inspection.frames[1].id) == "")
+        _ = try await editor.lua(
+            """
+            vim.wait(2000, function()
+              local f = require('dap').session().current_frame
+              return f.id == 1001 and f.scopes ~= nil and f.scopes[1].variables ~= nil
+            end, 10)
+            """)
+        inspection = try await editor.debugInspection()
+        #expect(inspection.frames[1].current && inspection.scopes.first?.variables.map(\.name) == ["argv"])
+        #expect(try await editor.lua("return vim.api.nvim_win_get_cursor(0)[1]") == .int(1))
+        #expect(try await editor.selectDebugFrame(99) == "That frame is gone")
+        _ = try await editor.lua("require('dap').continue()")
+        let ended = try await editor.lua(
+            "return vim.wait(5000, function() return require('dap').session() == nil end, 10)")
+        #expect(ended == .bool(true))
+        #expect(try await editor.debugInspection() == DebugInspection())
     }
 
     /// The Harpoon panel's reads and actions all go through Harpoon 2.

@@ -6,7 +6,7 @@ import Testing
 struct MenuKeysTests {
     // ANSI key codes, so the layout lookup sees the real key.
     private let codes: [String: UInt16] = [
-        "x": 7, "n": 45, "k": 40, "f": 3, ".": 47, "r": 15, "o": 31, "t": 17, "h": 4, "b": 11, "v": 9, "p": 35,
+        "x": 7, "n": 45, "k": 40, "f": 3, ".": 47, "r": 15, "o": 31, "t": 17, "h": 4, "b": 11, "v": 9, "p": 35, "y": 16,
         ":": 41, ";": 41,
     ]
 
@@ -149,5 +149,21 @@ struct MenuKeysTests {
         #expect(MenuKeys.notations(in: bar) == ["<M-D-p>"])
         harpoon.isHidden = true
         #expect(!MenuKeys.claims(try key("p", [.command, .option]), in: bar))
+    }
+
+    /// ⇧⌘Y for Variables and Call Stack, as in Xcode's debug area.
+    @Test func theDebugPanelKeyIsClaimedOnlyWhileItsItemExists() throws {
+        let bar = NSMenu()
+        let view = NSMenu(title: "View")
+        let top = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
+        top.submenu = view
+        bar.addItem(top)
+        let debug = view.addItem(withTitle: "Variables and Call Stack…", action: nil, keyEquivalent: "y")
+        debug.keyEquivalentModifierMask = [.command, .shift]
+        #expect(MenuKeys.claims(try key("Y", [.command, .shift]), in: bar))
+        #expect(!MenuKeys.claims(try key("y", .command), in: bar))
+        #expect(MenuKeys.notations(in: bar) == ["<S-D-y>"])
+        debug.isHidden = true
+        #expect(!MenuKeys.claims(try key("Y", [.command, .shift]), in: bar))
     }
 }

@@ -63,6 +63,10 @@ The same [Lua demo](../Sources/IsolatedNeovim/Demo.lua) drives the window and th
 
 `MarksRegistersTests` sets local and global marks and two registers in a live Neovim, checks what the panel would list (lines, text, register types, empty registers left out), then jumps to a mark, puts a linewise register, deletes a mark and checks the error for an unset one.
 
+## Debug variables and call stack
+
+[`dap-peer.py`](../Tests/Fixtures/dap-peer.py) is a minimal Debug Adapter Protocol peer: it stops once at a breakpoint in the launched file and answers threads, a two-frame stack, scopes and nested variables. The pinned `dapinspect` scenario starts a real nvim-dap session against it and checks the thread name, both frames with the current one marked, the Locals scope's variables and types, a nested variable's children, that choosing the outer frame makes it current and moves the cursor, that an unknown frame is refused, and that the session ends on continue. `MenuKeysTests` checks ⇧⌘Y.
+
 ## Harpoon
 
 The pinned `harpoon` scenario loads Harpoon 2, checks the empty list, pins two files through `list:add()` and checks their slots, display text, absolute paths and the current file. It reorders them and checks that Harpoon's own list now starts with the moved file, opens the second through `list:select`, unpins it and opens the first. `HarpoonTests` checks that without Harpoon the list reports it is not loaded and actions say Harpoon 2 is not installed. `MenuKeysTests` checks ⌥⌘P is claimed only while the item exists.

@@ -118,6 +118,23 @@ package final class WindowSession {
         Task { try? await editor.selectPickerEntry(index, buffer: buffer) }
     }
 
+    package func debugInspection() async -> DebugInspection? {
+        guard phase == .running, let editor else { return nil }
+        return try? await editor.debugInspection()
+    }
+
+    package func debugVariables(_ reference: Int) async -> [DebugInspection.Variable] {
+        guard phase == .running, let editor else { return [] }
+        return (try? await editor.debugVariables(reference)) ?? []
+    }
+
+    /// Makes a debug frame current; an error to show, or nil.
+    package func selectDebugFrame(_ id: Int) async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not ready" }
+        let error = (try? await editor.selectDebugFrame(id)) ?? "Neovim did not answer"
+        return error.isEmpty ? nil : error
+    }
+
     package func harpoonList() async -> HarpoonList? {
         guard phase == .running, let editor else { return nil }
         return try? await editor.harpoonList()
