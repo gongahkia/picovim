@@ -118,6 +118,11 @@ package final class WindowSession {
         Task { try? await editor.selectPickerEntry(index, buffer: buffer) }
     }
 
+    package func quickInfo() async -> QuickInfo? {
+        guard phase == .running, let editor else { return nil }
+        return try? await editor.quickInfo()
+    }
+
     package func debugInspection() async -> DebugInspection? {
         guard phase == .running, let editor else { return nil }
         return try? await editor.debugInspection()

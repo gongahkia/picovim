@@ -47,11 +47,19 @@ def main():
         result = None
         if method == "initialize":
             result = {"capabilities": {"textDocumentSync": 1, "hoverProvider": True,
+                                       "signatureHelpProvider": {"triggerCharacters": ["("]},
                                        "documentFormattingProvider": True}}
         elif method == "textDocument/hover" and opened:
             params = message["params"]
             if params["textDocument"]["uri"] == opened["uri"] and "greeting" in opened["text"]:
                 result = {"contents": {"kind": "plaintext", "value": "Hover from PicoVim fixture"}}
+        elif method == "textDocument/signatureHelp" and opened:
+            # Only a call to pico_sig( has a signature, with its second parameter active.
+            if "pico_sig(" in opened["text"]:
+                result = {"signatures": [{"label": "pico_sig(first, second)",
+                                          "documentation": "Joins two values.",
+                                          "parameters": [{"label": "first"}, {"label": "second"}]}],
+                          "activeSignature": 0, "activeParameter": 1}
         elif method == "textDocument/formatting" and opened:
             # Formatting collapses runs of spaces, as one whole-document edit.
             text = opened["text"]

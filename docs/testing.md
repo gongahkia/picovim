@@ -63,6 +63,10 @@ The same [Lua demo](../Sources/IsolatedNeovim/Demo.lua) drives the window and th
 
 `MarksRegistersTests` sets local and global marks and two registers in a live Neovim, checks what the panel would list (lines, text, register types, empty registers left out), then jumps to a mark, puts a linewise register, deletes a mark and checks the error for an unset one.
 
+## Quick Info
+
+`QuickInfoTests` runs Neovim's LSP client against [`lsp-peer.py`](../Tests/Fixtures/lsp-peer.py), which now also answers `textDocument/signatureHelp` for a `pico_sig(` call. It checks hover and signature with no diagnostic on `greeting`; the diagnostic, active parameter `second` and signature documentation on `diagnose`; that the line's diagnostic still shows past its range; and, with no server, that only the diagnostic covering the cursor is reported with its source and code. `MenuKeysTests` checks ⌃⌘I.
+
 ## Debug variables and call stack
 
 [`dap-peer.py`](../Tests/Fixtures/dap-peer.py) is a minimal Debug Adapter Protocol peer: it stops once at a breakpoint in the launched file and answers threads, a two-frame stack, scopes and nested variables. The pinned `dapinspect` scenario starts a real nvim-dap session against it and checks the thread name, both frames with the current one marked, the Locals scope's variables and types, a nested variable's children, that choosing the outer frame makes it current and moves the cursor, that an unknown frame is refused, and that the session ends on continue. `MenuKeysTests` checks ⇧⌘Y.

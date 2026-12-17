@@ -516,6 +516,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     @objc func showSwitcher(_ sender: Any?) { keyEditor { $0.showSwitcher() } }
     @objc func showHarpoon(_ sender: Any?) { keyEditor { $0.toggleHarpoon() } }
     @objc func showDebugPanel(_ sender: Any?) { keyEditor { $0.toggleDebugPanel() } }
+    @objc func showQuickInfo(_ sender: Any?) { keyEditor { $0.showQuickInfo() } }
     @objc func showSpelling(_ sender: Any?) { keyEditor { $0.toggleSpelling() } }
     @objc func formatDocument(_ sender: Any?) { keyEditor { $0.formatDocument() } }
     @objc func flipSidebar(_ sender: Any?) { keyEditor { $0.toggleSidebar() } }
@@ -760,8 +761,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             item(
                 edit, "Format Document", #selector(formatDocument(_:)), "f", [.command, .option, .shift], target: self)
         }
-        if preferences.nativeSurfaces.contains(.languageCommands) {
+        if preferences.nativeSurfaces.contains(.quickInfo) {
             edit.addItem(.separator())
+            item(edit, "Show Quick Info", #selector(showQuickInfo(_:)), "i", [.command, .control], target: self)
+        }
+        if preferences.nativeSurfaces.contains(.languageCommands) {
+            if !preferences.nativeSurfaces.contains(.quickInfo) { edit.addItem(.separator()) }
             item(edit, "Code Actions…", #selector(showCodeActions(_:)), ".", target: self)
             item(edit, "Rename Symbol…", #selector(renameSymbol(_:)), "r", [.command, .option], target: self)
         }

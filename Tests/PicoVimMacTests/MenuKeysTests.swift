@@ -7,6 +7,7 @@ struct MenuKeysTests {
     // ANSI key codes, so the layout lookup sees the real key.
     private let codes: [String: UInt16] = [
         "x": 7, "n": 45, "k": 40, "f": 3, ".": 47, "r": 15, "o": 31, "t": 17, "h": 4, "b": 11, "v": 9, "p": 35, "y": 16,
+        "i": 34,
         ":": 41, ";": 41,
     ]
 
@@ -165,5 +166,20 @@ struct MenuKeysTests {
         #expect(MenuKeys.notations(in: bar) == ["<S-D-y>"])
         debug.isHidden = true
         #expect(!MenuKeys.claims(try key("Y", [.command, .shift]), in: bar))
+    }
+
+    /// ⌃⌘I for Quick Info; plain ⌘I stays Neovim's.
+    @Test func theQuickInfoKeyIsClaimedOnlyWhileItsItemExists() throws {
+        let bar = NSMenu()
+        let edit = NSMenu(title: "Edit")
+        let top = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        top.submenu = edit
+        bar.addItem(top)
+        let info = edit.addItem(withTitle: "Show Quick Info", action: nil, keyEquivalent: "i")
+        info.keyEquivalentModifierMask = [.command, .control]
+        #expect(MenuKeys.claims(try key("i", [.command, .control]), in: bar))
+        #expect(!MenuKeys.claims(try key("i", .command), in: bar))
+        info.isHidden = true
+        #expect(!MenuKeys.claims(try key("i", [.command, .control]), in: bar))
     }
 }

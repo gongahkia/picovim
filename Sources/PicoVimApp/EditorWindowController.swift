@@ -693,6 +693,28 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     /// ⇧⌘R: every use of the symbol under the cursor.
     private var hunkPopover: HunkPopover?
+    private var quickInfoPopover: QuickInfoPopover?
+
+    /// ⌃⌘I: diagnostics, signature help and hover at the cursor.
+    func showQuickInfo() {
+        if let quickInfoPopover {
+            quickInfoPopover.close()
+            return
+        }
+        let session = session
+        Task { @MainActor [weak self] in
+            guard let info = await session.quickInfo(), let self else { return }
+            guard self.quickInfoPopover == nil else { return }
+            let popover = QuickInfoPopover(info) { [weak self] in self?.runLanguage(.codeAction) }
+            popover.closed = { [weak self] in
+                guard let self else { return }
+                self.quickInfoPopover = nil
+                self.window?.makeFirstResponder(self.editorView)
+            }
+            self.quickInfoPopover = popover
+            popover.show(relativeTo: self.cursorAnchor, of: self.editorView)
+        }
+    }
     private var pickerPanel: PickerPanel?
 
     /// A Telescope or Snacks picker opened, changed or closed.
