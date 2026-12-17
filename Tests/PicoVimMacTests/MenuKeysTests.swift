@@ -7,7 +7,7 @@ struct MenuKeysTests {
     // ANSI key codes, so the layout lookup sees the real key.
     private let codes: [String: UInt16] = [
         "x": 7, "n": 45, "k": 40, "f": 3, ".": 47, "r": 15, "o": 31, "t": 17, "h": 4, "b": 11, "v": 9, "p": 35, "y": 16,
-        "i": 34,
+        "i": 34, "l": 37,
         ":": 41, ";": 41,
     ]
 
@@ -181,5 +181,20 @@ struct MenuKeysTests {
         #expect(!MenuKeys.claims(try key("i", .command), in: bar))
         info.isHidden = true
         #expect(!MenuKeys.claims(try key("i", [.command, .control]), in: bar))
+    }
+
+    /// ⌃⌘L for Language Servers; plain ⌘L stays Neovim's.
+    @Test func theLanguageServersKeyIsClaimedOnlyWhileItsItemExists() throws {
+        let bar = NSMenu()
+        let view = NSMenu(title: "View")
+        let top = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
+        top.submenu = view
+        bar.addItem(top)
+        let servers = view.addItem(withTitle: "Language Servers…", action: nil, keyEquivalent: "l")
+        servers.keyEquivalentModifierMask = [.command, .control]
+        #expect(MenuKeys.claims(try key("l", [.command, .control]), in: bar))
+        #expect(!MenuKeys.claims(try key("l", .command), in: bar))
+        servers.isHidden = true
+        #expect(!MenuKeys.claims(try key("l", [.command, .control]), in: bar))
     }
 }

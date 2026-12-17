@@ -517,6 +517,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     @objc func showHarpoon(_ sender: Any?) { keyEditor { $0.toggleHarpoon() } }
     @objc func showDebugPanel(_ sender: Any?) { keyEditor { $0.toggleDebugPanel() } }
     @objc func showQuickInfo(_ sender: Any?) { keyEditor { $0.showQuickInfo() } }
+    @objc func showLanguageServers(_ sender: Any?) { keyEditor { $0.toggleLanguageServers() } }
     @objc func showSpelling(_ sender: Any?) { keyEditor { $0.toggleSpelling() } }
     @objc func formatDocument(_ sender: Any?) { keyEditor { $0.formatDocument() } }
     @objc func flipSidebar(_ sender: Any?) { keyEditor { $0.toggleSidebar() } }
@@ -798,6 +799,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         }
         if surfaces.contains(.harpoon) {
             item(view, "Harpoon…", #selector(showHarpoon(_:)), "p", [.command, .option], target: self)
+        }
+        if surfaces.contains(.languageServers) {
+            item(
+                view, "Language Servers…", #selector(showLanguageServers(_:)), "l", [.command, .control], target: self)
         }
         if surfaces.contains(.debugPanels) {
             item(

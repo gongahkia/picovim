@@ -657,6 +657,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         spellingPanel?.close()
         harpoonPanel?.close()
         debugPanel?.close()
+        languageServersPanel?.close()
     }
 
     // MARK: - Language server
@@ -773,6 +774,27 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private var spellingPanel: SpellingPanel?
     private var harpoonPanel: HarpoonPanel?
     private var debugPanel: DebugPanel?
+    private var languageServersPanel: LanguageServersPanel?
+
+    /// ⌃⌘L: Neovim's language servers, with restart and stop.
+    func toggleLanguageServers() {
+        if let languageServersPanel {
+            languageServersPanel.close()
+            return
+        }
+        closePanels()
+        guard let container else { return }
+        let panel = LanguageServersPanel()
+        languageServersPanel = panel
+        let session = session
+        panel.load = { await session.languageServers() }
+        panel.run = { action in await session.languageServer(action) }
+        panel.dismissed = { [weak self] in self?.languageServersPanel = nil }
+        panel.present(in: container) { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self.editorView)
+        }
+    }
 
     /// ⇧⌘Y: the paused debug session's variables and call stack.
     func toggleDebugPanel() {

@@ -118,6 +118,18 @@ package final class WindowSession {
         Task { try? await editor.selectPickerEntry(index, buffer: buffer) }
     }
 
+    package func languageServers() async -> LanguageServerList? {
+        guard phase == .running, let editor else { return nil }
+        return try? await editor.languageServers()
+    }
+
+    /// Restarts or stops a server or opens the log; an error to show, or nil.
+    package func languageServer(_ action: LanguageServerAction) async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not ready" }
+        let error = (try? await editor.languageServer(action)) ?? "Neovim did not answer"
+        return error.isEmpty ? nil : error
+    }
+
     package func quickInfo() async -> QuickInfo? {
         guard phase == .running, let editor else { return nil }
         return try? await editor.quickInfo()

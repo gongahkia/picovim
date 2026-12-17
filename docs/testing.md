@@ -63,6 +63,10 @@ The same [Lua demo](../Sources/IsolatedNeovim/Demo.lua) drives the window and th
 
 `MarksRegistersTests` sets local and global marks and two registers in a live Neovim, checks what the panel would list (lines, text, register types, empty registers left out), then jumps to a mark, puts a linewise register, deletes a mark and checks the error for an unset one.
 
+## Language servers
+
+`LanguageServerTests` starts the LSP test peer for a file and checks the panel's list: name, running, attached to the current file, its one file, its capabilities in order and its command. Restarting gives a new client attached to the same file; stopping empties the list and a second stop reports the server is gone; the log opens read-only in a second window. `MenuKeysTests` checks ⌃⌘L.
+
 ## Quick Info
 
 `QuickInfoTests` runs Neovim's LSP client against [`lsp-peer.py`](../Tests/Fixtures/lsp-peer.py), which now also answers `textDocument/signatureHelp` for a `pico_sig(` call. It checks hover and signature with no diagnostic on `greeting`; the diagnostic, active parameter `second` and signature documentation on `diagnose`; that the line's diagnostic still shows past its range; and, with no server, that only the diagnostic covering the cursor is reported with its source and code. `MenuKeysTests` checks ⌃⌘I.

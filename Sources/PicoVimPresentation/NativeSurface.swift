@@ -31,6 +31,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
     case harpoon
     case debugPanels
     case quickInfo
+    case languageServers
 
     package var title: String {
         switch self {
@@ -63,6 +64,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .harpoon: "Harpoon panel"
         case .debugPanels: "Debug variables and call stack"
         case .quickInfo: "Quick Info"
+        case .languageServers: "Language Servers panel"
         }
     }
 
@@ -106,6 +108,8 @@ package enum NativeSurface: String, CaseIterable, Sendable {
             "Changes, staging and commits (⌃⌘G), with gitsigns hunks. Off: use fugitive, neogit or :!git."
         case .debugToolbar: "Continue and step buttons while nvim-dap runs. Off: use your dap mappings or nvim-dap-ui."
         case .packages: "lazy.nvim, vim.pack and mason in one panel (⇧⌘X). Off: use :Lazy and :Mason."
+        case .languageServers:
+            "⌃⌘L lists Neovim's language servers with their files and capabilities, and restarts or stops them. Off: use :checkhealth vim.lsp or :LspInfo."
         case .quickInfo:
             "⌃⌘I shows the diagnostics, signature help and LSP hover at the cursor in a popover. It never opens by itself, so K, noice and signature plugins keep working."
         case .debugPanels:
