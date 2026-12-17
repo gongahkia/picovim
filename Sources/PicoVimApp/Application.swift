@@ -277,6 +277,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             drops: preferences.nativeSurfaces.contains(.drops),
             markdownPreview: preferences.nativeSurfaces.contains(.markdownPreview),
             blame: preferences.nativeSurfaces.contains(.blame),
+            pickers: preferences.nativeSurfaces.contains(.pickers),
             contextMenu: preferences.nativeSurfaces.contains(.contextMenu),
             references: preferences.nativeSurfaces.contains(.references),
             languageCommands: preferences.nativeSurfaces.contains(.languageCommands))

@@ -19,7 +19,9 @@ struct PinnedPluginTests {
             markdown, packages,
             // Plugins PicoVim's own surfaces stand aside for.
             satellite, nvimscrollbar, scrollview, persistence, autosession, possession, minisessions, dropbar,
-            barbecue, gitblame, gitsignsblame, mdplugins
+            barbecue, gitblame, gitsignsblame, mdplugins,
+            // Native surfaces over a plugin that stays in charge.
+            telescopepicker
     }
 
     @Test(arguments: Scenario.allCases.filter { pluginOnly?.contains($0.rawValue) ?? true })
@@ -285,6 +287,8 @@ struct PinnedPluginTests {
                 try #require(filtered == .bool(true))
             }
             try await editor.input("<CR>")
+        case .telescopepicker:
+            try await nativePicker(editor)
         case .nvimtree, .neotree, .oil, .lazy:
             switch scenario {
             case .nvimtree: try await editor.input(":NvimTreeOpen<CR>")
@@ -954,5 +958,40 @@ struct PinnedPluginTests {
             $0.contains("opened zeta fixture")
         }
         #expect(try await editor.lua("return vim.fn.expand('%:t')") == .string("zeta.lua"))
+    }
+
+    /// Kept out of `exercise`, whose size slows the compiler.
+    private func nativePicker(_ editor: NeovimSession) async throws {
+        // The native picker mirrors Telescope; typing, selecting and Return go through it.
+        try await editor.watchPickers(enabled: true)
+        try await editor.input("<C-p>")
+        let opened = try #require(
+            try await notice(editor, "picker opens") {
+                if case .picker(let p) = $0, p.title == "Find fixture",
+                    p.entries.contains(where: { $0.text == "zeta.lua" })
+                {
+                    return p
+                }
+                return nil
+            })
+        #expect(opened.total == opened.entries.count && opened.selected == 0)
+        try await editor.setPickerPrompt("zeta", buffer: opened.buffer)
+        let filtered = try #require(
+            try await notice(editor, "picker filters") {
+                if case .picker(let p) = $0, p.prompt == "zeta", p.entries.map(\.text) == ["zeta.lua"],
+                    p.selected == 0, !p.preview.isEmpty
+                {
+                    return p
+                }
+                return nil
+            })
+        #expect(filtered.entries[0].path.hasSuffix("zeta.lua"))
+        try await editor.selectPickerEntry(0, buffer: opened.buffer)
+        try await editor.sendPickerKeys("<CR>", buffer: opened.buffer)
+        let closed = try await notice(editor, "picker closes") {
+            if case .picker(let p) = $0, p.buffer == opened.buffer, p.closed { return true }
+            return nil
+        }
+        #expect(closed == true)
     }
 }
