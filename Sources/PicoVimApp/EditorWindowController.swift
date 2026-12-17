@@ -675,6 +675,15 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// ⇧⌘R: every use of the symbol under the cursor.
+    /// ⌥⇧⌘F: conform.nvim or the language server formats the file.
+    func formatDocument() {
+        let session = session
+        Task { @MainActor [weak self] in
+            guard let error = await session.formatDocument() else { return }
+            self?.report(error)
+        }
+    }
+
     /// ⌥⌘Z: the current file's undo history.
     func toggleUndoHistory() {
         if let undoPanel {

@@ -511,6 +511,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     @objc func showWorkspaceSymbols(_ sender: Any?) { keyEditor { $0.toggleSymbols(.workspace) } }
     @objc func showReferences(_ sender: Any?) { keyEditor { $0.toggleReferences() } }
     @objc func showUndoHistory(_ sender: Any?) { keyEditor { $0.toggleUndoHistory() } }
+    @objc func formatDocument(_ sender: Any?) { keyEditor { $0.formatDocument() } }
     @objc func flipSidebar(_ sender: Any?) { keyEditor { $0.toggleSidebar() } }
     @objc func flipMarkdownPreview(_ sender: Any?) { keyEditor { $0.toggleMarkdownPreview() } }
     @objc func showFilesSidebar(_ sender: Any?) { keyEditor { $0.showSidebar(.files) } }
@@ -741,6 +742,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         if preferences.nativeSurfaces.contains(.undoHistory) {
             edit.addItem(.separator())
             item(edit, "Undo History…", #selector(showUndoHistory(_:)), "z", [.command, .option], target: self)
+        }
+        if preferences.nativeSurfaces.contains(.formatDocument) {
+            edit.addItem(.separator())
+            item(
+                edit, "Format Document", #selector(formatDocument(_:)), "f", [.command, .option, .shift], target: self)
         }
         if preferences.nativeSurfaces.contains(.languageCommands) {
             edit.addItem(.separator())

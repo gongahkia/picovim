@@ -38,15 +38,27 @@ def main():
                               {"range": span, "severity": 1, "source": "fixture",
                                "message": "PicoVim fixture diagnostic"}]}})
                     break
+        if method == "textDocument/didChange" and opened:
+            changes = message["params"]["contentChanges"]
+            if changes:
+                opened = dict(opened, text=changes[-1]["text"])
         if "id" not in message or not method:
             continue
         result = None
         if method == "initialize":
-            result = {"capabilities": {"textDocumentSync": 1, "hoverProvider": True}}
+            result = {"capabilities": {"textDocumentSync": 1, "hoverProvider": True,
+                                       "documentFormattingProvider": True}}
         elif method == "textDocument/hover" and opened:
             params = message["params"]
             if params["textDocument"]["uri"] == opened["uri"] and "greeting" in opened["text"]:
                 result = {"contents": {"kind": "plaintext", "value": "Hover from PicoVim fixture"}}
+        elif method == "textDocument/formatting" and opened:
+            # Formatting collapses runs of spaces, as one whole-document edit.
+            text = opened["text"]
+            lines = text.split("\n")
+            formatted = "\n".join(" ".join(part for part in line.split(" ") if part) for line in lines)
+            end = {"line": len(lines) - 1, "character": len(lines[-1])}
+            result = [{"range": {"start": {"line": 0, "character": 0}, "end": end}, "newText": formatted}]
         send({"id": message["id"], "result": result})
 
 

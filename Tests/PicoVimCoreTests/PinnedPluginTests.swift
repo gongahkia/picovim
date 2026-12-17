@@ -597,6 +597,9 @@ struct PinnedPluginTests {
             #expect(try await editor.lua("return vim.bo.modified") == .bool(true))
             try await editor.input("u")
             _ = try await nextMatch(in: editor.frames, "format undone") { $0.contains("local  spaced  =  1") }
+            // Format Document goes through conform when it is loaded.
+            #expect(try await editor.formatDocument() == "conform.nvim")
+            #expect(try await editor.lua("return vim.api.nvim_get_current_line()") == .string("local spaced = 1"))
             return
         case .trouble:
             _ = try await editor.lua(
