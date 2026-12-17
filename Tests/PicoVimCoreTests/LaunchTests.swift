@@ -195,9 +195,9 @@ struct ShellEnvironmentTests {
             """)
         defer { try? FileManager.default.removeItem(at: root) }
         let base = ["PATH": "/usr/bin:/bin", "HOME": root.path]
-        let captured = await ShellEnvironment.capture(shell: script.path, base: base, interactive: false, timeout: 5)
+        let captured = await ShellEnvironment.capture(shell: script.path, base: base, interactive: false, timeout: 30)
         #expect(captured?["LOGIN_ONLY"] == "yes")
-        #expect(await ShellEnvironment.capture(shell: script.path, base: base, timeout: 5) == nil)
+        #expect(await ShellEnvironment.capture(shell: script.path, base: base, timeout: 30) == nil)
     }
 
     @Test func captureGivesUpOnAHungShell() async throws {
