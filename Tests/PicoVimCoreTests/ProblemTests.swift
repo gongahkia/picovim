@@ -131,4 +131,11 @@ struct ProblemTests {
         iterator = box.iterator
         return result
     }
+
+    /// Without trouble.nvim there is no Trouble section to offer.
+    @Test func withoutTroubleThereAreNoModes() async throws {
+        try await withEditor { editor async throws in
+            #expect(try await editor.trouble(mode: "diagnostics") == nil)
+        }
+    }
 }

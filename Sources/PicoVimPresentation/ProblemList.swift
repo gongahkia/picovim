@@ -9,6 +9,7 @@ package struct ProblemList: Equatable, Sendable {
         case quickfix = "Quickfix"
         case location = "Location List"
         case todos = "TODOs"
+        case trouble = "Trouble"
     }
 
     package enum Scope: String, CaseIterable, Sendable {
@@ -48,6 +49,7 @@ package struct ProblemList: Equatable, Sendable {
             case .quickfix: snapshot.quickfix
             case .location: snapshot.location
             case .todos: snapshot.todos
+            case .trouble: snapshot.trouble
             }
         unfiltered = items.count
         if scope == .current { items = items.filter { $0.path == snapshot.currentPath } }

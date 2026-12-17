@@ -75,6 +75,10 @@ The pinned `harpoon` scenario loads Harpoon 2, checks the empty list, pins two f
 
 The pinned `telescopepicker` and `snackspicker` scenarios open Telescope's `find_files` or Snacks' `git_files` with its previewer and wait for a native snapshot that names the right source. Each replaces the prompt with `zeta` and checks the single entry, its path, the selection and a non-empty preview, then selects it and sends Return through the prompt: the picker reports closed and `zeta.lua` opens. Both share one helper outside `exercise`; the other scenarios moved into helpers too, so compiling the file peaks near 1.2 GB instead of 4.3 GB.
 
+## Trouble in Problems
+
+The pinned `trouble` scenario sets a diagnostic, then, before opening Trouble's window, reads Trouble's modes and its `diagnostics` mode through PicoVim: the item's path, line, column and severity match, no window opened, an unknown mode gives no items, and jumping to the item moves the cursor. `ProblemTests` checks that without Trouble there is no Trouble section, and `ProblemListTests` that Trouble's items keep their order and filter.
+
 ## TODOs in Problems
 
 `TodoTests` searches a temporary folder for keyword comments (with author tags, ignoring `TODOS:` and lower case) and checks each one's file, line, severity and message, then checks that without todo-comments the defaults apply and a TODO opens its file at the comment. The pinned todo-comments scenario reads the plugin's own keywords. `ProblemListTests` checks that TODOs are grouped by file in line order and filter by severity.

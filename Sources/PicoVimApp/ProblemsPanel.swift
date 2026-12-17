@@ -109,8 +109,9 @@ final class ProblemBadge: NSView {
 @MainActor
 final class ProblemsPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     var dismissed: () -> Void = {}
-    /// A fresh snapshot, nil while Neovim cannot answer.
-    var load: () async -> ProblemSnapshot? = { nil }
+    /// A fresh snapshot, with the items of this trouble.nvim mode when it
+    /// names one; nil while Neovim cannot answer.
+    var load: (_ troubleMode: String) async -> ProblemSnapshot? = { _ in nil }
     /// Closes the panel first, then moves Neovim to the problem.
     var jump: (Problem) -> Void = { _ in }
     /// Closes the panel and runs an Ex command, such as `copen`.
@@ -122,6 +123,11 @@ final class ProblemsPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
     private let summary = NSTextField(labelWithString: "")
     private let severityButtons: [(Problem.Severity, NSButton)]
     private let scope = NSPopUpButton()
+    /// trouble.nvim's modes, shown in the Trouble section.
+    private let modes = NSPopUpButton()
+    private var troubleMode = ""
+    /// The sections offered: Trouble only while trouble.nvim is loaded.
+    private var shownSections = ProblemList.Section.allCases.filter { $0 != .trouble }
     private let table = KeyTable()
     private let scroll = NSScrollView()
     private let empty = NSTextField(labelWithString: "")
@@ -152,11 +158,7 @@ final class ProblemsPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
         shadowed(self)
         addSubview(background)
 
-        sections.segmentCount = ProblemList.Section.allCases.count
-        for (index, section) in ProblemList.Section.allCases.enumerated() {
-            sections.setLabel(section.rawValue, forSegment: index)
-            sections.setWidth(92, forSegment: index)
-        }
+        labelSections()
         sections.selectedSegment = 0
         sections.target = self
         sections.action = #selector(sectionChanged)
@@ -185,6 +187,13 @@ final class ProblemsPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
         scope.action = #selector(filterChanged)
         scope.setAccessibilityLabel("Scope")
         addSubview(scope)
+        modes.controlSize = .small
+        modes.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        modes.target = self
+        modes.action = #selector(modeChanged)
+        modes.setAccessibilityLabel("Trouble mode")
+        modes.isHidden = true
+        addSubview(modes)
 
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("problem"))
         table.addTableColumn(column)
@@ -217,6 +226,36 @@ final class ProblemsPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { return nil }
+
+    private func labelSections() {
+        sections.segmentCount = shownSections.count
+        for (index, section) in shownSections.enumerated() {
+            sections.setLabel(section.rawValue, forSegment: index)
+            sections.setWidth(section == .trouble ? 80 : 92, forSegment: index)
+        }
+    }
+
+    /// Offers the Trouble section and its modes while trouble.nvim is loaded.
+    private func updateTrouble() {
+        let available = snapshot?.troubleModes ?? []
+        let wanted = ProblemList.Section.allCases.filter { $0 != .trouble || !available.isEmpty }
+        if wanted != shownSections {
+            shownSections = wanted
+            labelSections()
+            if !wanted.contains(section) { section = .diagnostics }
+            sections.selectedSegment = wanted.firstIndex(of: section) ?? 0
+            needsLayout = true
+        }
+        if modes.itemTitles != available {
+            modes.removeAllItems()
+            modes.addItems(withTitles: available)
+        }
+        if !available.contains(troubleMode) {
+            troubleMode = available.contains("diagnostics") ? "diagnostics" : available.first ?? ""
+        }
+        if !troubleMode.isEmpty { modes.selectItem(withTitle: troubleMode) }
+        modes.isHidden = section != .trouble
+    }
 
     // MARK: Presentation
 
@@ -262,7 +301,7 @@ final class ProblemsPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
             guard let self else { return }
             repeat {
                 self.reloadAgain = false
-                let next = await self.load()
+                let next = await self.load(self.section == .trouble ? self.troubleMode : "")
                 guard !Task.isCancelled else { return }
                 if let next { self.snapshot = next }
                 self.render()
@@ -284,6 +323,12 @@ final class ProblemsPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
         x -= scopeWidth
         scope.frame = CGRect(x: x, y: 44, width: scopeWidth, height: 22)
         x -= 8
+        if !modes.isHidden {
+            let width = modes.fittingSize.width
+            x -= width
+            modes.frame = CGRect(x: x, y: 44, width: width, height: 22)
+            x -= 8
+        }
         for (_, button) in severityButtons.reversed() where !button.isHidden {
             let width = button.fittingSize.width
             x -= width
@@ -306,6 +351,7 @@ final class ProblemsPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
     // MARK: Rendering
 
     private func render() {
+        updateTrouble()
         let selectedID =
             table.selectedRow >= 0 && table.selectedRow < list.rows.count ? list.rows[table.selectedRow].id : nil
         let chosenScope = ProblemList.Scope(rawValue: scope.titleOfSelectedItem ?? "") ?? .all
@@ -348,6 +394,9 @@ final class ProblemsPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
             case .quickfix: "The quickfix list is empty."
             case .location: "This window's location list is empty."
             case .todos: "No TODO, FIXME or similar comments in this folder."
+            case .trouble:
+                snapshot?.troubleMode == troubleMode
+                    ? "Trouble's \(troubleMode) mode has nothing here." : "Asking Trouble…"
             }
         empty.stringValue = list.unfiltered > 0 ? "Nothing matches the filters." : nothing
         rebuildFooter()
@@ -376,8 +425,15 @@ final class ProblemsPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
     // MARK: Actions
 
     @objc private func sectionChanged() {
-        section = ProblemList.Section.allCases[max(0, sections.selectedSegment)]
+        section = shownSections[max(0, min(shownSections.count - 1, sections.selectedSegment))]
         render()
+        if section == .trouble, snapshot?.troubleMode != troubleMode { reload() }
+    }
+
+    @objc private func modeChanged() {
+        troubleMode = modes.titleOfSelectedItem ?? troubleMode
+        render()
+        reload()
     }
 
     @objc private func filterChanged() {

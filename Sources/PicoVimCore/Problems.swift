@@ -20,7 +20,7 @@ package struct ProblemCounts: Equatable, Sendable {
 /// One diagnostic from `vim.diagnostic`, or one entry of the quickfix or
 /// location list.
 package struct Problem: Equatable, Sendable {
-    package enum Kind: String, Sendable { case diagnostic, quickfix, location, todo }
+    package enum Kind: String, Sendable { case diagnostic, quickfix, location, todo, trouble }
     /// `vim.diagnostic.severity`; quickfix entries map E, W, I and N, and
     /// anything else, such as a `:grep` match, has no severity.
     package enum Severity: Int, Sendable, Comparable, CaseIterable {
@@ -68,6 +68,7 @@ package struct Problem: Equatable, Sendable {
         case .quickfix: "q\(index)"
         case .location: "l\(index)"
         case .todo: "t\(path):\(line):\(column)"
+        case .trouble: "r\(index):\(path):\(line):\(column):\(message)"
         case .diagnostic: "d\(buffer):\(line):\(column):\(severity.rawValue):\(message)"
         }
     }
@@ -82,6 +83,11 @@ package struct ProblemSnapshot: Equatable, Sendable {
     package var locationTitle = ""
     /// TODO comments across the project, found by the app, not Neovim.
     package var todos: [Problem] = []
+    /// trouble.nvim's modes, sorted; empty when Trouble is not loaded.
+    package var troubleModes: [String] = []
+    /// The items of `troubleMode`, as Trouble's own view would list them.
+    package var trouble: [Problem] = []
+    package var troubleMode = ""
     /// The current buffer's path, for the "This File" scope.
     package var currentPath = ""
     /// More items existed than the snapshot carries.
@@ -233,7 +239,7 @@ extension NeovimSession {
             vim.cmd('cc ' .. index)
           elseif kind == 'location' then
             vim.cmd('ll ' .. index)
-          elseif kind == 'todo' then
+          elseif kind == 'todo' or kind == 'trouble' then
             -- A file found on disk, open or not.
             vim.cmd("normal! m'")
             vim.cmd.edit(vim.fn.fnameescape(path))

@@ -1165,7 +1165,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         let panel = ProblemsPanel()
         problemsPanel = panel
         let session = session
-        panel.load = { await session.problemSnapshot() }
+        panel.load = { mode in await session.problemSnapshot(troubleMode: mode) }
         panel.jump = { [weak self] problem in
             Task { @MainActor in
                 guard let error = await session.jump(to: problem) else { return }

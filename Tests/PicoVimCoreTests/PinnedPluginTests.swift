@@ -838,6 +838,17 @@ struct PinnedPluginTests {
                                         severity = vim.diagnostic.severity.ERROR}})
             """)
         let before = try await editor.state().tabpages[0].windows.count
+        // Problems' Trouble section reads a mode without opening Trouble's window.
+        let trouble = try #require(try await editor.trouble(mode: "diagnostics"))
+        #expect(trouble.modes.contains("diagnostics") && trouble.modes.contains("qflist"))
+        let item = try #require(trouble.items.first { $0.message == "Pico trouble item" })
+        #expect(item.kind == .trouble && item.path == "alpha.lua" && item.line == 3 && item.column == 7)
+        #expect(item.severity == .error)
+        #expect(try await editor.state().tabpages[0].windows.count == before)
+        #expect(try await editor.trouble(mode: "no-such-mode")?.items.isEmpty == true)
+        _ = try await editor.lua("vim.api.nvim_win_set_cursor(0, {1, 0})")
+        #expect(try await editor.jump(to: item) == "")
+        #expect(try await editor.lua("return vim.api.nvim_win_get_cursor(0)") == .array([.int(3), .int(6)]))
         try await editor.input(":Trouble diagnostics open focus=true<CR>")
         _ = try await nextMatch(in: editor.frames, "trouble list") { $0.contains("Pico trouble item") }
         #expect(try await editor.state().tabpages[0].windows.count == before + 1, "a split, not a float")

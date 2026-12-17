@@ -691,7 +691,9 @@ package final class WindowSession {
         }
     }
 
-    package func problemSnapshot() async -> ProblemSnapshot? {
+    /// Diagnostics, lists and TODOs, and trouble.nvim's modes with the items
+    /// of `troubleMode` when it names one.
+    package func problemSnapshot(troubleMode: String = "") async -> ProblemSnapshot? {
         guard phase == .running, let editor else { return nil }
         guard var snapshot = try? await editor.problemSnapshot() else { return nil }
         // TODO comments in the working directory, with the user's keywords.
@@ -701,6 +703,11 @@ package final class WindowSession {
             let found = await TodoSearch.run(keywords, in: URL(fileURLWithPath: context.directory))
             snapshot.todos = found.todos
             if found.truncated { snapshot.truncated = true }
+        }
+        if let trouble = try? await editor.trouble(mode: troubleMode) {
+            snapshot.troubleModes = trouble.modes
+            snapshot.trouble = trouble.items
+            snapshot.troubleMode = troubleMode
         }
         return snapshot
     }

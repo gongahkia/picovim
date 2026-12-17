@@ -73,7 +73,10 @@ struct ProblemListTests {
         #expect(paths(list) == ["src/a.lua (2)", "  8:1 l1", "  2:1 l2"])
         #expect(list.summary == "1 warning in 1 file")
         #expect(ProblemList(ProblemSnapshot(), section: .location).rows.isEmpty)
-        #expect(ProblemList.Section.allCases.map(\.rawValue) == ["Diagnostics", "Quickfix", "Location List", "TODOs"])
+        #expect(
+            ProblemList.Section.allCases.map(\.rawValue) == [
+                "Diagnostics", "Quickfix", "Location List", "TODOs", "Trouble",
+            ])
     }
 
     @Test func largeListsStopAtTheLimitAndCountTheRest() {
@@ -96,5 +99,19 @@ struct ProblemListTests {
         let list = ProblemList(withTodos, section: .todos)
         #expect(list.rows.map(\.id) == ["f:a.lua", "ta.lua:2:1", "ta.lua:9:1", "f:b.lua", "tb.lua:4:1"])
         #expect(ProblemList(withTodos, section: .todos, severities: [.error]).rows.count == 2)
+    }
+
+    /// trouble.nvim's items keep Trouble's own order, filtered like the rest.
+    @Test func troubleItemsKeepTroublesOrder() {
+        var snapshot = ProblemSnapshot(currentPath: "src/a.lua")
+        snapshot.troubleModes = ["diagnostics", "symbols"]
+        snapshot.troubleMode = "symbols"
+        snapshot.trouble = [
+            Problem(kind: .trouble, buffer: 1, path: "src/a.lua", line: 9, severity: .none, message: "zeta", index: 1),
+            Problem(kind: .trouble, buffer: 1, path: "src/a.lua", line: 2, severity: .none, message: "alpha", index: 2),
+        ]
+        #expect(paths(ProblemList(snapshot, section: .trouble)) == ["src/a.lua (2)", "  9:1 zeta", "  2:1 alpha"])
+        #expect(paths(ProblemList(snapshot, section: .trouble, query: "alp")) == ["src/a.lua (1)", "  2:1 alpha"])
+        #expect(ProblemList(ProblemSnapshot(), section: .trouble).rows.isEmpty)
     }
 }
