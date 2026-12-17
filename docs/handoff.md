@@ -2,7 +2,7 @@
 
 ## Start here
 
-**State on 17 December 2026.** Work is on the branch `feat/m7-daily-driver`, which the owner had pushed and fast-forwarded into `main` on 17 December 2026 before changing laptops. The half-built spelling panel (to-do item 15) is on its own branch, `wip/spelling-panel`, and is not in `main`. Desktop acceptance ran on a physical Intel MacBook. M7 (app, launcher, windows, settings, palette, cursor animation, appearance) is implemented. The [session record](#session-record) lists evidence, untested items and the next action, and [Left to do](#left-to-do-17-december-2026) lists what remains. What the owner still has to try by hand is gathered in [manual checks](manual-checks.md); read its Findings first and fix what is listed there. Further publication and releases need the owner's fresh authorization.
+**State on 17 December 2026, evening.** Work is on local `main`, ahead of `origin/main` and not pushed. This session ran on an Apple silicon MacBook (macOS 26.5, Xcode 26.6, Swift 6.3.3, Neovim 0.13.0). It compiled and fixed the test target, merged the spelling panel and built to-do items 12 (Snacks), 15–20 and 29, and the rename part of 24. The [session record](#session-record) lists evidence, untested items and the next action, and [Left to do](#left-to-do-17-december-2026) lists what remains. What the owner still has to try by hand is gathered in [manual checks](manual-checks.md); read its Findings first and fix what is listed there. Further publication and releases need the owner's fresh authorization.
 
 Pick the section for the device you are on.
 
@@ -42,6 +42,17 @@ PicoVim should earn daily use over terminal Neovim in Ghostty on an 8 GB MacBook
 The historical M2B checkpoint predates M3–M5 and passed 58 portable tests. Its recovery archive had SHA-256 `04676a62cefb422a1c8d90d7ad134af7a01370424cbaaae6818b3c69aa55987b`. Use Git history for current work.
 
 ## Session record
+
+### 17 December 2026 · Apple silicon MacBook
+
+- **Setup.** `brew install msgpack pkgconf python`; Neovim 0.13.0, ripgrep, fd and fzf were present. `swift build`, the probe (71.7 ms launch to first flush, 1.53 ms key to flush), the ten-scene demo, `Scripts/bundle-macos && Scripts/verify-bundle` and its native smoke run all passed.
+- **Fixed before building.** Swift 6.3 rejected a non-Sendable capture in the palette (`ea14a25`). The stalled-handshake test's 0.5 s limit failed under the parallel suite and now allows 2 s (`d09577f`). `picovim_picker` notices were never routed, so the Telescope panel could not open (`81205b4`). `exercise(_:)` is split into per-scenario helpers: recompiling `PinnedPluginTests.swift` fell from 4.3 GB and 32 s to 1.2 GB and 5 s (`6e95427`).
+- **Built, one commit each:** spelling panel, moved to ⌘; because ⌘: arrives as `<S-D-;>` (`1cff35a`); Snacks pickers in the picker panel, fzf-lua judged infeasible (`a1201ab`); Harpoon panel ⌥⌘P (`9962bb3`); Trouble modes in Problems (`b74a5bf`); commit composer, amend and history in Source Control (`1d36f76`); debug Variables and Call Stack ⇧⌘Y with a Python DAP test peer (`9336fd2`); Quick Info ⌃⌘I (`37dbf77`); Language Servers ⌃⌘L (`a9405cb`); renames edited in a field over the word (`18371f2`, part of item 24); fixes from looking at the panels (`2cf3035`). Item 27 was researched and proved feasible, not built (see that commit). Harpoon is pinned in `plugins.lock` (71 entries).
+- **Checks.** The last full suite passed with pinned plugins (54 scenarios), and the pinned scenarios passed composed. Strict lint passed. Each new test was made to fail once by breaking its fixture or expectation.
+- **Soak.** [Apple silicon soak](performance.md#apple-silicon-soak-17-december-2026): over 60 minutes with the heavy profile the app held at about 160 MiB (+1.4 MiB/hour). Neovim grew by 73 MiB/hour, against 24 with the bare profile. Undo history explains part of that; the rest is not yet attributed.
+- **Looked at in the app** with a disposable profile, driven in the background: Language Servers, Source Control (Changes, History, showing a commit), debug Variables and Call Stack, Harpoon, Spelling and the rename field. Four faults were found and fixed (`2cf3035`): the rename field sat on the command line, a deprecation warning from `vim.lsp.get_log_path()`, a truncated Source Control hint, and misaligned debug values.
+- **Not seen on screen.** Quick Info: its transient popover closes at once while the app is in the background, so it needs a foreground look. Also unseen: the Snacks picker, the Trouble section, Amend, and choosing a debug frame. When Harpoon's data directory is missing, Harpoon itself fails and the panel shows only a generic message; showing Harpoon's own error would help.
+
 
 ### 15 December 2026 · M7 implementation on a physical Intel Mac
 
@@ -145,38 +156,18 @@ The owner asked for M7 implementation before desktop acceptance. Desktop accepta
 
 ## Left to do · 17 December 2026
 
-Built on 17 December 2026, all committed: to-do items 3 to 14 of the [running to-do](native-ui.md#running-to-do-17-december-2026), plus the soak script (`Scripts/soak-macos`) and the release script (`Scripts/release-macos`). Item 12 covers Telescope only.
+Built: to-do items 3 to 20 and 29 of the [running to-do](native-ui.md#running-to-do-17-december-2026). Item 12 covers Telescope and Snacks; fzf-lua keeps its results inside the fzf process, so it stays terminal-drawn.
 
-**First, on the new laptop.**
+**Next, in order.**
 
-1. **Compile the tests before running anything.** The test target has not compiled since 17 December 2026 morning, which was item 9. Items 12–14 added tests that were never compiled: `MarksRegistersTests`, `RecentPlacesTests` and the `telescopepicker` scenario in `PinnedPluginTests`. On the 8 GB MacBook, compiling `PinnedPluginTests.swift` took 2–6 GB. Most of that comes from `exercise(_:)`, a single function of about 800 lines holding every scenario in one `switch`. Before compiling, move each scenario's body into its own helper, as `nativePicker(_:)` already is. On a small Mac, build tests with `-j 1`.
-2. **Fix what fails, then run the batch-end checks one at a time:**
-   - the full suite;
-   - the pinned plugins natively (`PICOVIM_PLUGIN_ROOT=$PWD/.toolchain/plugins`, `-j 1`);
-   - the pinned plugins composed (`PICOVIM_PLUGIN_UI=composed`).
-   Then fill in docs/performance.md from a 60-minute soak: `Scripts/bundle-macos && Scripts/soak-macos --plugins .toolchain/plugins --minutes 60 --csv soak.csv`. A partial run on 17 December 2026 measured:
-   - about 3.6 s from app start to Neovim's server;
-   - idle CPU of 0.05% for the app and 0.85% for Neovim;
-   - an app footprint of 150–190 MiB under load;
-   - Neovim growing from 40 to 52 MiB over 10 minutes, which the full run should confirm or clear.
-3. **Item 15, the spelling panel.** Run `git checkout wip/spelling-panel`. Its last commit is uncompiled:
-   - `Spelling.swift`, whose scan was checked in headless Neovim;
-   - `SpellingPanel.swift`;
-   - the wiring: surface `.spelling`, Edit ▸ Spelling… ⌘:.
-   To finish it: build, add a live test like `MarksRegistersTests`, write the docs (native-ui row 15, product, manual checks, testing), then merge into `main`.
-
-**Then the rest of the running to-do, in order.**
-
-- **12, the rest:** fzf-lua and Snacks pickers. The Telescope panel in `PickerPanel.swift` and `Pickers.swift` is the pattern.
-- **16:** Harpoon.
-- **17:** Trouble inside Problems.
-- **18:** commit composer and history.
-- **19:** debug variables and call stack.
-- **20:** native hover, diagnostics and signature help.
-- **21–23:** native command line, messages and prompt dialogs. **Ask the owner first** whether to relax the "no protocol takeover" rule (`ext_cmdline` / `ext_messages`) and stand aside for noice.
-- **24–26.**
-- **27, which-key:** research first. Prove it can be done before building it.
-- **28–32.**
+1. **Look at what is still unseen** (listed in the session record), Quick Info first, with the app in front. Then attribute Neovim's growth in the soak: run the same cycle in terminal Neovim with the heavy profile.
+2. **Owner decisions, asked on 17 December 2026 and still open:**
+   - **21–23** (native command line, messages and prompt dialogs): may the "no protocol takeover" rule be relaxed for `ext_cmdline` / `ext_messages`, standing aside for noice?
+   - **25** (clickable file status): there is no native bottom bar, and the title bar's right side already holds problems, progress and blame. Options: per-split file strips, the title bar, or wait for item 28's native status bar.
+3. **24, the rest:** a gutter lightbulb when code actions exist. It needs a `textDocument/codeAction` probe on CursorHold, which costs a request per pause, so measure it first.
+4. **26:** folding gutter.
+5. **27, which-key:** proved feasible (see its row in native-ui and the `whichkey` scenario). Build it, then look at it in the app on every leader key.
+6. **28, 30–32.**
 
 **Each item ends with the same steps:**
 - its switch in Settings ▸ Native UI;
@@ -187,9 +178,9 @@ Built on 17 December 2026, all committed: to-do items 3 to 14 of the [running to
 - one atomic commit.
 
 **Owner-only.**
-- The manual checks (item 1).
+- The manual checks.
 - A Developer ID and a notarytool keychain profile, so that `Scripts/release-macos --sign … --notarize …` can run.
 - The distribution channel.
 - A week of real editing before calling V1 ready.
 
-**Next action.** On the new laptop, run `git checkout main && git pull`. Then do step 1 above: split `exercise(_:)` and compile the tests. Keep private logs and user data out of Git. Publication requires fresh authorization.
+**Next action.** Step 1: look at Quick Info in the app, in front. Nothing from this session is pushed; publication requires fresh authorization.

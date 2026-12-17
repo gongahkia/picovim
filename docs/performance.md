@@ -219,6 +219,24 @@ Headless Neovim with the same `init.lua` took 425–711 ms (median 516) to reach
 
 Not measured here: visible input-to-pixel latency, frame pacing during trackpad scroll, the app (rather than the probe) with a plugin-heavy profile, and multi-hour sessions. These still need Instruments on the reference Mac, as the plan below describes.
 
+## Apple silicon soak · 17 December 2026
+
+An Apple silicon MacBook with 16 GB, macOS 26.5.2, Swift 6.3.3 release bundle, Neovim 0.13.0. `Scripts/soak-macos` drives the bundled app through its editing cycle (open, scroll, insert and undo, write, split, a 5,000-line file in a new tab, search, close) about 12 times a minute. Test suites ran alongside at times, so treat CPU as an upper bound.
+
+| | Heavy profile, 60 min | Bare profile, 15 min |
+| --- | ---: | ---: |
+| App start to Neovim's server | 1,014 ms | 412 ms |
+| Idle CPU, app / Neovim | 0.00% / 1.25% | 0.05% / 0.00% |
+| Idle footprint, app / Neovim | 51 / 23 MiB | 46 / 8.9 MiB |
+| Under load, app / Neovim CPU | 3–5% / 6–9% | 2% / 0.8% |
+| App footprint, end (peak) | 160 (180) MiB | 152 MiB |
+| App, second-half growth | +1.4 MiB/hour | +16 MiB/hour (15 min only) |
+| Neovim footprint, end | 134 MiB | 25 MiB |
+| Neovim, second-half growth | +73 MiB/hour | +24 MiB/hour |
+| Workload cycles | 721 | 185 |
+
+The app settles at about 155–160 MiB after its first minute and stays there. The buffers end where they started (no workload drift). Neovim grows steadily in both profiles. Part of that is expected: every cycle adds undo states, and undo trees are kept while buffers stay loaded. The heavy profile triples the rate, so most of the rest arrives with the plugins. Whether PicoVim's observers add to it is not yet known: run the same cycle in terminal Neovim with the heavy profile and compare.
+
 ## Mac acceptance plan
 
 After [Mac verification](macos-acceptance.md), use the [release executable](macos-acceptance.md#launch-modes) outside SwiftPM. Record `git rev-parse HEAD`, `sw_vers`, `sysctl hw.model hw.memsize hw.ncpu`, architecture, tool versions and display settings. Omit serial numbers and private paths. Use `--demo` for repeatable scene changes and `--smoke` for isolated input. For a representative session, run the same Neovim executable, configuration, plugins, project copy and language servers in PicoVim and Ghostty. Match rows, columns, font, scale, power and cache state. Record any differences.
