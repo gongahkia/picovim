@@ -161,6 +161,10 @@ Hold Control and press Tab to see where you have been: your open files with the 
 
 **Edit ▸ Marks and Registers…** (⌥⌘') shows what `:marks` and `:registers` would, as a list. **Marks** lists the current file's marks with the text on each line, then your global marks (A–Z and the numbered ones) with their files. Return jumps there, as `` `a `` would, so the jump list works as usual; Delete removes a mark. **Registers** lists every register that holds something, with how many lines; Return puts it after the cursor, as `"ap` would, and ⌘C copies it to the Mac clipboard. Switch **Marks and Registers** off in Settings ▸ Native UI to give ⌥⌘' back to Neovim.
 
+## Spelling
+
+**Edit ▸ Spelling…** (⌘;) lists every word Neovim's spell checker flags in the current file, using that window's `'spelllang'`, even if `'spell'` is off (the panel says so). Each word shows its line. Selecting one moves the cursor to it and lists Neovim's suggestions, as `z=` would. **Change** (Return, or a double-click on a suggestion) replaces the word as one change that `u` undoes; if the text has moved since the list was made, it refuses rather than change the wrong word. **Learn Spelling** adds the word to your spell file, as `zg` does, and **Ignore** accepts it until Neovim quits, as `zG` does. Switch **Spelling panel** off in Settings ▸ Native UI to give ⌘; back to Neovim; `]s` and `z=` work as always.
+
 ## Problems
 
 ⇧⌘M, or a click on the error and warning counts at the right of the title bar, opens Problems: every diagnostic in loaded buffers from `vim.diagnostic` (language servers, linters through nvim-lint or none-ls, Neovim's own Treesitter checks), grouped by file in line order. Toggle errors, warnings, info and hints, narrow to **This File**, or type to filter by message, file, source or code. **Quickfix** shows the current quickfix list in its own order, for `:make`, `:grep` and anything a plugin sent there. **Location List** shows the location list of the window you were editing, such as `:lgrep` results or `vim.diagnostic.setloclist()`, with **Open :lopen** in place of **Open :copen**.

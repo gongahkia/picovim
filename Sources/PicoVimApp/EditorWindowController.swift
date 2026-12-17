@@ -652,6 +652,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         pickerPanel?.close()
         marksPanel?.close()
         switcher?.close()
+        spellingPanel?.close()
     }
 
     // MARK: - Language server
@@ -743,6 +744,28 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     /// ⌥⌘Z: the current file's undo history.
     private var marksPanel: MarksPanel?
     private var switcher: SwitcherPanel?
+    private var spellingPanel: SpellingPanel?
+
+    func toggleSpelling() {
+        if let spellingPanel {
+            spellingPanel.close()
+            return
+        }
+        closePanels()
+        guard let container else { return }
+        let panel = SpellingPanel()
+        spellingPanel = panel
+        let session = session
+        panel.load = { await session.spellingReport() }
+        panel.suggest = { word in await session.spellingSuggestions(word) }
+        panel.reveal = { word, buffer in session.reveal(word, in: buffer) }
+        panel.apply = { choice, word, buffer in await session.apply(choice, to: word, in: buffer) }
+        panel.dismissed = { [weak self] in self?.spellingPanel = nil }
+        panel.present(in: container) { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self.editorView)
+        }
+    }
 
     /// ⌃Tab: the recent files and jumps switcher. A second press while it is
     /// open moves down; with <C-Tab> mapped, or outside Normal mode, the key

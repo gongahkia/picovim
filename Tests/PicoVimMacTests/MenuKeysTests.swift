@@ -7,6 +7,7 @@ struct MenuKeysTests {
     // ANSI key codes, so the layout lookup sees the real key.
     private let codes: [String: UInt16] = [
         "x": 7, "n": 45, "k": 40, "f": 3, ".": 47, "r": 15, "o": 31, "t": 17, "h": 4, "b": 11, "v": 9,
+        ":": 41, ";": 41,
     ]
 
     private func key(_ characters: String, _ flags: NSEvent.ModifierFlags) throws -> NSEvent {
@@ -115,5 +116,22 @@ struct MenuKeysTests {
         #expect(MenuKeys.notations(in: bar) == ["<S-D-v>"])
         preview.isHidden = true
         #expect(!MenuKeys.claims(try key("V", [.command, .shift]), in: bar))
+    }
+
+    /// ⌘; for Spelling. ⌘: would arrive as <S-D-;> while the menu names it
+    /// <D-:>, so a user's mapping could not be found; ⌘; is <D-;> both ways.
+    @Test func theSpellingKeyIsClaimedOnlyWhileItsItemExists() throws {
+        let bar = NSMenu()
+        let edit = NSMenu(title: "Edit")
+        let top = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        top.submenu = edit
+        bar.addItem(top)
+        let spelling = edit.addItem(withTitle: "Spelling…", action: nil, keyEquivalent: ";")
+        #expect(MenuKeys.claims(try key(";", .command), in: bar))
+        #expect(!MenuKeys.claims(try key(":", [.command, .shift]), in: bar))
+        #expect(MenuKeys.notations(in: bar) == ["<D-;>"])
+        #expect(KeyboardAdapter.stroke(try key(";", .command)).route(nativeShortcuts: true) == .notation("<D-;>"))
+        spelling.isHidden = true
+        #expect(!MenuKeys.claims(try key(";", .command), in: bar))
     }
 }

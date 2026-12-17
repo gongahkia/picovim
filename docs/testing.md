@@ -63,6 +63,10 @@ The same [Lua demo](../Sources/IsolatedNeovim/Demo.lua) drives the window and th
 
 `MarksRegistersTests` sets local and global marks and two registers in a live Neovim, checks what the panel would list (lines, text, register types, empty registers left out), then jumps to a mark, puts a linewise register, deletes a mark and checks the error for an unset one.
 
+## Spelling
+
+`SpellingTests` fills a buffer with three misspellings in a live Neovim with `'spell'` off and checks the report (words, line, byte column, kind, context, language) and that `'spell'` stays off. It checks a suggestion, changes a word and undoes it in one step, refuses a change after the line has shifted, learns a word into a temporary spell file, ignores another and expects an empty report, then moves the cursor to a word. `MenuKeysTests` checks ⌘; is claimed only while the menu item exists and reaches Neovim as `<D-;>`.
+
 ## Native pickers
 
 The pinned `telescopepicker` scenario opens Telescope's `find_files` with its previewer, waits for the native snapshot, replaces the prompt with `zeta` and checks the single entry, its path, the selection and a non-empty preview, then selects it and sends Return through the prompt: the picker reports closed and `zeta.lua` opens. Its body is a helper outside `exercise`, which is already large enough to make the compiler use several gigabytes on an 8 GB Mac.
