@@ -114,9 +114,11 @@ struct LifecycleTests {
 
     @Test func stalledHandshakeTerminatesTheLaunchedChild() async throws {
         try await withPeer("stall") { peer, environment, root in
+            // Under a parallel suite the shell can take over 0.5 s to write
+            // its PID, so allow it time to start before the handshake times out.
             await #expect(throws: NeovimError.timeout("nvim_get_api_info")) {
                 try await NeovimSession.launch(
-                    executable: peer, environment: environment, directory: root, requestTimeout: 0.5)
+                    executable: peer, environment: environment, directory: root, requestTimeout: 2)
             }
         }
     }
