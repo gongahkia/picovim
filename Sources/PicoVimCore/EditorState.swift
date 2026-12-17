@@ -19,6 +19,8 @@ public struct EditorState: Sendable, Equatable {
         package let readOnly: Bool
         package let kind: String
         package let loaded: Bool
+        /// Encoding, line endings, indent and language; loaded file buffers only.
+        package let status: FileStatus?
     }
 
     public struct Window: Sendable, Equatable {
@@ -60,8 +62,14 @@ public struct EditorState: Sendable, Equatable {
           buffers = {}
           for _, b in ipairs(ids) do
             local bo = vim.bo[b]
+            local loaded, status = api.nvim_buf_is_loaded(b), vim.NIL
+            if loaded and bo.buftype == '' then
+              local width = bo.shiftwidth ~= 0 and bo.shiftwidth or bo.tabstop
+              status = { bo.fileencoding ~= '' and bo.fileencoding or vim.o.encoding, bo.fileformat,
+                         bo.expandtab, width, bo.filetype, bo.bomb }
+            end
             buffers[#buffers + 1] = { b, api.nvim_buf_get_name(b), bo.buflisted, bo.modified,
-                                      bo.readonly, bo.buftype, api.nvim_buf_is_loaded(b) }
+                                      bo.readonly, bo.buftype, loaded, status }
           end
         end
         for _, t in ipairs(api.nvim_list_tabpages()) do
@@ -108,7 +116,8 @@ public struct EditorState: Sendable, Equatable {
             let b = try buffer.elements(7)
             return try Buffer(
                 id: .init(rawValue: b[0].number), name: b[1].text, listed: b[2].flag, modified: b[3].flag,
-                readOnly: b[4].flag, kind: b[5].text, loaded: b[6].flag)
+                readOnly: b[4].flag, kind: b[5].text, loaded: b[6].flag,
+                status: b.count > 7 ? FileStatus(b[7]) : nil)
         }
     }
 }

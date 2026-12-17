@@ -52,6 +52,7 @@ The historical M2B checkpoint predates M3–M5 and passed 58 portable tests. Its
 - **Soak.** [Apple silicon soak](performance.md#apple-silicon-soak-17-december-2026): over 60 minutes with the heavy profile the app held at about 160 MiB (+1.4 MiB/hour). Neovim grew by 73 MiB/hour, against 24 with the bare profile. Undo history explains part of that; the rest is not yet attributed.
 - **Looked at in the app** with a disposable profile, driven in the background: Language Servers, Source Control (Changes, History, showing a commit), debug Variables and Call Stack, Harpoon, Spelling and the rename field. Four faults were found and fixed (`2cf3035`): the rename field sat on the command line, a deprecation warning from `vim.lsp.get_log_path()`, a truncated Source Control hint, and misaligned debug values.
 - **Items 21–23, after the owner relaxed the protocol rule** ("stand aside for noice"): a native command line, messages and prompt dialogs behind three switches that start off (stored in `NativeSurfacesOn`, since stored lists otherwise name surfaces switched off). PicoVim switches `ext_cmdline`/`ext_messages` off while noice or ui2 is loaded, watching with a 500 ms timer for one that loads late. Live tests in `ExternalUITests` and `PromptChoiceTests`. Seen in the app with the three switches set on for that run only (the key was deleted afterwards): the field, the bubble, the output panel, a sheet answering No (2) and Cancel (3), and a search with live highlighting. Seeing it found two faults, both fixed before the commit: old messages piled into later output, and the confirm question also opened the output panel. A loaded full run also found the `dapinspect` scenario reading nvim-dap before its scopes arrived (`6fe1663`).
+- **Item 25, placed by the owner in each split's file strip:** encoding, line endings, indent and language at the strip's right end, each a menu (`FileStatusTests`, `FileStatusLabelTests`). Seen in the app with two splits: line endings, tabs, and Other… through the native `vim.ui.select` list.
 - **Not seen on screen.** Quick Info: its transient popover closes at once while the app is in the background, so it needs a foreground look. Also unseen: the Snacks picker, the Trouble section, Amend, and choosing a debug frame. When Harpoon's data directory is missing, Harpoon itself fails and the panel shows only a generic message; showing Harpoon's own error would help.
 
 
@@ -157,17 +158,15 @@ The owner asked for M7 implementation before desktop acceptance. Desktop accepta
 
 ## Left to do · 17 December 2026
 
-Built: to-do items 3 to 23 and 29 of the [running to-do](native-ui.md#running-to-do-17-december-2026). Item 12 covers Telescope and Snacks; fzf-lua keeps its results inside the fzf process, so it stays terminal-drawn.
+Built: to-do items 3 to 23, 25 and 29 of the [running to-do](native-ui.md#running-to-do-17-december-2026). Item 12 covers Telescope and Snacks; fzf-lua keeps its results inside the fzf process, so it stays terminal-drawn.
 
 **Next, in order.**
 
 1. **Look at what is still unseen** (listed in the session record), Quick Info first, with the app in front. For 21–23 also: a swap-file prompt, the background banner from a bundled app, a `:function` block, and noice taking over in a real config. Then attribute Neovim's growth in the soak: run the same cycle in terminal Neovim with the heavy profile.
-2. **Owner decision, asked on 17 December 2026 and still open:**
-   - **25** (clickable file status): there is no native bottom bar, and the title bar's right side already holds problems, progress and blame. Options: per-split file strips, the title bar, or wait for item 28's native status bar.
-3. **24, the rest:** a gutter lightbulb when code actions exist. It needs a `textDocument/codeAction` probe on CursorHold, which costs a request per pause, so measure it first.
-4. **26:** folding gutter.
-5. **27, which-key:** proved feasible (see its row in native-ui and the `whichkey` scenario). Build it, then look at it in the app on every leader key.
-6. **28, 30–32.**
+2. **24, the rest:** a gutter lightbulb when code actions exist. It needs a `textDocument/codeAction` probe on CursorHold, which costs a request per pause, so measure it first.
+3. **26:** folding gutter.
+4. **27, which-key:** proved feasible (see its row in native-ui and the `whichkey` scenario). Build it, then look at it in the app on every leader key.
+5. **28, 30–32.**
 
 **Each item ends with the same steps:**
 - its switch in Settings ▸ Native UI;

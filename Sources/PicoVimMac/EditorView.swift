@@ -311,6 +311,19 @@ package final class EditorView: NSView {
         layoutFiles()
     }
 
+    /// Set by the host to show each split's file status; nil hides it.
+    package var fileStatusChanged: ((WindowID, FileStatusChange) -> Void)? {
+        didSet {
+            guard (fileStatusChanged == nil) != (oldValue == nil) else { return }
+            for (id, strip) in strips { strip.statusChange = statusChange(for: id) }
+        }
+    }
+
+    private func statusChange(for window: WindowID) -> ((FileStatusChange) -> Void)? {
+        guard fileStatusChanged != nil else { return nil }
+        return { [weak self] change in self?.fileStatusChanged?(window, change) }
+    }
+
     private func layoutFiles() {
         let old = fileLayout.reserved
         if let workspace, let frame = screen?.frame {
@@ -331,6 +344,7 @@ package final class EditorView: NSView {
                 strip = TabStrip()
                 strip.canvas = canvasColor.flatMap(NSColor.init(cgColor:))
                 strip.submit = { [weak self] in self?.workspaceAction($0) }
+                strip.statusChange = statusChange(for: id)
                 strip.dragOutside = { [weak self] buffer, point, commit in
                     self?.tabCarried(buffer, from: id, at: point, commit: commit) ?? false
                 }

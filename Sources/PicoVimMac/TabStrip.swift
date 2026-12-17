@@ -120,6 +120,36 @@ final class TabStrip: NSView {
         }
     }
 
+    /// The split's file status at the far right, while the surface is on.
+    var statusChange: ((FileStatusChange) -> Void)? {
+        didSet {
+            if statusChange == nil {
+                fileStatus?.removeFromSuperview()
+                fileStatus = nil
+            } else if fileStatus == nil {
+                let bar = FileStatusBar()
+                bar.changed = { [weak self] in self?.statusChange?($0) }
+                addSubview(bar)
+                fileStatus = bar
+            }
+            needsLayout = true
+        }
+    }
+    private var fileStatus: FileStatusBar?
+
+    /// The split's buffer's status, when it is a loaded file.
+    private var splitBuffer: EditorState.Buffer? {
+        guard let split, let projection else { return nil }
+        return projection.state.buffers.first { $0.id == split.buffer }
+    }
+
+    /// Up to a third of a strip at least 360 points wide.
+    private var statusWidth: CGFloat {
+        guard let fileStatus, bounds.width >= 360, let buffer = splitBuffer, buffer.status != nil else { return 0 }
+        fileStatus.show(buffer.status, modified: buffer.modified)
+        return fileStatus.idealWidth(room: (bounds.width / 3).rounded())
+    }
+
     /// At most this share of the strip goes to the trail, and none when the
     /// strip is too narrow for tabs and a trail both.
     private var trailWidth: CGFloat {
@@ -172,10 +202,13 @@ final class TabStrip: NSView {
         let activeKey: AnyHashable? =
             split.map { AnyHashable($0.buffer) } ?? AnyHashable(projection.active.id)
         let active = activeKey.flatMap { keys.firstIndex(of: $0) }
-        let trailing = trailWidth
+        let status = split == nil ? 0 : statusWidth
+        fileStatus?.isHidden = status == 0
+        fileStatus?.frame = CGRect(x: bounds.width - status, y: 0, width: status, height: bounds.height - 1)
+        let trailing = min(trailWidth, max(0, bounds.width - status - 120))
         trail?.isHidden = trailing == 0
-        trail?.frame = CGRect(x: bounds.width - trailing, y: 0, width: trailing, height: bounds.height - 1)
-        let available = max(0, bounds.width - (split == nil ? 30 : trailing))
+        trail?.frame = CGRect(x: bounds.width - status - trailing, y: 0, width: trailing, height: bounds.height - 1)
+        let available = max(0, bounds.width - (split == nil ? 30 : trailing + status))
         // A drag keeps the strip where it is, unless it scrolls it on purpose.
         viewport.update(count: count, selected: drag == nil ? active : nil, available: available)
         create.isHidden = split != nil

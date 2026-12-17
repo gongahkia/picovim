@@ -32,6 +32,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
     case debugPanels
     case quickInfo
     case languageServers
+    case fileStatus
     case commandLine
     case messages
     case dialogs
@@ -71,6 +72,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .debugPanels: "Debug variables and call stack"
         case .quickInfo: "Quick Info"
         case .languageServers: "Language Servers panel"
+        case .fileStatus: "File status in file strips"
         case .commandLine: "Native command line"
         case .messages: "Native messages"
         case .dialogs: "Prompts as dialogs"
@@ -117,6 +119,8 @@ package enum NativeSurface: String, CaseIterable, Sendable {
             "Changes, staging and commits (⌃⌘G), with gitsigns hunks. Off: use fugitive, neogit or :!git."
         case .debugToolbar: "Continue and step buttons while nvim-dap runs. Off: use your dap mappings or nvim-dap-ui."
         case .packages: "lazy.nvim, vim.pack and mason in one panel (⇧⌘X). Off: use :Lazy and :Mason."
+        case .fileStatus:
+            "Encoding, line endings, indent and language at the right of each split's file strip, each a menu that sets that option for the split's file. Off, or without file strips: nothing is added."
         case .commandLine:
             "`:`, `/`, `?` and input() in a field at the top of the window; keys still go to Neovim, so history, completion, mappings and live previews work. Off, or with noice or ui2: Neovim draws it."
         case .messages:

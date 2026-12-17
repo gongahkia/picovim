@@ -40,6 +40,8 @@ struct WindowLook: Equatable {
     /// Language items the right-click menu may add, when their surfaces are on.
     var references = true
     var languageCommands = true
+    /// Each split's encoding, line endings, indent and language; only with file strips.
+    var fileStatus = true
     /// Neovim's command line, messages and confirm prompts, drawn natively.
     var commandLine = false
     var messages = false
@@ -362,6 +364,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         session.nativeProblems = look.problems
         session.nativeDebug = look.debugToolbar
         session.nativePrompts = look.prompts
+        editorView.fileStatusChanged =
+            look.fileStatus && fileStrips
+            ? { [weak self] window, change in self?.changeFileStatus(change, window: window) } : nil
         session.nativeCommandLine = look.commandLine
         session.nativeMessages = look.messages
         external?.dialogs = look.dialogs
@@ -714,6 +719,13 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     /// ⌃⌘I: diagnostics, signature help and hover at the cursor.
     func showMessages() { session.showMessageHistory() }
+
+    private func changeFileStatus(_ change: FileStatusChange, window: WindowID) {
+        let session = session
+        Task { @MainActor [weak self] in
+            if let error = await session.changeFileStatus(change, window: window) { self?.report(error) }
+        }
+    }
 
     func showQuickInfo() {
         if let quickInfoPopover {

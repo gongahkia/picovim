@@ -106,7 +106,8 @@ extension NeovimSession {
           if popup ~= visible then popup = visible; changed() end
         end })
         api.nvim_create_autocmd('OptionSet', {group = group, callback = function() changed(true) end,
-          pattern = {'readonly','modified','buflisted','buftype','winbar','tabline','showtabline','laststatus'}})
+          pattern = {'readonly','modified','buflisted','buftype','winbar','tabline','showtabline','laststatus',
+                     'fileencoding','fileformat','expandtab','shiftwidth','tabstop','filetype','bomb'}})
         changed()
         """#
 

@@ -678,6 +678,19 @@ package final class WindowSession {
         do { return try await editor.calls(direction, of: id) } catch { return CallResult(error: "\(error)") }
     }
 
+    /// Changes a split's encoding, line endings, indent or language.
+    package func changeFileStatus(_ change: FileStatusChange, window: WindowID) async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not ready" }
+        do {
+            try await editor.changeFileStatus(change, window: window)
+            return nil
+        } catch NeovimError.incompatible(let message) {
+            return message
+        } catch {
+            return String(describing: error)
+        }
+    }
+
     package func jump(to reference: Reference) async -> String? {
         guard phase == .running, let editor else { return "Neovim is not ready" }
         let error = (try? await editor.jump(to: reference)) ?? ""

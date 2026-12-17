@@ -281,6 +281,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             contextMenu: preferences.nativeSurfaces.contains(.contextMenu),
             references: preferences.nativeSurfaces.contains(.references),
             languageCommands: preferences.nativeSurfaces.contains(.languageCommands),
+            fileStatus: preferences.nativeSurfaces.contains(.fileStatus),
             commandLine: preferences.nativeSurfaces.contains(.commandLine),
             messages: preferences.nativeSurfaces.contains(.messages),
             dialogs: preferences.nativeSurfaces.contains(.dialogs))
