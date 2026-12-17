@@ -89,6 +89,8 @@ nvim-tree, Neo-tree, Oil and aerial keep working in the grid. Switch the sidebar
 
 ## Scrollbar
 
+Click a Git mark (the thin coloured line at the bar's left edge) to see that change in a popover: the lines removed in red and added in green, with **Stage** and **Reset** run through gitsigns, and **Go to Change** (Return) to put the cursor there. Reset changes the buffer, so `u` brings the lines back.
+
 Each window has a thin scrollbar over its right edge. The thumb shows the part of the buffer in view and a line marks the cursor. Beside it, three lanes mark Git hunks (green added, orange changed, red deleted, when gitsigns is loaded), search matches while `hlsearch` shows them (yellow, up to 2000), and diagnostics (red errors, orange warnings, blue information, grey hints). Drag the thumb to scroll, or click the track to centre the view there; the cursor moves into view as it does with the mouse wheel. Narrow or very short windows and floats get none. With satellite.nvim, nvim-scrollbar or nvim-scrollview loaded, PicoVim draws nothing and theirs shows; switch it off in **Settings ▸ Native UI** too.
 
 ## Reopening a folder

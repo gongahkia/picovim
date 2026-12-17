@@ -225,6 +225,9 @@ package final class EditorView: NSView {
 
     /// A scrollbar asked for a window's first line to change.
     package var scrollRequested: (_ window: Int, _ top: Int) -> Void = { _, _ in }
+    /// A Git mark on a scrollbar was clicked: the window, the lines the mark
+    /// covers, and the mark's rect in this view. Nil leaves marks to scroll.
+    package var hunkRequested: ((_ window: Int, _ lines: ClosedRange<Int>, _ rect: CGRect) -> Void)?
 
     /// Shows a scrollbar over each window's right edge; an empty list clears them.
     package func showScrollbars(_ windows: [ScrollWindow]) {
@@ -252,6 +255,13 @@ package final class EditorView: NSView {
                 scrollbars[state.window] = view
             }
             view.scrollTo = { [weak self] top in self?.scrollRequested(state.window, top) }
+            view.hunkClicked =
+                hunkRequested == nil
+                ? nil
+                : { [weak self, weak view] lines, rect in
+                    guard let self, let view else { return }
+                    self.hunkRequested?(state.window, lines, self.convert(rect, from: view))
+                }
             let top = fileLayout.displayPoint(geometry.rect(row: state.row, column: state.column).origin)
             let right = geometry.rect(row: state.row, column: state.column + state.width).minX
             let height = geometry.cell.height * CGFloat(state.height)
