@@ -99,6 +99,35 @@ package final class WindowSession {
         }
     }
 
+    /// Sends `picovim_picker` while a Telescope picker is open. Live.
+    package var nativePickers = false {
+        didSet {
+            guard nativePickers != oldValue, phase == .running, let editor else { return }
+            let native = nativePickers
+            Task { try? await editor.watchPickers(enabled: native) }
+        }
+    }
+
+    package func setPickerPrompt(_ text: String, buffer: Int) {
+        guard phase == .running, let editor else { return }
+        Task { try? await editor.setPickerPrompt(text, buffer: buffer) }
+    }
+
+    package func selectPickerEntry(_ index: Int, buffer: Int) {
+        guard phase == .running, let editor else { return }
+        Task { try? await editor.selectPickerEntry(index, buffer: buffer) }
+    }
+
+    package func closePicker(buffer: Int) {
+        guard phase == .running, let editor else { return }
+        Task { try? await editor.closePicker(buffer: buffer) }
+    }
+
+    package func sendPickerKeys(_ keys: String, buffer: Int) {
+        guard phase == .running, let editor else { return }
+        Task { try? await editor.sendPickerKeys(keys, buffer: buffer) }
+    }
+
     /// Sends `picovim_line` for line blame. Live.
     package var nativeBlame = false {
         didSet {
@@ -258,6 +287,7 @@ package final class WindowSession {
                 if self?.nativeScrollbars == true { try await editor.watchScrollbars(enabled: true) }
                 if self?.nativeMarkdown == true { try await editor.watchMarkdown(enabled: true) }
                 if self?.nativeBlame == true { try await editor.watchCursorLine(enabled: true) }
+                if self?.nativePickers == true { try await editor.watchPickers(enabled: true) }
                 if let file = self?.sessionFile { try await editor.saveSessionOnQuit(to: file, enabled: true) }
                 self?.onReady?()
             } catch NeovimError.timeout {

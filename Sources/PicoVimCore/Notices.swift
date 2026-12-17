@@ -20,6 +20,8 @@ package enum EditorNotice: Equatable, Sendable {
     /// The current window's file and line, for blame.
     case line(CursorLine)
     case input(InputRequest)
+    /// A picker plugin opened, changed or closed.
+    case picker(PickerSnapshot)
 
     package struct Notification: Equatable, Sendable {
         /// `vim.log.levels`, from trace to error.
@@ -82,6 +84,9 @@ package enum EditorNotice: Equatable, Sendable {
         switch method {
         case "picovim_scroll":
             self = .scroll(ScrollSnapshot(info))
+        case "picovim_picker":
+            guard let snapshot = PickerSnapshot(info) else { return nil }
+            self = .picker(snapshot)
         case "picovim_line":
             guard let line = CursorLine(info) else { return nil }
             self = .line(line)

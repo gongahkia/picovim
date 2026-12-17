@@ -35,6 +35,7 @@ struct WindowLook: Equatable {
     var drops = true
     var markdownPreview = true
     var blame = true
+    var pickers = true
     var contextMenu = true
     /// Language items the right-click menu may add, when their surfaces are on.
     var references = true
@@ -358,6 +359,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             ? { [weak self] row, column, point in self?.showContextMenu(row: row, column: column, at: point) } : nil
         editorView.openFolders = { [weak self] in self?.onOpenFolders($0) }
         session.nativeBlame = look.blame
+        session.nativePickers = look.pickers
+        if !look.pickers { pickerPanel?.close() }
         if !look.blame { showBlame(nil) }
         if !look.markdownPreview, preview != nil, container?.preview === preview { toggleMarkdownPreview() }
         session.sessionFile = look.sessions ? sessionFile : nil
@@ -426,6 +429,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         if case .line(let line) = notice {
             blame(line)
+            return
+        }
+        if case .picker(let snapshot) = notice {
+            showPicker(snapshot)
             return
         }
         if case .markdown(let snapshot) = notice {
@@ -642,6 +649,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         referencesPanel?.close()
         callPanel?.close()
         undoPanel?.close()
+        pickerPanel?.close()
     }
 
     // MARK: - Language server
@@ -678,6 +686,31 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     /// ⇧⌘R: every use of the symbol under the cursor.
     private var hunkPopover: HunkPopover?
+    private var pickerPanel: PickerPanel?
+
+    /// A Telescope picker opened, changed or closed.
+    private func showPicker(_ snapshot: PickerSnapshot) {
+        if let panel = pickerPanel, panel.snapshot.buffer == snapshot.buffer {
+            panel.show(snapshot)
+            if snapshot.closed { panel.close() }
+            return
+        }
+        guard !snapshot.closed, currentLook.pickers, let container else { return }
+        closePanels()
+        let panel = PickerPanel(snapshot)
+        pickerPanel = panel
+        let session = session
+        let buffer = snapshot.buffer
+        panel.setPrompt = { text in session.setPickerPrompt(text, buffer: buffer) }
+        panel.select = { index in session.selectPickerEntry(index, buffer: buffer) }
+        panel.sendKeys = { keys in session.sendPickerKeys(keys, buffer: buffer) }
+        panel.abandon = { session.closePicker(buffer: buffer) }
+        panel.dismissed = { [weak self] in self?.pickerPanel = nil }
+        panel.present(in: container) { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self.editorView)
+        }
+    }
 
     /// A Git mark on the scrollbar was clicked: its gitsigns hunk in a popover.
     private func showHunk(window: Int, lines: ClosedRange<Int>, at rect: CGRect) {

@@ -1,0 +1,236 @@
+import Foundation
+
+/// A picker plugin's state, sent while it is open, for a native list over
+/// it. The plugin finds, sorts and acts on the results; this only mirrors.
+package struct PickerSnapshot: Sendable, Equatable {
+    package struct Entry: Sendable, Equatable {
+        package let text: String
+        /// The file and line the entry points at, when it says.
+        package let path: String
+        package let line: Int
+
+        package init(text: String, path: String = "", line: Int = 0) {
+            self.text = text
+            self.path = path
+            self.line = line
+        }
+    }
+
+    /// The prompt buffer, which names the picker in every request.
+    package let buffer: Int
+    /// "telescope" for now.
+    package let source: String
+    package let title: String
+    package let prompt: String
+    /// In the plugin's order, best first, at most `limit`.
+    package let entries: [Entry]
+    /// Index into `entries`, or nil when nothing is selected or the
+    /// selection is past the first `limit`.
+    package let selected: Int?
+    package let total: Int
+    /// What the plugin's own previewer shows, from its top line.
+    package let preview: [String]
+    package let closed: Bool
+
+    package static let limit = 300
+
+    package init(
+        buffer: Int, source: String = "telescope", title: String = "", prompt: String = "", entries: [Entry] = [],
+        selected: Int? = nil, total: Int = 0, preview: [String] = [], closed: Bool = false
+    ) {
+        self.buffer = buffer
+        self.source = source
+        self.title = title
+        self.prompt = prompt
+        self.entries = entries
+        self.selected = selected
+        self.total = total
+        self.preview = preview
+        self.closed = closed
+    }
+
+    init?(_ info: [String: Value]) {
+        guard case .int(let buffer)? = info["buffer"] else { return nil }
+        func text(_ key: String) -> String {
+            if case .string(let value)? = info[key] { value } else { "" }
+        }
+        func number(_ key: String) -> Int? {
+            if case .int(let value)? = info[key] { value } else { nil }
+        }
+        func strings(_ key: String) -> [String] {
+            guard case .array(let list)? = info[key] else { return [] }
+            return list.compactMap { if case .string(let line) = $0 { line } else { nil } }
+        }
+        var entries: [Entry] = []
+        if case .array(let list)? = info["entries"] {
+            for item in list.prefix(Self.limit) {
+                guard case .map(let entry) = item, case .string(let text)? = entry["text"] else { continue }
+                var path = ""
+                if case .string(let value)? = entry["path"] { path = value }
+                var line = 0
+                if case .int(let value)? = entry["line"] { line = value }
+                entries.append(Entry(text: text, path: path, line: line))
+            }
+        }
+        let selected = number("selected").flatMap { entries.indices.contains($0) ? $0 : nil }
+        self.init(
+            buffer: buffer, source: text("source").isEmpty ? "telescope" : text("source"), title: text("title"),
+            prompt: text("prompt"), entries: entries, selected: selected, total: number("total") ?? entries.count,
+            preview: strings("preview"), closed: info["closed"] == .bool(true))
+    }
+}
+
+extension NeovimSession {
+    /// Sends `picovim_picker` while a Telescope picker is open, `enabled`:
+    /// when its results finish updating and when its selection moves.
+    package func watchPickers(enabled: Bool) async throws {
+        try await rpc.call(
+            "nvim_exec_lua",
+            [
+                .string(Self.pickerScript),
+                .array([.int(capabilities.channel), .bool(enabled), .int(PickerSnapshot.limit)]),
+            ])
+    }
+
+    /// Replaces the picker's prompt text, as typing in its prompt would.
+    package func setPickerPrompt(_ text: String, buffer: Int) async throws {
+        try await pickerCall("prompt", buffer, .string(text))
+    }
+
+    /// Selects the entry at `index` in the snapshot's order.
+    package func selectPickerEntry(_ index: Int, buffer: Int) async throws {
+        try await pickerCall("select", buffer, .int(index))
+    }
+
+    /// Types `keys` (Neovim notation) into the picker's prompt, so its own
+    /// and the user's mappings act, such as `<CR>`, `<C-v>` or `<Esc>`.
+    package func sendPickerKeys(_ keys: String, buffer: Int) async throws {
+        try await pickerCall("keys", buffer, .string(keys))
+    }
+
+    /// Closes the picker with its own close action.
+    package func closePicker(buffer: Int) async throws {
+        try await pickerCall("close", buffer, .null)
+    }
+
+    private func pickerCall(_ action: String, _ buffer: Int, _ argument: Value) async throws {
+        _ = try await rpc.call(
+            "nvim_exec_lua",
+            [
+                .string(
+                    """
+                    local action, buffer, argument = ...
+                    local api = vim.api
+                    if not api.nvim_buf_is_valid(buffer) then return end
+                    local ok, action_state = pcall(require, 'telescope.actions.state')
+                    if not ok then return end
+                    local picker = action_state.get_current_picker(buffer)
+                    if not picker then return end
+                    if action == 'prompt' then
+                      picker:set_prompt(argument)
+                    elseif action == 'close' then
+                      require('telescope.actions').close(buffer)
+                    elseif action == 'select' then
+                      picker:set_selection(picker:get_row(argument + 1))
+                    else
+                      if picker.prompt_win and api.nvim_win_is_valid(picker.prompt_win) then
+                        api.nvim_set_current_win(picker.prompt_win)
+                      end
+                      api.nvim_input(argument)
+                    end
+                    """),
+                .array([.string(action), .int(buffer), argument]),
+            ])
+    }
+
+    private static let pickerScript = #"""
+        local channel, enabled, limit = ...
+        local api = vim.api
+        local group = api.nvim_create_augroup('PicoVimPicker' .. channel, { clear = true })
+        local key = '__picovim_picker_' .. channel
+        _G[key] = (_G[key] or 0) + 1
+        local generation = _G[key]
+        if not enabled then return end
+
+        local function snapshot(buffer, picker)
+          local entries, selected = {}, nil
+          local chosen = picker:get_selection()
+          local count = 0
+          if picker.manager then
+            for entry in picker.manager:iter() do
+              count = count + 1
+              if count > limit then break end
+              local text = entry.ordinal
+              if type(entry.display) == 'function' then
+                local ok, shown = pcall(entry.display, entry)
+                if ok and type(shown) == 'string' then text = shown end
+              elseif type(entry.display) == 'string' then
+                text = entry.display
+              end
+              local path = entry.path or entry.filename
+              entries[#entries + 1] = {
+                text = tostring(text or ''):gsub('\n', ' '):sub(1, 500),
+                path = type(path) == 'string' and path or '',
+                line = tonumber(entry.lnum) or 0,
+              }
+              if entry == chosen then selected = #entries - 1 end
+            end
+          end
+          -- What the plugin's own previewer shows.
+          local preview = {}
+          local window = picker.preview_win
+          if window and api.nvim_win_is_valid(window) then
+            local top = api.nvim_win_call(window, function() return vim.fn.line('w0') end)
+            local lines = api.nvim_buf_get_lines(api.nvim_win_get_buf(window), top - 1, top + 79, false)
+            for _, line in ipairs(lines) do preview[#preview + 1] = line:sub(1, 400) end
+          end
+          local prompt = ''
+          pcall(function() prompt = picker:_get_prompt() end)
+          return {
+            buffer = buffer, source = 'telescope', title = tostring(picker.prompt_title or ''), prompt = prompt,
+            entries = entries, selected = selected, total = picker.manager and picker.manager:num_results() or 0,
+            preview = preview,
+          }
+        end
+
+        local function hook(buffer)
+          if _G[key] ~= generation or not api.nvim_buf_is_valid(buffer) then return end
+          local ok, action_state = pcall(require, 'telescope.actions.state')
+          if not ok then return end
+          local picker = action_state.get_current_picker(buffer)
+          if not picker or picker.__picovim == generation then return end
+          picker.__picovim = generation
+          local function send()
+            if _G[key] ~= generation or not api.nvim_buf_is_valid(buffer) then return end
+            local ok, payload = pcall(snapshot, buffer, picker)
+            if ok then pcall(vim.rpcnotify, channel, 'picovim_picker', payload) end
+          end
+          local waiting = false
+          local function soon(delay)
+            if waiting then return end
+            waiting = true
+            vim.defer_fn(function() waiting = false send() end, delay)
+          end
+          picker:register_completion_callback(function() soon(15) end)
+          -- This picker only: the previewer follows the selection a little later.
+          local set_selection = picker.set_selection
+          picker.set_selection = function(self, row)
+            set_selection(self, row)
+            soon(40)
+            vim.defer_fn(send, 220)
+          end
+          api.nvim_create_autocmd({ 'BufWipeout', 'BufUnload' }, {
+            group = group, buffer = buffer, once = true,
+            callback = function()
+              pcall(vim.rpcnotify, channel, 'picovim_picker', { buffer = buffer, closed = true })
+            end,
+          })
+          soon(15)
+        end
+
+        api.nvim_create_autocmd('FileType', {
+          group = group, pattern = 'TelescopePrompt',
+          callback = function(event) vim.schedule(function() hook(event.buf) end) end,
+        })
+        """#
+}

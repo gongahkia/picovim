@@ -24,6 +24,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
     case packages
     case sourceControl
     case debugToolbar
+    case pickers
 
     package var title: String {
         switch self {
@@ -49,6 +50,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .packages: "Packages"
         case .sourceControl: "Source Control"
         case .debugToolbar: "Debug toolbar"
+        case .pickers: "Native pickers"
         }
     }
 
@@ -92,6 +94,8 @@ package enum NativeSurface: String, CaseIterable, Sendable {
             "Changes, staging and commits (⌃⌘G), with gitsigns hunks. Off: use fugitive, neogit or :!git."
         case .debugToolbar: "Continue and step buttons while nvim-dap runs. Off: use your dap mappings or nvim-dap-ui."
         case .packages: "lazy.nvim, vim.pack and mason in one panel (⇧⌘X). Off: use :Lazy and :Mason."
+        case .pickers:
+            "Telescope's results in a native list with its preview; Telescope's sources, actions and your mappings stay in charge. Off: Telescope draws in the grid."
         }
     }
 }
