@@ -153,6 +153,10 @@ The text is literal by default; **.\*** makes it a Vim regular expression, **ab*
 
 When Telescope opens a picker, such as `find_files` or `live_grep`, PicoVim shows it as a Mac panel: a search field, the results and Telescope's preview beside them. Type to filter, use the arrow keys or click to move, and press Return to open; Telescope still does the searching, sorting and opening, so your Telescope settings and mappings, such as Control-V for a split, work as before. Escape goes to Telescope too, so it closes the way your mappings say. Switch **Native pickers** off in Settings ▸ Native UI to see Telescope in the grid again. fzf-lua and Snacks pickers are next.
 
+## Marks and registers
+
+**Edit ▸ Marks and Registers…** (⌥⌘') shows what `:marks` and `:registers` would, as a list. **Marks** lists the current file's marks with the text on each line, then your global marks (A–Z and the numbered ones) with their files. Return jumps there, as `` `a `` would, so the jump list works as usual; Delete removes a mark. **Registers** lists every register that holds something, with how many lines; Return puts it after the cursor, as `"ap` would, and ⌘C copies it to the Mac clipboard. Switch **Marks and Registers** off in Settings ▸ Native UI to give ⌥⌘' back to Neovim.
+
 ## Problems
 
 ⇧⌘M, or a click on the error and warning counts at the right of the title bar, opens Problems: every diagnostic in loaded buffers from `vim.diagnostic` (language servers, linters through nvim-lint or none-ls, Neovim's own Treesitter checks), grouped by file in line order. Toggle errors, warnings, info and hints, narrow to **This File**, or type to filter by message, file, source or code. **Quickfix** shows the current quickfix list in its own order, for `:make`, `:grep` and anything a plugin sent there. **Location List** shows the location list of the window you were editing, such as `:lgrep` results or `vim.diagnostic.setloclist()`, with **Open :lopen** in place of **Open :copen**.

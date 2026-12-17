@@ -650,6 +650,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         callPanel?.close()
         undoPanel?.close()
         pickerPanel?.close()
+        marksPanel?.close()
     }
 
     // MARK: - Language server
@@ -739,6 +740,37 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// ⌥⌘Z: the current file's undo history.
+    private var marksPanel: MarksPanel?
+
+    func toggleMarks() {
+        if let marksPanel {
+            marksPanel.close()
+            return
+        }
+        closePanels()
+        guard let container else { return }
+        let panel = MarksPanel()
+        marksPanel = panel
+        let session = session
+        panel.load = { await session.marksAndRegisters() }
+        panel.jump = { [weak self] name in
+            let error = await session.markAction("jump", name)
+            if let error { self?.report("Could not jump to mark \(name): \(error)") }
+            return error
+        }
+        panel.put = { [weak self] name in
+            let error = await session.markAction("put", name)
+            if let error { self?.report("Could not put register \(name): \(error)") }
+            return error
+        }
+        panel.delete = { name in await session.markAction("delete", name) }
+        panel.dismissed = { [weak self] in self?.marksPanel = nil }
+        panel.present(in: container) { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self.editorView)
+        }
+    }
+
     func toggleUndoHistory() {
         if let undoPanel {
             undoPanel.close()

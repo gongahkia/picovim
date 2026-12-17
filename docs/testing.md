@@ -55,6 +55,10 @@ Use `swift format -i -r Package.swift Sources Tests` to apply `.swift-format`. F
 
 The same [Lua demo](../Sources/IsolatedNeovim/Demo.lua) drives the window and the probe. Space advances from source to cursor movement, a saved edit, a highlight change, scrolling, a buffer switch, split resize, float, dismissal and daylight colors. One more Space restores the initial scene. The probe advances automatically using the status line and cursor as synchronization points.
 
+## Marks and registers
+
+`MarksRegistersTests` sets local and global marks and two registers in a live Neovim, checks what the panel would list (lines, text, register types, empty registers left out), then jumps to a mark, puts a linewise register, deletes a mark and checks the error for an unset one.
+
 ## Native pickers
 
 The pinned `telescopepicker` scenario opens Telescope's `find_files` with its previewer, waits for the native snapshot, replaces the prompt with `zeta` and checks the single entry, its path, the selection and a non-empty preview, then selects it and sends Return through the prompt: the picker reports closed and `zeta.lua` opens. Its body is a helper outside `exercise`, which is already large enough to make the compiler use several gigabytes on an 8 GB Mac.

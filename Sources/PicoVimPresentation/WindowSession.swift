@@ -118,6 +118,27 @@ package final class WindowSession {
         Task { try? await editor.selectPickerEntry(index, buffer: buffer) }
     }
 
+    package func marksAndRegisters() async -> MarksAndRegisters? {
+        guard phase == .running, let editor else { return nil }
+        return try? await editor.marksAndRegisters()
+    }
+
+    /// Jumps to a mark, puts a register or deletes a mark; an error to show, or nil.
+    package func markAction(_ action: String, _ name: String) async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not ready" }
+        do {
+            let error =
+                switch action {
+                case "jump": try await editor.jump(toMark: name)
+                case "put": try await editor.put(register: name)
+                default: try await editor.delete(mark: name)
+                }
+            return error.isEmpty ? nil : error
+        } catch {
+            return "\(error)"
+        }
+    }
+
     package func closePicker(buffer: Int) {
         guard phase == .running, let editor else { return }
         Task { try? await editor.closePicker(buffer: buffer) }
