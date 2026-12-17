@@ -27,12 +27,14 @@ When one of these is loaded, the matching native surface turns itself off, so th
 | --- | --- | --- |
 | nvim-notify, noice.nvim | Tested | Native notification toasts (noice also keeps the command line and messages) |
 | fidget.nvim, noice.nvim | Tested | Progress in the title bar |
-| satellite.nvim, nvim-scrollbar, nvim-scrollview | Detected, not yet tested | The native scrollbar's markers |
-| persistence.nvim, auto-session, possession.nvim, mini.sessions | Detected, not yet tested | Reopening the last session per folder (also for your own `SessionLoadPost` autocommand) |
-| nvim-navic, barbecue, dropbar (any window with its own `winbar`) | Detected, not yet tested | Breadcrumbs in the file strip |
-| git-blame.nvim, gitsigns' `current_line_blame` | gitsigns tested; git-blame.nvim not yet | Line blame in the title bar |
+| satellite.nvim, nvim-scrollbar, nvim-scrollview | Tested, including loaded late | The native scrollbar's markers |
+| persistence.nvim, auto-session, possession.nvim, mini.sessions | Tested, including loaded late | Reopening the last session per folder (also for your own `SessionLoadPost` autocommand) |
+| nvim-navic, barbecue, dropbar (any window with its own `winbar`) | barbecue and dropbar tested | Breadcrumbs in the file strip |
+| git-blame.nvim, gitsigns' `current_line_blame` | Tested | Line blame in the title bar |
 
-"Not yet tested" means PicoVim checks for the plugin, but no automated test has loaded the real plugin yet. That work is under way; if you see PicoVim draw something a plugin already draws, turn the surface off in Settings and please report it.
+"Loaded late" means the test loads the plugin after PicoVim's surface is already running, as lazy.nvim does on an event, and the surface still steps aside. If you ever see PicoVim draw something a plugin already draws, turn the surface off in Settings and please report it.
+
+The native Markdown preview opens only when you ask (⇧⌘V), in its own panel, so it sits happily beside markdown-preview.nvim, peek.nvim and render-markdown.nvim, which are tested loading with it.
 
 ## Plugins that simply work
 

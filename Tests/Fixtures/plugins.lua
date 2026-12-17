@@ -24,7 +24,7 @@ local function git(args)
   fn.system(vim.list_extend(cmd, args))
   assert(vim.v.shell_error == 0, 'fixture git failed')
 end
-if scenario == 'gitsigns' or scenario == 'telescope' or scenario == 'fugitive' or scenario == 'diffview' then
+if ({gitsigns=1, telescope=1, fugitive=1, diffview=1, gitblame=1, gitsignsblame=1})[scenario] then
   git({'init', '-q'})
   git({'add', 'alpha.lua', 'zeta.lua'})
   git({'commit', '-qm', 'Disposable fixture'})
@@ -38,6 +38,9 @@ local function load(...)
   end
 end
 local setup = {}
+-- Scenarios that load a plugin late, as lazy.nvim does on an event, call this
+-- from the test after PicoVim's observers are running.
+_G.fixture_load = load
 local modern_lsp = fn.has('nvim-0.11.3') == 1
 function setup.lspconfig()
   load(modern_lsp and 'nvim-lspconfig' or 'lspconfig-legacy')
@@ -314,6 +317,55 @@ function setup.treesitter()
   else
     load('treesitter-legacy')
   end
+end
+
+-- Plugins PicoVim's own surfaces stand aside for.
+function setup.satellite()
+  load('satellite.nvim')
+  require('satellite').setup()
+end
+function setup.nvimscrollbar()
+  load('nvim-scrollbar')
+  require('scrollbar').setup()
+end
+function setup.scrollview() end -- loaded late by the test
+function setup.persistence()
+  load('persistence.nvim')
+  require('persistence').setup()
+end
+function setup.autosession()
+  load('auto-session')
+  require('auto-session').setup({auto_save=false, auto_restore=false, auto_create=false})
+end
+function setup.possession()
+  load('plenary.nvim', 'possession.nvim')
+  require('possession').setup({autosave={current=false, cwd=false, tmp=false}, silent=true})
+end
+function setup.minisessions() end -- loaded late by the test
+function setup.dropbar()
+  load('dropbar.nvim')
+  require('dropbar').setup()
+end
+function setup.barbecue()
+  load('nvim-web-devicons', 'nvim-navic', 'barbecue.nvim')
+  require('barbecue').setup({attach_navic=false})
+end
+function setup.gitblame()
+  load('git-blame.nvim')
+  require('gitblame').setup({enabled=true})
+end
+function setup.gitsignsblame()
+  load(fn.has('nvim-0.11') == 1 and 'gitsigns.nvim' or 'gitsigns-legacy')
+  require('gitsigns').setup({current_line_blame=true})
+end
+function setup.mdplugins()
+  -- None of these conflicts with the native preview, which opens only on ⇧⌘V
+  -- in its own panel: markdown-preview and peek open a browser or window on
+  -- request, render-markdown draws inside the buffer.
+  -- Neovim ships the Markdown parser render-markdown needs.
+  load('markdown-preview.nvim', 'peek.nvim', 'render-markdown.nvim')
+  require('render-markdown').setup({})
+  fn.writefile({'# Title', '', 'Some *text* here.', '', '- item'}, 'notes.md')
 end
 
 setup[scenario]()
