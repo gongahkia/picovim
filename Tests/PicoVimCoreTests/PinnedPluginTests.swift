@@ -934,6 +934,14 @@ struct PinnedPluginTests {
         _ = try await nextMatch(in: editor.frames, "diff closed") { frame in
             !frame.rows.contains { $0.contains { frame.highlights[$0.highlight]?.background == 0xaa00aa } }
         }
+        // Source Control's history shows a commit through fugitive when it is loaded.
+        let head = try await editor.lua("return vim.trim(vim.fn.system('git rev-parse HEAD'))").text
+        let root = try await editor.lua("return vim.fn.getcwd()").text
+        #expect(try await editor.showCommit(head, root: root) == "")
+        #expect(try await editor.lua("return vim.api.nvim_buf_get_name(0)").text.hasPrefix("fugitive://"))
+        let shown = try await editor.lua(
+            "return table.concat(vim.api.nvim_buf_get_lines(0, 0, 3, false), '|') .. '#' .. vim.bo.filetype")
+        #expect(try shown.text.hasPrefix("tree ") || shown.text.hasPrefix("commit "), "\(shown)")
     }
 
     /// The dap scenario, kept out of `exercise` to bound the compiler's memory.

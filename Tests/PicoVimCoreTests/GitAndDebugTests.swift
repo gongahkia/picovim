@@ -118,4 +118,43 @@ struct GitAndDebugTests {
                     == .int(0))
         }
     }
+
+    @Test func historyAmendAndShowingACommit() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("picovim-log-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for arguments in [
+            ["init", "-q", "-b", "main"], ["config", "user.email", "test@example.invalid"],
+            ["config", "user.name", "Pico Tester"],
+        ] {
+            #expect(await Git.run(arguments, in: root).succeeded)
+        }
+        #expect(await Git.log(root).isEmpty)
+        #expect(await Git.lastMessage(root) == nil)
+        for (name, message) in [("a.txt", "First\n\nWith a body line."), ("b.txt", "Second")] {
+            try "\(name)\n".write(to: root.appendingPathComponent(name), atomically: true, encoding: .utf8)
+            #expect(await Git.stage([name], in: root) == nil)
+            #expect(await Git.commit(message, in: root) == nil)
+        }
+        var log = await Git.log(root)
+        #expect(log.map(\.subject) == ["Second", "First"])
+        #expect(log[0].author == "Pico Tester" && log[0].hash.count == 40 && log[0].hash.hasPrefix(log[0].short))
+        #expect(log[0].refs.contains("main"))
+        #expect(await Git.lastMessage(root) == "Second")
+        // Amending replaces the last commit instead of adding one.
+        #expect(await Git.commit("Second, amended", amend: true, in: root) == nil)
+        log = await Git.log(root)
+        #expect(log.map(\.subject) == ["Second, amended", "First"])
+        #expect(GitCommit.parse(Data("x\u{1f}y\u{1e}".utf8)).isEmpty)
+
+        let first = log[1].hash
+        try await withEditor { editor in
+            #expect(try await editor.showCommit(first, root: root.path) == "")
+            #expect(try await editor.lua("return vim.bo.filetype") == .string("git"))
+            #expect(try await editor.lua("return vim.bo.modifiable") == .bool(false))
+            let text = try await editor.lua("return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), '\\n')")
+            #expect(try text.text.contains("With a body line.") && text.text.contains("a.txt"))
+            #expect(try await editor.showCommit("0000000", root: root.path).isEmpty == false)
+        }
+    }
 }

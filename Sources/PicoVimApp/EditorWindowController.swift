@@ -1036,6 +1036,12 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                 self?.report("Could not open \(url.lastPathComponent): \(error)")
             }
         }
+        panel.showCommit = { [weak self] hash, root in
+            Task { @MainActor in
+                guard let error = await session.showCommit(hash, root: root.path) else { return }
+                self?.report("Could not show commit \(hash.prefix(8)): \(error)")
+            }
+        }
         panel.diff = { [weak self] path, root, staged in
             Task { @MainActor in
                 guard let error = await session.diff(path, root: root.path, staged: staged) else { return }

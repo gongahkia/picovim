@@ -146,12 +146,65 @@ package enum Git {
         return result.succeeded ? nil : result.error
     }
 
-    /// Commits what is staged; returns git's error, or nil.
-    package static func commit(_ message: String, in root: URL) async -> String? {
-        let result = await run(["commit", "-q", "-m", message], in: root)
+    /// Commits what is staged, or with `amend` replaces the last commit;
+    /// returns git's error, or nil. Hooks run as for any `git commit`.
+    package static func commit(_ message: String, amend: Bool = false, in root: URL) async -> String? {
+        let result = await run(["commit", "-q"] + (amend ? ["--amend"] : []) + ["-m", message], in: root)
         guard !result.succeeded else { return nil }
         let text = result.error.isEmpty ? String(decoding: result.output, as: UTF8.self) : result.error
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+/// One commit in `git log`, for Source Control's history.
+package struct GitCommit: Sendable, Equatable {
+    package let hash: String
+    package let short: String
+    package let author: String
+    /// Relative, as `git log` says it: "3 hours ago".
+    package let date: String
+    package let subject: String
+    /// Branch and tag names pointing here, as `%D` gives them.
+    package let refs: String
+
+    package init(hash: String, short: String, author: String, date: String, subject: String, refs: String = "") {
+        self.hash = hash
+        self.short = short
+        self.author = author
+        self.date = date
+        self.subject = subject
+        self.refs = refs
+    }
+
+    /// The format `parse` reads: unit separators between fields, record
+    /// separators between commits.
+    package static let format = "--format=%H%x1f%h%x1f%an%x1f%ar%x1f%s%x1f%D%x1e"
+
+    package static func parse(_ data: Data) -> [GitCommit] {
+        String(decoding: data, as: UTF8.self).split(separator: "\u{1e}").compactMap { record in
+            let fields = record.trimmingCharacters(in: .newlines).split(
+                separator: "\u{1f}", omittingEmptySubsequences: false
+            ).map(String.init)
+            guard fields.count >= 6, !fields[0].isEmpty else { return nil }
+            return GitCommit(
+                hash: fields[0], short: fields[1], author: fields[2], date: fields[3], subject: fields[4],
+                refs: fields[5])
+        }
+    }
+}
+
+extension Git {
+    /// The newest `limit` commits on HEAD; empty before the first commit.
+    package static func log(_ root: URL, limit: Int = 300) async -> [GitCommit] {
+        let result = await run(["log", "-n", String(limit), GitCommit.format], in: root)
+        return result.succeeded ? GitCommit.parse(result.output) : []
+    }
+
+    /// HEAD's full message, for amending; nil before the first commit.
+    package static func lastMessage(_ root: URL) async -> String? {
+        let result = await run(["log", "-1", "--format=%B"], in: root)
+        guard result.succeeded else { return nil }
+        return String(decoding: result.output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
@@ -188,6 +241,47 @@ extension NeovimSession {
         if case .string(let error) = reply { return error }
         return ""
     }
+
+    /// Shows a commit in the current window: fugitive's commit buffer when
+    /// fugitive is loaded, otherwise `git show` in a read-only buffer.
+    package func showCommit(_ hash: String, root: String) async throws -> String {
+        let reply = try await rpc.call(
+            "nvim_exec_lua", [.string(Self.showCommitScript), .array([.string(hash), .string(root)])])
+        if case .string(let error) = reply { return error }
+        return ""
+    }
+
+    private static let showCommitScript = #"""
+        local hash, root = ...
+        local api = vim.api
+        local ok, err = pcall(function()
+          if api.nvim_win_get_config(0).relative ~= '' then vim.cmd('wincmd p') end
+          -- fugitive's commit buffer, when the current buffer is in this repository.
+          if vim.fn.exists(':Gedit') == 2 and vim.fn.FugitiveWorkTree() == vim.fs.normalize(root) then
+            vim.cmd('Gedit ' .. hash)
+            return
+          end
+          local shown = vim.system({ 'git', '-c', 'color.ui=false', 'show', '--stat', '--patch', '--format=fuller', hash },
+            { cwd = root, text = true }):wait()
+          if shown.code ~= 0 then error(vim.trim(shown.stderr ~= '' and shown.stderr or 'git show failed')) end
+          local name = 'picovim://commit/' .. hash
+          local buffer = vim.fn.bufnr('^' .. name .. '$')
+          if buffer == -1 then
+            buffer = api.nvim_create_buf(true, true)
+            api.nvim_buf_set_name(buffer, name)
+          end
+          vim.bo[buffer].modifiable = true
+          api.nvim_buf_set_lines(buffer, 0, -1, false, vim.split(shown.stdout, '\n', { trimempty = true }))
+          vim.bo[buffer].modifiable = false
+          vim.bo[buffer].modified = false
+          vim.bo[buffer].bufhidden = 'wipe'
+          vim.bo[buffer].filetype = 'git'
+          vim.cmd("normal! m'")
+          api.nvim_win_set_buf(0, buffer)
+        end)
+        if ok then return '' end
+        return (tostring(err):gsub('^.-:%d+: ', ''):gsub('^Vim%(%a+%):', ''))
+        """#
 
     /// Asks Neovim to re-read buffers whose files changed and lets gitsigns
     /// see the new index.

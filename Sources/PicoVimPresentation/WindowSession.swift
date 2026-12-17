@@ -547,6 +547,13 @@ package final class WindowSession {
         return error.isEmpty ? nil : error
     }
 
+    /// Shows a commit in Neovim; an error to show, or nil.
+    package func showCommit(_ hash: String, root: String) async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not ready" }
+        let error = (try? await editor.showCommit(hash, root: root)) ?? "Neovim did not answer"
+        return error.isEmpty ? nil : error
+    }
+
     package func diff(_ path: String, root: String, staged: Bool) async -> String? {
         guard phase == .running, let editor else { return "Neovim is not ready" }
         let error = (try? await editor.diff(path, root: root, staged: staged)) ?? ""
