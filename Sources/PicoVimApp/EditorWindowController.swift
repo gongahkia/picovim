@@ -62,6 +62,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private let debugBar = DebugToolbar()
     private var sourceControl: SourceControlPanel?
     private var symbolPanel: SymbolPanel?
+    private var undoPanel: UndoHistoryPanel?
     private var referencesPanel: ReferencesPanel?
     private var callPanel: CallHierarchyPanel?
     private var sidebar: SidebarView?
@@ -638,6 +639,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         choicePanel?.close()
         referencesPanel?.close()
         callPanel?.close()
+        undoPanel?.close()
     }
 
     // MARK: - Language server
@@ -673,6 +675,26 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// ⇧⌘R: every use of the symbol under the cursor.
+    /// ⌥⌘Z: the current file's undo history.
+    func toggleUndoHistory() {
+        if let undoPanel {
+            undoPanel.close()
+            return
+        }
+        closePanels()
+        guard let container else { return }
+        let panel = UndoHistoryPanel()
+        undoPanel = panel
+        let session = session
+        panel.load = { await session.undoHistory() }
+        panel.jump = { sequence, buffer in await session.undo(to: sequence, in: buffer) }
+        panel.dismissed = { [weak self] in self?.undoPanel = nil }
+        panel.present(in: container) { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self.editorView)
+        }
+    }
+
     func toggleReferences() {
         if let referencesPanel {
             referencesPanel.close()

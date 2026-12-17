@@ -97,6 +97,10 @@ Open a folder with no files (`picovim ~/Code/app`, `picovim --cwd ~/Code/app`, a
 
 With persistence.nvim, auto-session, possession or mini.sessions installed, or a `SessionLoadPost` autocommand of your own (outside any augroup), PicoVim leaves sessions to them. Switch it off in **Settings ▸ Native UI**.
 
+## Undo history
+
+⌥⌘Z (**Edit ▸ Undo History…**) lists every state of the current file's undo history, newest first, back to **Original**: changes you undid and then replaced are kept too, dimmed as an undone branch, and each row says how long ago it was and whether you saved it there. Move through the list with the arrow keys and the file follows, through Neovim's own `:undo`, so you see each state; Return or a double-click keeps the one you are on, and Escape goes back to where you were. `u` and Ctrl-R carry on from wherever you stop. undotree and vim-mundo keep working beside it. Turn it off in **Settings ▸ Native UI** to give ⌥⌘Z to your mappings.
+
 ## Right-click menu
 
 A right-click shows Neovim's own right-click menu as a Mac menu: Neovim's defaults (Paste, Select All, Go to definition, diagnostics and so on), plus any items you or your plugins added with `:amenu PopUp.…`, enabled and hidden as Neovim decides for that spot. On a misspelled word with `spell` on, Neovim's suggestions come first, then **Learn Spelling** (`zg`) and **Ignore Spelling** (`zG`). With a language server attached, **Find References**, **Rename Symbol…** and **Code Actions…** follow. The cursor moves to the click first, as `mousemodel=popup_setpos` does, unless you clicked inside the selection, which then stays for the item you choose.
