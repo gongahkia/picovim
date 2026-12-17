@@ -646,6 +646,9 @@ struct PinnedPluginTests {
             #expect(try await editor.state().tabpages[0].windows.count == before)
             return
         case .todo:
+            // Problems' TODO section uses todo-comments' own keywords, aliases included.
+            let keywords = try await editor.todoKeywords()
+            #expect(keywords.contains(TodoKeyword("TODO", .info)) && keywords.contains(TodoKeyword("FIXME", .error)))
             try await editor.input(":edit todo.lua<CR>")
             _ = try await nextMatch(in: editor.frames, "todo keyword") { frame in
                 guard let row = frame.rows.first(where: { $0.map(\.text).joined().contains("TODO: pico task") }),

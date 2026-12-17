@@ -1,3 +1,4 @@
+import Foundation
 import PicoVimCore
 
 /// Only viewport changes feed this queue. A grid_resize redraw is output,
@@ -589,7 +590,16 @@ package final class WindowSession {
 
     package func problemSnapshot() async -> ProblemSnapshot? {
         guard phase == .running, let editor else { return nil }
-        return try? await editor.problemSnapshot()
+        guard var snapshot = try? await editor.problemSnapshot() else { return nil }
+        // TODO comments in the working directory, with the user's keywords.
+        if let context = try? await editor.searchContext(), !context.directory.isEmpty,
+            let keywords = try? await editor.todoKeywords()
+        {
+            let found = await TodoSearch.run(keywords, in: URL(fileURLWithPath: context.directory))
+            snapshot.todos = found.todos
+            if found.truncated { snapshot.truncated = true }
+        }
+        return snapshot
     }
 
     /// Jumps to `problem`. Neovim's reason when it cannot, nil on success.

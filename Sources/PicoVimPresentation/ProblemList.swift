@@ -8,6 +8,7 @@ package struct ProblemList: Equatable, Sendable {
         case diagnostics = "Diagnostics"
         case quickfix = "Quickfix"
         case location = "Location List"
+        case todos = "TODOs"
     }
 
     package enum Scope: String, CaseIterable, Sendable {
@@ -46,6 +47,7 @@ package struct ProblemList: Equatable, Sendable {
             case .diagnostics: snapshot.diagnostics
             case .quickfix: snapshot.quickfix
             case .location: snapshot.location
+            case .todos: snapshot.todos
             }
         unfiltered = items.count
         if scope == .current { items = items.filter { $0.path == snapshot.currentPath } }
@@ -57,7 +59,7 @@ package struct ProblemList: Equatable, Sendable {
                 return words.allSatisfy { haystack.contains($0) }
             }
         }
-        if section == .diagnostics {
+        if section == .diagnostics || section == .todos {
             // Named files in path order, unnamed buffers last; then position.
             items.sort { a, b in
                 if a.path != b.path {
