@@ -347,6 +347,7 @@ final class ProblemsPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
             case .diagnostics: "No problems in loaded buffers."
             case .quickfix: "The quickfix list is empty."
             case .location: "This window's location list is empty."
+            case .todos: "No TODO, FIXME or similar comments in this folder."
             }
         empty.stringValue = list.unfiltered > 0 ? "Nothing matches the filters." : nothing
         rebuildFooter()

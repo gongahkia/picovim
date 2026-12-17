@@ -73,7 +73,7 @@ struct ProblemListTests {
         #expect(paths(list) == ["src/a.lua (2)", "  8:1 l1", "  2:1 l2"])
         #expect(list.summary == "1 warning in 1 file")
         #expect(ProblemList(ProblemSnapshot(), section: .location).rows.isEmpty)
-        #expect(ProblemList.Section.allCases.map(\.rawValue) == ["Diagnostics", "Quickfix", "Location List"])
+        #expect(ProblemList.Section.allCases.map(\.rawValue) == ["Diagnostics", "Quickfix", "Location List", "TODOs"])
     }
 
     @Test func largeListsStopAtTheLimitAndCountTheRest() {
@@ -82,5 +82,19 @@ struct ProblemListTests {
         #expect(list.rows.count == ProblemList.shownLimit + 1)
         #expect(list.hidden == 500)
         #expect(list.counts.errors == 2500)
+    }
+
+    @Test func todosAreGroupedByFileInLineOrder() {
+        let snapshot = ProblemSnapshot()
+        var withTodos = snapshot
+        withTodos.todos = [
+            Problem(kind: .todo, buffer: 0, path: "b.lua", line: 4, severity: .info, message: "later", source: "TODO"),
+            Problem(
+                kind: .todo, buffer: 0, path: "a.lua", line: 9, severity: .error, message: "broken", source: "FIXME"),
+            Problem(kind: .todo, buffer: 0, path: "a.lua", line: 2, severity: .hint, message: "why", source: "NOTE"),
+        ]
+        let list = ProblemList(withTodos, section: .todos)
+        #expect(list.rows.map(\.id) == ["f:a.lua", "ta.lua:2:1", "ta.lua:9:1", "f:b.lua", "tb.lua:4:1"])
+        #expect(ProblemList(withTodos, section: .todos, severities: [.error]).rows.count == 2)
     }
 }

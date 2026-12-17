@@ -55,6 +55,10 @@ Use `swift format -i -r Package.swift Sources Tests` to apply `.swift-format`. F
 
 The same [Lua demo](../Sources/IsolatedNeovim/Demo.lua) drives the window and the probe. Space advances from source to cursor movement, a saved edit, a highlight change, scrolling, a buffer switch, split resize, float, dismissal and daylight colors. One more Space restores the initial scene. The probe advances automatically using the status line and cursor as synchronization points.
 
+## TODOs in Problems
+
+`TodoTests` searches a temporary folder for keyword comments (with author tags, ignoring `TODOS:` and lower case) and checks each one's file, line, severity and message, then checks that without todo-comments the defaults apply and a TODO opens its file at the comment. The pinned todo-comments scenario reads the plugin's own keywords. `ProblemListTests` checks that TODOs are grouped by file in line order and filter by severity.
+
 ## Scrollbar change popover
 
 The pinned gitsigns scenario finds the changed hunk through the popover's query (its type, lines, removed and added text), finds nothing two lines below, and stages it through gitsigns until `git diff --cached` lists the file. `ScrollMarkersTests` checks that a click on a Git mark names the lines its bin covers, as the observer bins them, that clicks beside a mark or in the right half do not, and that a three-line file's last bin names line 3.

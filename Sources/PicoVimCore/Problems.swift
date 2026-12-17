@@ -20,7 +20,7 @@ package struct ProblemCounts: Equatable, Sendable {
 /// One diagnostic from `vim.diagnostic`, or one entry of the quickfix or
 /// location list.
 package struct Problem: Equatable, Sendable {
-    package enum Kind: String, Sendable { case diagnostic, quickfix, location }
+    package enum Kind: String, Sendable { case diagnostic, quickfix, location, todo }
     /// `vim.diagnostic.severity`; quickfix entries map E, W, I and N, and
     /// anything else, such as a `:grep` match, has no severity.
     package enum Severity: Int, Sendable, Comparable, CaseIterable {
@@ -67,6 +67,7 @@ package struct Problem: Equatable, Sendable {
         switch kind {
         case .quickfix: "q\(index)"
         case .location: "l\(index)"
+        case .todo: "t\(path):\(line):\(column)"
         case .diagnostic: "d\(buffer):\(line):\(column):\(severity.rawValue):\(message)"
         }
     }
@@ -79,6 +80,8 @@ package struct ProblemSnapshot: Equatable, Sendable {
     /// The location list of the window being edited.
     package var location: [Problem] = []
     package var locationTitle = ""
+    /// TODO comments across the project, found by the app, not Neovim.
+    package var todos: [Problem] = []
     /// The current buffer's path, for the "This File" scope.
     package var currentPath = ""
     /// More items existed than the snapshot carries.
@@ -156,7 +159,7 @@ extension NeovimSession {
                 .string(Self.jumpScript),
                 .array([
                     .string(problem.kind.rawValue), .int(problem.buffer), .int(problem.line), .int(problem.column),
-                    .int(problem.index),
+                    .int(problem.index), .string(problem.path),
                 ]),
             ])
         if case .string(let error) = reply { return error }
@@ -221,7 +224,7 @@ extension NeovimSession {
         """#
 
     private static let jumpScript = #"""
-        local kind, buffer, line, column, index = ...
+        local kind, buffer, line, column, index, path = ...
         local api = vim.api
         local ok, err = pcall(function()
           -- Jump from the last ordinary window, never inside a float.
@@ -230,6 +233,13 @@ extension NeovimSession {
             vim.cmd('cc ' .. index)
           elseif kind == 'location' then
             vim.cmd('ll ' .. index)
+          elseif kind == 'todo' then
+            -- A file found on disk, open or not.
+            vim.cmd("normal! m'")
+            vim.cmd.edit(vim.fn.fnameescape(path))
+            local last = api.nvim_buf_line_count(0)
+            line = math.min(math.max(line, 1), last)
+            api.nvim_win_set_cursor(0, { line, math.max(column - 1, 0) })
           else
             if not api.nvim_buf_is_valid(buffer) then error('The buffer was closed') end
             vim.cmd("normal! m'")
