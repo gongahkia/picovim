@@ -70,6 +70,8 @@ Try `swift run picovim --tabs` for native workspaces and [shared file tabs](docs
 
 [`./Scripts/bundle-macos --install --link-cli ~/.local/bin`](Scripts/bundle-macos) builds `PicoVim.app` with its own copy of msgpack-c, installs it in `~/Applications` and links the `picovim` command. Open it from the Dock, Finder's **Open With** or a terminal.
 
+[`./Scripts/release-macos --version 0.1.0`](Scripts/release-macos) packages a release as a zip and a disk image. Add `--sign "Developer ID Application: …"` and `--notarize PROFILE` to sign and notarize it so it opens on other Macs.
+
 ```sh
 picovim notes.md                 # a new window in this folder, with this shell's environment
 picovim +42 src/main.swift       # jump to line 42; -c, -o, -O, -p, -d and -R work as in Neovim

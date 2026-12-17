@@ -36,7 +36,7 @@ version=${PICOVIM_VERSION:-0.0.0}
 build=$(git rev-parse --short HEAD 2>/dev/null || echo 0)
 if [[ -n $(git status --porcelain 2>/dev/null) ]]; then build="$build-dirty"; fi
 
-swift build -c "$configuration" -j 2 -Xswiftc -warnings-as-errors --product picovim
+swift build -c "$configuration" -j "${PICOVIM_JOBS:-2}" -Xswiftc -warnings-as-errors --product picovim
 bin=$(swift build -c "$configuration" --show-bin-path)
 
 app=build/PicoVim.app
@@ -81,6 +81,17 @@ if xcrun otool -L "$executable" "$app"/Contents/Frameworks/*.dylib | grep -E '^\
     echo "The bundle still references libraries outside the app." >&2
     exit 1
 fi
+
+# Every bundled library needs its notice in Credits.html, which the About
+# panel shows.
+cp Packaging/Credits.html "$app/Contents/Resources/Credits.html"
+for library in "$app"/Contents/Frameworks/*.dylib; do
+    stem=$(basename "$library" .dylib | sed -E 's/(\.[0-9]+)+$//')
+    if ! grep -q "data-library=\"$stem\"" Packaging/Credits.html; then
+        echo "$(basename "$library") is bundled without a notice in Packaging/Credits.html." >&2
+        exit 1
+    fi
+done
 
 for library in "$app"/Contents/Frameworks/*.dylib; do
     codesign --force --sign - "$library"

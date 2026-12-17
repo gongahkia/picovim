@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Build a release of PicoVim.app and package it as a zip and a disk image in
+# build/release, with SHA-256 checksums.
+#
+#   Scripts/release-macos --version 0.1.0
+#   Scripts/release-macos --version 0.1.0 --sign "Developer ID Application: Name (TEAMID)"
+#   Scripts/release-macos --version 0.1.0 --sign "…" --notarize PROFILE
+#
+# Without --sign the app is signed ad hoc: it runs on this Mac, but Gatekeeper
+# blocks it on others. --sign re-signs the app and its libraries with the
+# hardened runtime and a secure timestamp. --notarize sends both packages to
+# Apple's notary service with a keychain profile made once by
+#   xcrun notarytool store-credentials PROFILE --apple-id … --team-id …
+# then staples the tickets. The account, identity and channel are the owner's.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+version=
+identity=${PICOVIM_SIGN_IDENTITY:-}
+profile=${PICOVIM_NOTARY_PROFILE:-}
+allow_dirty=
+while (($#)); do
+    case $1 in
+        --version) version=${2:?--version needs a value}; shift ;;
+        --sign) identity=${2:?--sign needs an identity}; shift ;;
+        --notarize) profile=${2:?--notarize needs a keychain profile}; shift ;;
+        --allow-dirty) allow_dirty=1 ;;
+        -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+        *) echo "Unknown option $1" >&2; exit 2 ;;
+    esac
+    shift
+done
+if [[ -z $version || ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
+    echo "Give a version such as --version 0.1.0." >&2
+    exit 2
+fi
+if [[ -n $profile && -z $identity ]]; then
+    echo "Notarization needs a Developer ID: add --sign." >&2
+    exit 2
+fi
+if [[ -z $allow_dirty && -n $(git status --porcelain 2>/dev/null) ]]; then
+    echo "Commit or stash changes first, or pass --allow-dirty for a trial." >&2
+    exit 1
+fi
+
+PICOVIM_VERSION=$version Scripts/bundle-macos
+app=build/PicoVim.app
+bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")
+
+if [[ -n $identity ]]; then
+    # Inside out: libraries first, then the app, each with the hardened runtime.
+    for library in "$app"/Contents/Frameworks/*.dylib; do
+        codesign --force --timestamp --options runtime --sign "$identity" "$library"
+    done
+    codesign --force --timestamp --options runtime --sign "$identity" --identifier "$bundle_id" "$app"
+    codesign --verify --strict --deep --verbose=2 "$app"
+else
+    echo "Signed ad hoc: not for distribution, Gatekeeper blocks it on other Macs."
+fi
+
+out=build/release
+mkdir -p "$out"
+zip="$out/PicoVim-$version.zip"
+dmg="$out/PicoVim-$version.dmg"
+rm -f "$zip" "$dmg"
+
+notarize() {
+    xcrun notarytool submit "$1" --keychain-profile "$profile" --wait
+}
+
+if [[ -n $profile ]]; then
+    # The app's ticket is stapled before the final zip, so it opens offline.
+    ditto -c -k --keepParent "$app" "$zip"
+    notarize "$zip"
+    xcrun stapler staple "$app"
+    rm -f "$zip"
+fi
+ditto -c -k --keepParent "$app" "$zip"
+
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+ditto "$app" "$stage/PicoVim.app"
+ln -s /Applications "$stage/Applications"
+hdiutil create -quiet -volname "PicoVim $version" -srcfolder "$stage" -fs HFS+ -format UDZO "$dmg"
+if [[ -n $identity ]]; then
+    codesign --force --timestamp --sign "$identity" "$dmg"
+fi
+if [[ -n $profile ]]; then
+    notarize "$dmg"
+    xcrun stapler staple "$dmg"
+    spctl --assess --type execute --verbose=2 "$app"
+    spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
+fi
+
+(cd "$out" && shasum -a 256 "$(basename "$zip")" "$(basename "$dmg")" > "PicoVim-$version.sha256")
+echo "Packaged $(cd "$out" && pwd -P):"
+cat "$out/PicoVim-$version.sha256"
