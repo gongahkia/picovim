@@ -153,6 +153,10 @@ The text is literal by default; **.\*** makes it a Vim regular expression, **ab*
 
 When Telescope opens a picker, such as `find_files` or `live_grep`, PicoVim shows it as a Mac panel: a search field, the results and Telescope's preview beside them. Type to filter, use the arrow keys or click to move, and press Return to open; Telescope still does the searching, sorting and opening, so your Telescope settings and mappings, such as Control-V for a split, work as before. Escape goes to Telescope too, so it closes the way your mappings say. Switch **Native pickers** off in Settings ▸ Native UI to see Telescope in the grid again. fzf-lua and Snacks pickers are next.
 
+## Recent files and jumps
+
+Hold Control and press Tab to see where you have been: your open files with the most recent first, files from earlier sessions (`v:oldfiles`), then the jump list. Keep holding Control and press Tab to move down, or ⇧Tab to move up; let go to open. The file you were in before is selected first, so a quick ⌃Tab flips between two files. A jump goes back or forward through Neovim's own jump list, as `Ctrl-O` and `Ctrl-I` would. If you mapped `<C-Tab>` yourself, or you are not in Normal mode, the key goes to Neovim instead. **View ▸ Recent Files and Jumps** opens it with the mouse. Switch it off in Settings ▸ Native UI to give ⌃Tab back to Neovim.
+
 ## Marks and registers
 
 **Edit ▸ Marks and Registers…** (⌥⌘') shows what `:marks` and `:registers` would, as a list. **Marks** lists the current file's marks with the text on each line, then your global marks (A–Z and the numbered ones) with their files. Return jumps there, as `` `a `` would, so the jump list works as usual; Delete removes a mark. **Registers** lists every register that holds something, with how many lines; Return puts it after the cursor, as `"ap` would, and ⌘C copies it to the Mac clipboard. Switch **Marks and Registers** off in Settings ▸ Native UI to give ⌥⌘' back to Neovim.

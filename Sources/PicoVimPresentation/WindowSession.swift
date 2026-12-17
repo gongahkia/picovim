@@ -139,6 +139,23 @@ package final class WindowSession {
         }
     }
 
+    package func recentPlaces() async -> RecentPlaces? {
+        guard phase == .running, let editor else { return nil }
+        return try? await editor.recentPlaces()
+    }
+
+    package func open(recent file: RecentPlaces.File) async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not ready" }
+        let error = (try? await editor.open(recent: file)) ?? "Neovim did not answer"
+        return error.isEmpty ? nil : error
+    }
+
+    package func jump(by offset: Int) async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not ready" }
+        let error = (try? await editor.jump(by: offset)) ?? "Neovim did not answer"
+        return error.isEmpty ? nil : error
+    }
+
     package func closePicker(buffer: Int) {
         guard phase == .running, let editor else { return }
         Task { try? await editor.closePicker(buffer: buffer) }

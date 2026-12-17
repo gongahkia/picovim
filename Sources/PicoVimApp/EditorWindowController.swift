@@ -651,6 +651,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         undoPanel?.close()
         pickerPanel?.close()
         marksPanel?.close()
+        switcher?.close()
     }
 
     // MARK: - Language server
@@ -741,6 +742,47 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     /// ⌥⌘Z: the current file's undo history.
     private var marksPanel: MarksPanel?
+    private var switcher: SwitcherPanel?
+
+    /// ⌃Tab: the recent files and jumps switcher. A second press while it is
+    /// open moves down; with <C-Tab> mapped, or outside Normal mode, the key
+    /// goes to Neovim.
+    func showSwitcher() {
+        if let switcher {
+            switcher.advance(NSApp.currentEvent?.modifierFlags.contains(.shift) == true ? -1 : 1)
+            return
+        }
+        let held = NSEvent.modifierFlags.contains(.control)
+        let session = session
+        Task { @MainActor [weak self] in
+            guard let self, let places = await session.recentPlaces() else { return }
+            if places.keyMapped {
+                _ = session.input("<C-Tab>")
+                return
+            }
+            guard let container = self.container, places.files.count + places.jumps.count > 0 else { return }
+            self.closePanels()
+            // Control may have been let go of while Neovim answered.
+            let panel = SwitcherPanel(places, held: held && NSEvent.modifierFlags.contains(.control))
+            self.switcher = panel
+            panel.open = { [weak self] row in
+                Task { @MainActor in
+                    let error: String?
+                    switch row {
+                    case .file(let file): error = await session.open(recent: file)
+                    case .jump(let jump): error = await session.jump(by: jump.offset)
+                    case .header: error = nil
+                    }
+                    if let error { self?.report("Could not open it: \(error)") }
+                }
+            }
+            panel.dismissed = { [weak self] in self?.switcher = nil }
+            panel.present(in: container) { [weak self] in
+                guard let self else { return }
+                self.window?.makeFirstResponder(self.editorView)
+            }
+        }
+    }
 
     func toggleMarks() {
         if let marksPanel {

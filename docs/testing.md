@@ -55,6 +55,10 @@ Use `swift format -i -r Package.swift Sources Tests` to apply `.swift-format`. F
 
 The same [Lua demo](../Sources/IsolatedNeovim/Demo.lua) drives the window and the probe. Space advances from source to cursor movement, a saved edit, a highlight change, scrolling, a buffer switch, split resize, float, dismissal and daylight colors. One more Space restores the initial scene. The probe advances automatically using the status line and cursor as synchronization points.
 
+## Recent files and jumps
+
+`RecentPlacesTests` edits two files in a live Neovim, checks the files come current first then by last use, finds a jump list entry with its offset and text, jumps to it and opens a recent file, then checks that a user `<C-Tab>` mapping or Insert mode leaves the key to Neovim.
+
 ## Marks and registers
 
 `MarksRegistersTests` sets local and global marks and two registers in a live Neovim, checks what the panel would list (lines, text, register types, empty registers left out), then jumps to a mark, puts a linewise register, deletes a mark and checks the error for an unset one.
