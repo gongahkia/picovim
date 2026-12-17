@@ -50,6 +50,21 @@ folke/zen-mode.nvim 8564ce6d29ec7554eb9df578efa882d33b3c23a7
 folke/twilight.nvim 664e752f4a219801265cc3fc18782b457b58c1e1
 mbbill/undotree 6fa6b57cda8459e1e4b2ca34df702f55242f4e4d
 preservim/vim-markdown 1bc9d0cd8e1cc3e901b0a49c2b50a843f1c89397
+# Plugins PicoVim's native surfaces stand aside for (17 Dec 2026).
+lewis6991/satellite.nvim fc48d8b7644a9636922690287568ef998eacad93
+petertriho/nvim-scrollbar 83b7e469ecc8275ab702d4bc5b85c40dab80c2e6
+dstein64/nvim-scrollview ce007c654e6af5f9dc5a8c92ea300e623fface1a
+folke/persistence.nvim b20b2a7887bd39c1a356980b45e03250f3dce49c
+rmagatti/auto-session 02a5588f677970a9bc784115c62bef9e5855499b
+jedrzejboczar/possession.nvim fbea95b16c284727bc8deff2c3780a73efcdaca6
+echasnovski/mini.sessions eb8f08cef4c64acb8a82ebecd3b51e0b8e54b692
+SmiteshP/nvim-navic 455808fd0fae06e6d70fadfd61432275db8f34ce
+utilyre/barbecue.nvim 3e31404f0b93a2c30d151abf0648650ac811c664
+Bekaboo/dropbar.nvim 3b82a6fe9a3b600c7f897df90a562ff44f58f4f5
+f-person/git-blame.nvim 5c536e2d4134d064aa3f41575280bc8a2a0e03d7
+iamcco/markdown-preview.nvim a923f5fc5ba36a3b17e289dc35dc17f66d0548ee
+toppair/peek.nvim 5820d937d5414baea5f586dc2a3d912a74636e5b
+MeanderingProgrammer/render-markdown.nvim d0eec75532054052517b493f70d9e804fb40a35c
 # Compatibility pins for Neovim 0.10 (Gitsigns, lspconfig v2.5.0, mason-lspconfig v1.32.0)
 # and pre-0.12 (Tree-sitter). lspconfig's newest revision needs 0.11.3.
 lewis6991/gitsigns.nvim 7010000889bfb6c26065e0b0f7f1e6aa9163edd9 gitsigns-legacy

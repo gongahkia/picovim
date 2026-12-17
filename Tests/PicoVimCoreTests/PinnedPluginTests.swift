@@ -16,7 +16,10 @@ struct PinnedPluginTests {
         case lazy, telescope, snacks, nvimtree, neotree, oil, whichkey, bufferline, lualine, cmp, blink, gitsigns,
             treesitter, lspconfig, mason, luasnip, autopairs, comment, ibl, colors, conform, trouble, todo, notify,
             noice, fidget, fugitive, diffview, dap, flash, toggleterm, fzflua, lazygit, zenmode, twilight, undotree,
-            markdown, packages
+            markdown, packages,
+            // Plugins PicoVim's own surfaces stand aside for.
+            satellite, nvimscrollbar, scrollview, persistence, autosession, possession, minisessions, dropbar,
+            barbecue, gitblame, gitsignsblame, mdplugins
     }
 
     @Test(arguments: Scenario.allCases.filter { pluginOnly?.contains($0.rawValue) ?? true })
@@ -110,8 +113,150 @@ struct PinnedPluginTests {
         }
     }
 
+    /// The first notice `pick` accepts, poking Neovim with `poke` meanwhile;
+    /// nil after 8 seconds.
+    private func notice<T>(
+        _ editor: NeovimSession, _ label: String, poke: String = "", _ pick: (EditorNotice) -> T?
+    ) async throws -> T? {
+        var notices = editor.notices.makeAsyncIterator()
+        let channel = editor.capabilities.channel
+        // A line notice with line -1 marks the end of the wait.
+        let marker = Task {
+            try await Task.sleep(for: .seconds(8))
+            _ = try await editor.lua("vim.rpcnotify(\(channel), 'picovim_line', { line = -1 })")
+        }
+        defer { marker.cancel() }
+        let poker = Task {
+            while !Task.isCancelled, !poke.isEmpty {
+                _ = try? await editor.lua(poke)
+                try await Task.sleep(for: .milliseconds(300))
+            }
+        }
+        defer { poker.cancel() }
+        while let next = await notices.next() {
+            if case .line(let line) = next, line.line == -1 { break }
+            if let found = pick(next) { return found }
+        }
+        Issue.record("no matching notice: \(label)")
+        return nil
+    }
+
+    /// The scrollbar observer reports `plugin` and draws nothing.
+    private func scrollbarStandsAside(_ editor: NeovimSession, for plugin: String) async throws {
+        try await editor.watchScrollbars(enabled: true)
+        let snapshot = try await notice(editor, "scrollbar aside", poke: "vim.cmd('doautocmd CursorMoved')") {
+            if case .scroll(let snapshot) = $0, snapshot.asideFor == plugin { return snapshot }
+            return nil
+        }
+        #expect(snapshot?.windows.isEmpty == true)
+        try await editor.watchScrollbars(enabled: false)
+    }
+
+    /// Session restoring reports `plugin` and restores nothing, and saving
+    /// on quit leaves the plugin's sessions alone.
+    private func sessionsStandAside(_ editor: NeovimSession, for plugin: String) async throws {
+        let file = NSTemporaryDirectory() + "picovim-pinned-session-\(UUID().uuidString).vim"
+        let restored = try await editor.restoreSession(from: file)
+        #expect(restored.asideFor == plugin && restored.files == 0)
+        try await editor.saveSessionOnQuit(to: file, enabled: true)
+        _ = try await editor.lua("vim.api.nvim_exec_autocmds('VimLeavePre', {})")
+        #expect(!FileManager.default.fileExists(atPath: file), "PicoVim must not write a session beside \(plugin)")
+        try await editor.saveSessionOnQuit(to: file, enabled: false)
+    }
+
+    /// Line blame reports `plugin` for the current line.
+    private func blameStandsAside(_ editor: NeovimSession, for plugin: String) async throws {
+        try await editor.watchCursorLine(enabled: true)
+        let line = try await notice(editor, "blame aside", poke: "vim.cmd('doautocmd CursorMoved')") {
+            if case .line(let line) = $0, line.asideFor == plugin { return line }
+            return nil
+        }
+        #expect(line?.path.hasSuffix("alpha.lua") == true)
+        try await editor.watchCursorLine(enabled: false)
+    }
+
+    /// The plugin's winbar is on the current window, which is what turns
+    /// PicoVim's breadcrumbs off there.
+    private func breadcrumbsStandAside(_ editor: NeovimSession, _ label: String) async throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(8)
+        while clock.now < deadline {
+            let state = try await editor.state()
+            let tab = state.tabpages.first { $0.id == state.currentTabpage }
+            if let window = tab?.windows.first(where: { $0.id == tab?.currentWindow }), window.customBar { return }
+            _ = try await editor.lua("vim.cmd('doautocmd BufWinEnter')")
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        Issue.record("\(label) set no winbar on the current window")
+    }
+
     private func exercise(_ scenario: Scenario, in editor: NeovimSession) async throws {
         switch scenario {
+        case .satellite:
+            try await scrollbarStandsAside(editor, for: "satellite.nvim")
+            return
+        case .nvimscrollbar:
+            try await scrollbarStandsAside(editor, for: "nvim-scrollbar")
+            return
+        case .scrollview:
+            // Loaded late, after PicoVim's scrollbar is already drawing.
+            try await editor.watchScrollbars(enabled: true)
+            let drawn = try await notice(editor, "scrollbar drawn", poke: "vim.cmd('doautocmd CursorMoved')") {
+                if case .scroll(let snapshot) = $0, !snapshot.windows.isEmpty { return snapshot }
+                return nil
+            }
+            #expect(drawn?.asideFor == "")
+            _ = try await editor.lua("fixture_load('nvim-scrollview') require('scrollview').setup({})")
+            try await scrollbarStandsAside(editor, for: "nvim-scrollview")
+            return
+        case .persistence:
+            try await sessionsStandAside(editor, for: "persistence.nvim")
+            return
+        case .autosession:
+            try await sessionsStandAside(editor, for: "auto-session")
+            return
+        case .possession:
+            try await sessionsStandAside(editor, for: "possession.nvim")
+            return
+        case .minisessions:
+            // Loaded after startup: restoring found nothing to defer to, but
+            // saving on quit checks again.
+            let file = NSTemporaryDirectory() + "picovim-pinned-session-\(UUID().uuidString).vim"
+            try await editor.saveSessionOnQuit(to: file, enabled: true)
+            _ = try await editor.lua(
+                "fixture_load('mini.sessions') require('mini.sessions').setup({autoread=false, autowrite=false})")
+            _ = try await editor.lua("vim.api.nvim_exec_autocmds('VimLeavePre', {})")
+            #expect(
+                !FileManager.default.fileExists(atPath: file), "PicoVim must not write a session beside mini.sessions")
+            try await editor.saveSessionOnQuit(to: file, enabled: false)
+            #expect(try await editor.restoreSession(from: file).asideFor == "mini.sessions")
+            return
+        case .dropbar:
+            try await breadcrumbsStandAside(editor, "dropbar")
+            return
+        case .barbecue:
+            try await breadcrumbsStandAside(editor, "barbecue")
+            return
+        case .gitblame:
+            try await blameStandsAside(editor, for: "git-blame.nvim")
+            return
+        case .gitsignsblame:
+            try await blameStandsAside(editor, for: "gitsigns")
+            return
+        case .mdplugins:
+            // The native preview keeps working beside all three.
+            try await editor.input(":edit notes.md<CR>")
+            try await editor.watchMarkdown(enabled: true)
+            let snapshot = try await notice(editor, "markdown snapshot") {
+                if case .markdown(let snapshot) = $0, snapshot.text?.contains("# Title") == true { return snapshot }
+                return nil
+            }
+            #expect(snapshot?.name.hasSuffix("notes.md") == true)
+            // markdown-preview's command is there for the Markdown buffer; peek needs Deno, so only loads.
+            #expect(try await editor.lua("return vim.fn.exists(':MarkdownPreview')") == .int(2))
+            #expect(try await editor.lua("return package.loaded['render-markdown'] ~= nil") == .bool(true))
+            try await editor.watchMarkdown(enabled: false)
+            return
         case .telescope, .snacks:
             try await editor.input("<C-p>")
             _ = try await nextMatch(in: editor.frames, "\(scenario) picker") { $0.contains("zeta.lua") }

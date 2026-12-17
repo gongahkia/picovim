@@ -57,7 +57,7 @@ The same [Lua demo](../Sources/IsolatedNeovim/Demo.lua) drives the window and th
 
 ## Plugin compatibility
 
-The ordinary suite stays offline. Run `./Scripts/verify-plugins` with Git, Python 3, Swift and network access to fetch 56 [locked commits](../Tests/Fixtures/plugins.lock) into a disposable directory and exercise the debug scenarios. On Mac, `PICOVIM_VERIFY_PLUGINS=1 ./Scripts/verify-macos` adds both UI modes in debug and release. CI uses this path. Without `PICOVIM_PLUGIN_ROOT`, [PinnedPluginTests](../Tests/PicoVimCoreTests/PinnedPluginTests.swift) reports a skip even if the summary counts the parameterized test. An invalid configured cache is an error.
+The ordinary suite stays offline. Run `./Scripts/verify-plugins` with Git, Python 3, Swift and network access to fetch 70 [locked commits](../Tests/Fixtures/plugins.lock) into a disposable directory and exercise the debug scenarios. On Mac, `PICOVIM_VERIFY_PLUGINS=1 ./Scripts/verify-macos` adds both UI modes in debug and release. CI uses this path. Without `PICOVIM_PLUGIN_ROOT`, [PinnedPluginTests](../Tests/PicoVimCoreTests/PinnedPluginTests.swift) reports a skip even if the summary counts the parameterized test. An invalid configured cache is an error.
 
 For local repeats, create a fresh directory with `./Scripts/verify-plugins --prepare-only "$PWD/.toolchain/plugins"`. Export `PICOVIM_PLUGIN_ROOT="$PWD/.toolchain/plugins"` and run `swift test --filter PinnedPluginTests`. Repeat with `PICOVIM_PLUGIN_UI=composed`. Use only a trusted cache. Each [scenario](../Tests/Fixtures/plugins.lua) has its own home, working files and runtime path. Native mode exercises the session's tabline negotiation and workspace events. A custom tabline stays in Neovim.
 
@@ -73,6 +73,13 @@ For local repeats, create a fresh directory with `./Scripts/verify-plugins --pre
 | nvim-treesitter | Use the installed Lua parser and pinned indentation queries to reindent a real line. No parser installation. |
 | nvim-lspconfig | Configure `lua_ls` with only its command replaced by the test peer. lspconfig's filetypes and root markers must attach it. Draw the peer's diagnostic with its sign and virtual text, then open and dismiss a bordered hover. |
 | LuaSnip, friendly-snippets, cmp_luasnip | Complete and expand friendly-snippets' `forp` through nvim-cmp, fill each Select-mode placeholder, jump with Tab and back with Shift-Tab and check the indented result. |
+| satellite.nvim, nvim-scrollbar | With the plugin loaded at startup, PicoVim's scrollbar observer names it and sends no markers. |
+| nvim-scrollview | Loaded late, as lazy.nvim does on an event, after PicoVim's scrollbar is drawing: the next snapshot names it and draws nothing. |
+| persistence.nvim, auto-session, possession.nvim | Restoring names the plugin and opens nothing; saving on quit writes no session file. |
+| mini.sessions | Loaded after startup: saving on quit still writes nothing, and a later restore names it. |
+| dropbar.nvim, barbecue.nvim | The plugin's winbar is on the current window, which turns PicoVim's breadcrumbs off there. |
+| git-blame.nvim, gitsigns with `current_line_blame` | Line blame names the plugin for the current line. |
+| markdown-preview.nvim, peek.nvim, render-markdown.nvim | All three load beside the native preview, which still sends the Markdown buffer's text; `:MarkdownPreview` exists for it. |
 | nvim-autopairs | Pair a brace, split it with Return, delete an empty pair with Backspace, fast wrap with `<M-e>` (labels on the virtual line, then `$`) and confirm an nvim-cmp function candidate with Return so autopairs adds `()`. |
 | Comment.nvim | Check `gcc` belongs to Comment.nvim, then toggle a line with `gcc` and `.`, a Visual selection, `2gcc`, `gcip`, a `gbc` block comment and `gco`, comparing the buffer and undoing each. |
 | indent-blankline | Check guide columns, scope colour and text position with spaces, tabs and horizontal scrolling, then page through 3,000 nested lines waiting for each page's guides. |

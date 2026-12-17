@@ -45,6 +45,7 @@ lazy.nvim, Telescope (with plenary), Snacks, nvim-tree, Neo-tree (with nui), Oil
 | 14 | flash.nvim | 43 | | K X | Done 16 Dec 2026 |
 | 15 | toggleterm, fzf-lua, lazygit.nvim | 44, 45, 68 | | T F | Done 16 Dec 2026; lazygit runs only where installed |
 | 16 | The owner's long tail: zen-mode, twilight, undotree, markdown-preview, vim-markdown, md-headers | various | yes | W F T | Done 16 Dec 2026 for zen-mode, twilight, undotree, vim-markdown |
+| 17 | Plugins PicoVim's native surfaces stand aside for: satellite, nvim-scrollbar, nvim-scrollview, persistence, auto-session, possession, mini.sessions, dropbar, barbecue with nvim-navic, git-blame, gitsigns line blame, markdown-preview, peek, render-markdown | various | | X W | Done 17 Dec 2026: 12 pinned scenarios with the real plugins, two loaded late as lazy.nvim does; every surface stood aside, no PicoVim defect |
 
 Out of scope for now: markdown-preview.nvim (builds a Node app and opens the browser, so PicoVim has nothing to draw), md-headers (too little use for a pin), image.nvim (needs a terminal graphics protocol PicoVim does not offer) and copilot.lua (needs an account; its ghost text is covered by the virtual text checks).
 
