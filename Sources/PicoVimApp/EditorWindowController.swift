@@ -154,6 +154,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         apply(configuration.look)
         view.sendAction = { [weak session] action in session?.submit(action) ?? false }
         view.scrollRequested = { [weak session] window, top in session?.scroll(window: window, toTop: top) }
+        view.hunkRequested = { [weak self] window, lines, rect in self?.showHunk(window: window, lines: lines, at: rect)
+        }
         view.breadcrumbChosen = { [weak self] index in
             guard let self, let symbols = self.symbolOutline?.symbols, symbols.indices.contains(index) else { return }
             let session = self.session
@@ -675,6 +677,25 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// ⇧⌘R: every use of the symbol under the cursor.
+    private var hunkPopover: HunkPopover?
+
+    /// A Git mark on the scrollbar was clicked: its gitsigns hunk in a popover.
+    private func showHunk(window: Int, lines: ClosedRange<Int>, at rect: CGRect) {
+        let session = session
+        Task { @MainActor [weak self] in
+            guard let hunk = await session.gitHunk(window: window, near: lines), let self else { return }
+            self.hunkPopover?.close()
+            let popover = HunkPopover(hunk) { [weak self] choice in
+                Task { @MainActor in
+                    if let error = await session.perform(choice, on: hunk, in: window) { self?.report(error) }
+                    if choice == .jump, let self { self.window?.makeFirstResponder(self.editorView) }
+                }
+            }
+            self.hunkPopover = popover
+            popover.show(relativeTo: rect, of: self.editorView)
+        }
+    }
+
     /// ⌥⇧⌘F: conform.nvim or the language server formats the file.
     func formatDocument() {
         let session = session

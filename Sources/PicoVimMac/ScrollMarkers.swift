@@ -8,6 +8,8 @@ import PicoVimCore
 final class ScrollMarkers: NSView {
     static let width: CGFloat = 10
     var scrollTo: (Int) -> Void = { _ in }
+    /// A click on a Git mark: the buffer lines the mark covers and its rect.
+    var hunkClicked: ((_ lines: ClosedRange<Int>, _ rect: CGRect) -> Void)?
     private(set) var state: ScrollWindow?
     private var hovering = false
     private var dragging = false
@@ -106,9 +108,28 @@ final class ScrollMarkers: NSView {
         CGRect(x: 0, y: min(max(0, cursor - 1), height - 2), width: bounds.width, height: 2).fill()
     }
 
+    /// The Git mark under a point in the left half of the bar, if any: the
+    /// lines its bin covers and where it is drawn.
+    func gitMark(at point: CGPoint) -> (lines: ClosedRange<Int>, rect: CGRect)? {
+        guard let state, !state.git.isEmpty, point.x <= bounds.width / 2, bounds.height > 0 else { return nil }
+        let bins = state.git.count
+        let bin = min(bins - 1, max(0, Int(point.y / bounds.height * CGFloat(bins))))
+        guard state.git[bin] != 0 else { return nil }
+        // Line n falls in bin (n - 1) * bins / lines, as the observer bins them.
+        let lines = max(1, state.lines)
+        let first = min(lines, (bin * lines + bins - 1) / bins + 1)
+        let last = min(lines, max(first, ((bin + 1) * lines + bins - 1) / bins))
+        let step = bounds.height / CGFloat(bins)
+        return (
+            first...min(last, lines), CGRect(x: 0, y: CGFloat(bin) * step, width: bounds.width, height: max(2, step))
+        )
+    }
+
     override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if let hunkClicked, let mark = gitMark(at: point) { return hunkClicked(mark.lines, mark.rect) }
         guard let state, scrollable else { return }
-        let fraction = Double(convert(event.locationInWindow, from: nil).y / max(1, bounds.height))
+        let fraction = Double(point.y / max(1, bounds.height))
         dragging = true
         if state.visible.contains(fraction) {
             grab = fraction - (state.visible.lowerBound + state.visible.upperBound) / 2

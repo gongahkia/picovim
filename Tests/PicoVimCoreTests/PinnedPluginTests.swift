@@ -353,6 +353,23 @@ struct PinnedPluginTests {
                 $0.rows[0].first?.text == "~" && $0.contains("Changed local")
             }
             #expect(try await editor.lua("return #require('gitsigns').get_hunks()") == .int(1))
+            // The scrollbar's change popover finds the hunk and stages it through gitsigns.
+            let window = try await editor.lua("return vim.api.nvim_get_current_win()").number
+            let hunk = try #require(try await editor.gitHunk(window: window, near: 1...2))
+            #expect(hunk.kind == "change" && hunk.start == 1 && hunk.count == 1)
+            #expect(hunk.removed == ["local PicoCandidate = 42"] && hunk.added == ["Changed local PicoCandidate = 42"])
+            #expect(try await editor.gitHunk(window: window, near: 3...4) == nil)
+            try await editor.perform(.stage, on: hunk, in: window)
+            let staged = try await editor.lua(
+                "return vim.wait(5000, function() return #require('gitsigns').get_hunks() == 0 end, 20)")
+            #expect(staged == .bool(true))
+            #expect(
+                try await editor.lua("return vim.fn.system({'git', 'diff', '--cached', '--name-only'})")
+                    == .string("alpha.lua\n"))
+            _ = try await editor.lua("vim.fn.system({'git', 'reset', '-q'})")
+            _ = try await editor.lua(
+                "require('gitsigns').refresh() vim.wait(5000, function() return #require('gitsigns').get_hunks() == 1 end, 20)"
+            )
             try await editor.input(":Gitsigns reset_hunk<CR>")
             _ = try await nextMatch(in: editor.frames, "gitsigns reset") {
                 !$0.contains("Changed local") && $0.contains("local PicoCandidate")

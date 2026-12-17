@@ -55,6 +55,10 @@ Use `swift format -i -r Package.swift Sources Tests` to apply `.swift-format`. F
 
 The same [Lua demo](../Sources/IsolatedNeovim/Demo.lua) drives the window and the probe. Space advances from source to cursor movement, a saved edit, a highlight change, scrolling, a buffer switch, split resize, float, dismissal and daylight colors. One more Space restores the initial scene. The probe advances automatically using the status line and cursor as synchronization points.
 
+## Scrollbar change popover
+
+The pinned gitsigns scenario finds the changed hunk through the popover's query (its type, lines, removed and added text), finds nothing two lines below, and stages it through gitsigns until `git diff --cached` lists the file. `ScrollMarkersTests` checks that a click on a Git mark names the lines its bin covers, as the observer bins them, that clicks beside a mark or in the right half do not, and that a three-line file's last bin names line 3.
+
 ## Format Document
 
 `FormattingTests` attaches the stdio test server, which now formats by collapsing runs of spaces, and checks that Format Document goes through it; an unnamed buffer with no server gives the reason. The pinned conform scenario checks that Format Document goes through conform.nvim when it is loaded.

@@ -527,6 +527,21 @@ package final class WindowSession {
         Task { try? await editor.answerInput(request.id, text: text) }
     }
 
+    package func gitHunk(window: Int, near lines: ClosedRange<Int>) async -> GitHunk? {
+        guard phase == .running, let editor else { return nil }
+        return try? await editor.gitHunk(window: window, near: lines)
+    }
+
+    package func perform(_ choice: HunkChoice, on hunk: GitHunk, in window: Int) async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not ready" }
+        do {
+            try await editor.perform(choice, on: hunk, in: window)
+            return nil
+        } catch {
+            return "\(error)"
+        }
+    }
+
     /// Formats the current buffer; an error to show, or nil.
     package func formatDocument() async -> String? {
         guard phase == .running, let editor else { return "Neovim is not ready" }
