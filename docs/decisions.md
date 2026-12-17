@@ -95,6 +95,8 @@ The Mac renderer handles common `guifont` names and point sizes. Full option esc
 
 - **17 December 2026: working is not enough.** The owner decided that a grid feature which already works can still earn a native surface, because PicoVim's value is feeling like a native Mac app on the user's own Neovim binary. The first case is native hover, diagnostics and signature help ([running to-do](native-ui.md#running-to-do-17-december-2026) item 20), reversing the 16 December choice to leave them to Neovim's floats. Plugins that the user installed for the same job still win, and every surface keeps its switch.
 
+- **17 December 2026: the right-click menu is Neovim's.** The native menu shows Neovim's `PopUp` menu rather than a list of PicoVim's own, so Neovim's defaults, the user's `:amenu` items and plugins' items all appear and each runs through `:emenu`. PicoVim adds only spelling (from `spellsuggest`) and its language panels. `:emenu` refuses a range from a script, so Visual items run after `gv`. The click position comes from `screenpos()` and `virtcol2col()` instead of a synthetic mouse event, which would open Neovim's grid menu.
+
 ## Design research
 
 - [Nvmm](https://github.com/sfsam/Nvmm) illustrates native presentation, a helper CLI and buffer-oriented workflows. Preserve distinct workspace and file controls in PicoVim.

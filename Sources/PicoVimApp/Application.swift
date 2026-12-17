@@ -276,7 +276,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             sessions: preferences.nativeSurfaces.contains(.sessions),
             drops: preferences.nativeSurfaces.contains(.drops),
             markdownPreview: preferences.nativeSurfaces.contains(.markdownPreview),
-            blame: preferences.nativeSurfaces.contains(.blame))
+            blame: preferences.nativeSurfaces.contains(.blame),
+            contextMenu: preferences.nativeSurfaces.contains(.contextMenu),
+            references: preferences.nativeSurfaces.contains(.references),
+            languageCommands: preferences.nativeSurfaces.contains(.languageCommands))
     }
 
     @discardableResult

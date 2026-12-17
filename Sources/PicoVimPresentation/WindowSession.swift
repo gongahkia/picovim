@@ -527,6 +527,21 @@ package final class WindowSession {
         Task { try? await editor.answerInput(request.id, text: text) }
     }
 
+    package func contextMenu(row: Int, column: Int) async -> ContextMenu? {
+        guard phase == .running, let editor else { return nil }
+        return try? await editor.contextMenu(row: row, column: column)
+    }
+
+    package func runContext(_ choice: ContextChoice, in menu: ContextMenu) async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not ready" }
+        do {
+            try await editor.runContext(choice, in: menu)
+            return nil
+        } catch {
+            return "\(error)"
+        }
+    }
+
     package func problemSnapshot() async -> ProblemSnapshot? {
         guard phase == .running, let editor else { return nil }
         return try? await editor.problemSnapshot()

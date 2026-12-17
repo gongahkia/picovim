@@ -97,6 +97,12 @@ Open a folder with no files (`picovim ~/Code/app`, `picovim --cwd ~/Code/app`, a
 
 With persistence.nvim, auto-session, possession or mini.sessions installed, or a `SessionLoadPost` autocommand of your own (outside any augroup), PicoVim leaves sessions to them. Switch it off in **Settings ▸ Native UI**.
 
+## Right-click menu
+
+A right-click shows Neovim's own right-click menu as a Mac menu: Neovim's defaults (Paste, Select All, Go to definition, diagnostics and so on), plus any items you or your plugins added with `:amenu PopUp.…`, enabled and hidden as Neovim decides for that spot. On a misspelled word with `spell` on, Neovim's suggestions come first, then **Learn Spelling** (`zg`) and **Ignore Spelling** (`zG`). With a language server attached, **Find References**, **Rename Symbol…** and **Code Actions…** follow. The cursor moves to the click first, as `mousemodel=popup_setpos` does, unless you clicked inside the selection, which then stays for the item you choose.
+
+The click goes to Neovim instead when `mousemodel` is `extend`, when you mapped `<RightMouse>`, or when you hold a modifier key. Turn the menu off in **Settings ▸ Native UI** to give every right-click back to Neovim.
+
 ## Line blame
 
 Inside a Git repository the title bar shows who last changed the line under the cursor, for example "You · 3 days ago · Fix the parser", or "Not committed yet". Hover for the commit, author and date; click for the commit's message and changed files. PicoVim blames each saved file once and reads it again only when the file changes on disk, so moving the cursor costs nothing. A buffer with unsaved changes shows no blame until it is written, because its line numbers no longer match the file. Files over 2 MB are skipped. With gitsigns' `current_line_blame` or git-blame.nvim on, PicoVim shows nothing. Switch it off in **Settings ▸ Native UI**.

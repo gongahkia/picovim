@@ -35,6 +35,10 @@ struct WindowLook: Equatable {
     var drops = true
     var markdownPreview = true
     var blame = true
+    var contextMenu = true
+    /// Language items the right-click menu may add, when their surfaces are on.
+    var references = true
+    var languageCommands = true
 }
 
 @MainActor
@@ -346,6 +350,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         if !look.breadcrumbs { editorView.showBreadcrumbs([], in: nil) }
         session.nativeScrollbars = look.scrollbars
         editorView.acceptsDrops = look.drops && !configuration.options.mode.isolated
+        editorView.contextClick =
+            look.contextMenu && !configuration.options.mode.isolated
+            ? { [weak self] row, column, point in self?.showContextMenu(row: row, column: column, at: point) } : nil
         editorView.openFolders = { [weak self] in self?.onOpenFolders($0) }
         session.nativeBlame = look.blame
         if !look.blame { showBlame(nil) }
@@ -716,6 +723,33 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     /// ⌘. and ⌥⌘R: Neovim's own code action and rename.
+    /// Neovim's right-click menu as a native menu at `point`; the click goes
+    /// to Neovim instead when it says so ('mousemodel', a mapping).
+    private func showContextMenu(row: Int, column: Int, at point: CGPoint) {
+        let session = session
+        Task { @MainActor [weak self] in
+            guard let menu = await session.contextMenu(row: row, column: column) else {
+                self?.editorView.sendRightClick(row: row, column: column)
+                return
+            }
+            guard let self, self.window != nil else { return }
+            let look = self.currentLook
+            let chooser = NativeContextMenu()
+            let result = withExtendedLifetime(chooser) {
+                chooser.choose(
+                    menu, references: look.references, commands: look.languageCommands, at: point, in: self.editorView)
+            }
+            switch result {
+            case .neovim(let choice)?:
+                if let error = await session.runContext(choice, in: menu) { self.report(error) }
+            case .references?: self.toggleReferences()
+            case .rename?: self.runLanguage(.rename)
+            case .codeActions?: self.runLanguage(.codeAction)
+            case nil: _ = await session.runContext(.cancel, in: menu)
+            }
+        }
+    }
+
     func runLanguage(_ command: LanguageCommand) {
         let session = session
         Task { @MainActor [weak self] in
