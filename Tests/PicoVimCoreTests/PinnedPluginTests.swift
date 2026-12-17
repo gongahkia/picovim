@@ -1123,7 +1123,9 @@ struct PinnedPluginTests {
             """
             return vim.wait(5000, function()
               local s = require('dap').session()
-              return s ~= nil and s.stopped_thread_id ~= nil
+              -- nvim-dap records the stop before it has fetched the frames and scopes.
+              return s ~= nil and s.stopped_thread_id ~= nil and s.current_frame ~= nil
+                and s.current_frame.scopes ~= nil
             end, 10)
             """)
         try #require(stopped == .bool(true), "the fake adapter stops")
