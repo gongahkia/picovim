@@ -139,6 +139,29 @@ package final class WindowSession {
         }
     }
 
+    package func spellingReport() async -> SpellingReport? {
+        guard phase == .running, let editor else { return nil }
+        return try? await editor.spellingReport()
+    }
+
+    package func spellingSuggestions(_ word: String) async -> [String] {
+        guard phase == .running, let editor else { return [] }
+        return (try? await editor.spellingSuggestions(word)) ?? []
+    }
+
+    package func reveal(_ misspelling: SpellingReport.Misspelling, in buffer: Int) {
+        guard phase == .running, let editor else { return }
+        Task { try? await editor.reveal(misspelling, in: buffer) }
+    }
+
+    package func apply(_ choice: SpellingChoice, to misspelling: SpellingReport.Misspelling, in buffer: Int) async
+        -> String?
+    {
+        guard phase == .running, let editor else { return "Neovim is not ready" }
+        let error = (try? await editor.apply(choice, to: misspelling, in: buffer)) ?? "Neovim did not answer"
+        return error.isEmpty ? nil : error
+    }
+
     package func recentPlaces() async -> RecentPlaces? {
         guard phase == .running, let editor else { return nil }
         return try? await editor.recentPlaces()

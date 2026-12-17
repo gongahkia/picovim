@@ -514,6 +514,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     @objc func showUndoHistory(_ sender: Any?) { keyEditor { $0.toggleUndoHistory() } }
     @objc func showMarks(_ sender: Any?) { keyEditor { $0.toggleMarks() } }
     @objc func showSwitcher(_ sender: Any?) { keyEditor { $0.showSwitcher() } }
+    @objc func showSpelling(_ sender: Any?) { keyEditor { $0.toggleSpelling() } }
     @objc func formatDocument(_ sender: Any?) { keyEditor { $0.formatDocument() } }
     @objc func flipSidebar(_ sender: Any?) { keyEditor { $0.toggleSidebar() } }
     @objc func flipMarkdownPreview(_ sender: Any?) { keyEditor { $0.toggleMarkdownPreview() } }
@@ -745,6 +746,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         if preferences.nativeSurfaces.contains(.undoHistory) {
             edit.addItem(.separator())
             item(edit, "Undo History…", #selector(showUndoHistory(_:)), "z", [.command, .option], target: self)
+        }
+        if preferences.nativeSurfaces.contains(.spelling) {
+            item(edit, "Spelling…", #selector(showSpelling(_:)), ":", [.command], target: self)
         }
         if preferences.nativeSurfaces.contains(.marks) {
             item(edit, "Marks and Registers…", #selector(showMarks(_:)), "'", [.command, .option], target: self)

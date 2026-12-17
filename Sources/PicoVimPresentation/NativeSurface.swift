@@ -27,6 +27,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
     case pickers
     case marks
     case switcher
+    case spelling
 
     package var title: String {
         switch self {
@@ -55,6 +56,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .pickers: "Native pickers"
         case .marks: "Marks and Registers"
         case .switcher: "Recent files and jumps switcher"
+        case .spelling: "Spelling panel"
         }
     }
 
@@ -98,6 +100,8 @@ package enum NativeSurface: String, CaseIterable, Sendable {
             "Changes, staging and commits (⌃⌘G), with gitsigns hunks. Off: use fugitive, neogit or :!git."
         case .debugToolbar: "Continue and step buttons while nvim-dap runs. Off: use your dap mappings or nvim-dap-ui."
         case .packages: "lazy.nvim, vim.pack and mason in one panel (⇧⌘X). Off: use :Lazy and :Mason."
+        case .spelling:
+            "Every misspelling in the file with Neovim's suggestions (⌘:); change, learn or ignore each. Off: ⌘: goes to your mappings; use ]s and z=."
         case .switcher:
             "Hold Control and press Tab to step through recent files and the jump list; let go to open. Off, or with <C-Tab> mapped: the key goes to Neovim."
         case .marks:
