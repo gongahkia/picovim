@@ -60,6 +60,14 @@ package final class EditorView: NSView {
         return (rect.offsetBy(dx: 0, dy: offset), offset)
     }
 
+    /// A run of grid cells in this view's coordinates, below any file strip.
+    package func cellsRect(row: Int, column: Int, width: Int) -> CGRect {
+        let rect = renderer.geometry.rect(row: row, column: column, width: width)
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let offset = fileLayout.slices.first { $0.source.contains(center) }?.offset ?? 0
+        return rect.offsetBy(dx: 0, dy: offset)
+    }
+
     /// One cell's size and the grid's font, for a native field drawn over text.
     package var cellSize: CGSize { renderer.geometry.cell }
     package var gridFont: NSFont { renderer.baseFont }

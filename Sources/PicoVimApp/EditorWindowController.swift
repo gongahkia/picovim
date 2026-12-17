@@ -1073,13 +1073,14 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private func ask(_ request: InputRequest) {
         let session = session
         guard look.prompts, window != nil else { return session.answer(request, text: nil) }
-        if let word = request.word, let cursor = editorView.cursorRect {
+        if let word = request.word {
             let field = InlinePromptField(request) { [weak self] text in
                 session.answer(request, text: text)
                 if let self { self.window?.makeFirstResponder(self.editorView) }
             }
+            let rect = editorView.cellsRect(row: word.row, column: word.column, width: word.width)
             field.show(
-                over: cursor, word: word, in: editorView, font: editorView.gridFont, cell: editorView.cellSize)
+                over: rect, cells: word.width, in: editorView, font: editorView.gridFont, cell: editorView.cellSize)
             return
         }
         promptPopover = PromptPopover(request) { [weak self] text in

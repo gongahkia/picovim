@@ -27,6 +27,9 @@ struct LanguageServerTests {
                 try #require(ready == .bool(true), "the peer starts")
                 var list = try await editor.languageServers()
                 #expect(list.log.hasSuffix("lsp.log"))
+                // Neovim 0.12 deprecated get_log_path; nothing may warn about it.
+                #expect(
+                    try await editor.lua("return vim.fn.execute('messages'):find('deprecated') == nil") == .bool(true))
                 let client = try #require(list.clients.first)
                 #expect(list.clients.count == 1)
                 #expect(client.name == "picovim-test-peer" && client.status == "Running" && client.current)
@@ -65,7 +68,7 @@ struct LanguageServerTests {
                     try await editor.lua("return {#vim.api.nvim_list_wins(), vim.bo.readonly}")
                         == .array([.int(2), .bool(true)]))
                 let shown = try await editor.lua("return vim.fn.resolve(vim.api.nvim_buf_get_name(0))")
-                let log = try await editor.lua("return vim.fn.resolve(vim.lsp.get_log_path())")
+                let log = try await editor.lua("return vim.fn.resolve(vim.lsp.log.get_filename())")
                 #expect(shown == log)
                 try await editor.shutdown()
             } catch {

@@ -69,11 +69,11 @@ The pinned `whichkey` scenario wraps which-key's `View.show` and `Layout.new`, p
 
 ## Prompts
 
-`PromptTests` turns on the native `vim.ui.input` and checks that an input whose default is the word under the cursor carries where that word starts (cells before the cursor) and its width, choosing the occurrence under the cursor rather than an earlier one or one inside a longer name; that any other default carries none; and that answering and cancelling reach the caller.
+`PromptTests` turns on the native `vim.ui.input` and checks that an input whose default is the word under the cursor carries the screen cell where that word starts (from `screenpos()`, so it is right even when the input was asked for from the command line) and its width, choosing the occurrence under the cursor rather than an earlier one or one inside a longer name; that any other default carries none; and that answering and cancelling reach the caller.
 
 ## Language servers
 
-`LanguageServerTests` starts the LSP test peer for a file and checks the panel's list: name, running, attached to the current file, its one file, its capabilities in order and its command. Restarting gives a new client attached to the same file; stopping empties the list and a second stop reports the server is gone; the log opens read-only in a second window. `MenuKeysTests` checks ⌃⌘L.
+`LanguageServerTests` starts the LSP test peer for a file and checks the panel's list: name, running, attached to the current file, its one file, its capabilities in order and its command. Restarting gives a new client attached to the same file; stopping empties the list and a second stop reports the server is gone; the log opens read-only in a second window, and nothing warns about the deprecated `vim.lsp.get_log_path()`. `MenuKeysTests` checks ⌃⌘L.
 
 ## Quick Info
 

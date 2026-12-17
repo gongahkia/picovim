@@ -28,7 +28,8 @@ struct PromptTests {
             // The last `value` (not the one inside other_value), cursor on its fourth letter.
             var request = try #require(await nextInput(&notices))
             #expect(request.prompt == "New Name: " && request.text == "value")
-            #expect(request.word?.before == 3 && request.word?.width == 5)
+            // A tab (8 cells) and 28 more characters precede it, on the first screen row.
+            #expect(request.word?.row == 0 && request.word?.column == 36 && request.word?.width == 5)
             try await editor.answerInput(request.id, text: "renamed")
             #expect(
                 try await editor.lua("return vim.wait(2000, function() return vim.g.answer == 'renamed' end, 10)")

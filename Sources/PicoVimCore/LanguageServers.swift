@@ -97,6 +97,8 @@ extension NeovimSession {
 
     private static let listScript = #"""
         local get = vim.lsp.get_clients or vim.lsp.get_active_clients
+        -- get_log_path is deprecated from Neovim 0.12; log.get_filename is not.
+        local log = vim.lsp.log and vim.lsp.log.get_filename and vim.lsp.log.get_filename() or vim.lsp.get_log_path()
         local current = vim.api.nvim_get_current_buf()
         local names = {
           'hover', 'completion', 'signatureHelp', 'definition', 'references', 'rename', 'codeAction',
@@ -131,13 +133,14 @@ extension NeovimSession {
           if a.current ~= b.current then return a.current end
           return a.id < b.id
         end)
-        return { clients = out, log = vim.lsp.get_log_path() }
+        return { clients = out, log = log }
         """#
 
     private static let actionScript = #"""
         local name, id = ...
         if name == 'log' then
-          local ok, err = pcall(vim.cmd, 'sview ' .. vim.fn.fnameescape(vim.lsp.get_log_path()))
+          local path = vim.lsp.log and vim.lsp.log.get_filename and vim.lsp.log.get_filename() or vim.lsp.get_log_path()
+          local ok, err = pcall(vim.cmd, 'sview ' .. vim.fn.fnameescape(path))
           return ok and '' or tostring(err)
         end
         local client = vim.lsp.get_client_by_id(id)

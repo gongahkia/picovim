@@ -405,12 +405,12 @@ final class InlinePromptField: NSTextField, NSTextFieldDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    /// Lays the field over the word: `cursor` is the cursor's cell rect.
-    func show(over cursor: CGRect, word: (before: Int, width: Int), in view: NSView, font: NSFont, cell: CGSize) {
+    /// Lays the field over the word, whose cells are `word` in `view`.
+    func show(over word: CGRect, cells: Int, in view: NSView, font: NSFont, cell: CGSize) {
         self.font = font
         cell0 = cell
-        minimumCells = word.width
-        let origin = CGPoint(x: cursor.minX - CGFloat(word.before) * cell.width - 3, y: cursor.minY - 2)
+        minimumCells = cells
+        let origin = CGPoint(x: word.minX - 3, y: word.minY - 2)
         frame = CGRect(origin: origin, size: CGSize(width: 0, height: cell.height + 4))
         fit()
         // Keep the whole field inside the editor.

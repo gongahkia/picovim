@@ -232,7 +232,8 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
             item.header
             ? .systemFont(ofSize: 11, weight: .semibold) : .monospacedSystemFont(ofSize: 12, weight: .regular)
         title.textColor = item.header ? .secondaryLabelColor : .labelColor
-        let titleWidth = min(260, max(120, title.fittingSize.width + 8))
+        // One width for every row, so values line up under each other.
+        let titleWidth = max(120, 220 - indent)
         title.frame = CGRect(x: indent, y: 3, width: titleWidth, height: 16)
         title.lineBreakMode = .byTruncatingTail
         cell.addSubview(title)

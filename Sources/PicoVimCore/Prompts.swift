@@ -21,10 +21,10 @@ package struct InputRequest: Equatable, Sendable {
     package let prompt: String
     package let text: String
     /// When the default text is the word under the cursor, as for a rename:
-    /// how many screen cells of it lie before the cursor, and its width.
-    package let word: (before: Int, width: Int)?
+    /// the grid cell where that word starts (0-based) and its width in cells.
+    package let word: (row: Int, column: Int, width: Int)?
 
-    package init(id: Int, prompt: String = "", text: String = "", word: (before: Int, width: Int)? = nil) {
+    package init(id: Int, prompt: String = "", text: String = "", word: (row: Int, column: Int, width: Int)? = nil) {
         self.id = id
         self.prompt = prompt
         self.text = text
@@ -32,8 +32,8 @@ package struct InputRequest: Equatable, Sendable {
     }
 
     package static func == (a: InputRequest, b: InputRequest) -> Bool {
-        a.id == b.id && a.prompt == b.prompt && a.text == b.text && a.word?.before == b.word?.before
-            && a.word?.width == b.word?.width
+        a.id == b.id && a.prompt == b.prompt && a.text == b.text && a.word?.row == b.word?.row
+            && a.word?.column == b.word?.column && a.word?.width == b.word?.width
     }
 }
 
@@ -53,10 +53,11 @@ extension InputRequest {
         self.id = Int(clamping: id)
         prompt = info["prompt"].flatMap { if case .string(let s) = $0 { String(s.prefix(300)) } else { nil } } ?? ""
         text = info["default"].flatMap { if case .string(let s) = $0 { String(s.prefix(4000)) } else { nil } } ?? ""
-        if case .map(let word)? = info["word"], case .int(let before)? = word["before"],
-            case .int(let width)? = word["width"], before >= 0, width > before, width <= 500
+        if case .map(let word)? = info["word"], case .int(let row)? = word["row"],
+            case .int(let column)? = word["column"], case .int(let width)? = word["width"], row >= 0, column >= 0,
+            width > 0, width <= 500
         {
-            self.word = (before, width)
+            self.word = (row, column, width)
         } else {
             word = nil
         }
@@ -188,10 +189,12 @@ extension NeovimSession {
                 local first, last = line:find(default, from, true)
                 if not first then break end
                 if first - 1 <= col and col < last then
-                  word = {
-                    before = vim.fn.strdisplaywidth(line:sub(1, col)) - vim.fn.strdisplaywidth(line:sub(1, first - 1)),
-                    width = vim.fn.strdisplaywidth(default),
-                  }
+                  -- Its screen cell, not the cursor's: the cursor may be on the
+                  -- command line when the input was asked for from there.
+                  local pos = vim.fn.screenpos(0, vim.fn.line('.'), first)
+                  if pos.row > 0 then
+                    word = { row = pos.row - 1, column = pos.col - 1, width = vim.fn.strdisplaywidth(default) }
+                  end
                   break
                 end
                 from = first + 1

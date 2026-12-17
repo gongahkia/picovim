@@ -242,7 +242,9 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
             subjectHint.frame = CGRect(x: bounds.width - inset - 160, y: y, width: 160, height: 16)
         }
         status.frame = CGRect(
-            x: inset, y: y, width: bounds.width - 2 * inset - (showingHistory ? 0 : 168), height: 16)
+            x: inset, y: y,
+            width: bounds.width - 2 * inset - (showingHistory || subjectHint.stringValue.isEmpty ? 0 : 168),
+            height: 16)
         y += 22
         scroll.frame = CGRect(x: 4, y: y, width: bounds.width - 8, height: bounds.height - y - 6)
         table.tableColumns.first?.width = scroll.contentSize.width
