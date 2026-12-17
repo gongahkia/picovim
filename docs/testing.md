@@ -55,6 +55,10 @@ Use `swift format -i -r Package.swift Sources Tests` to apply `.swift-format`. F
 
 The same [Lua demo](../Sources/IsolatedNeovim/Demo.lua) drives the window and the probe. Space advances from source to cursor movement, a saved edit, a highlight change, scrolling, a buffer switch, split resize, float, dismissal and daylight colors. One more Space restores the initial scene. The probe advances automatically using the status line and cursor as synchronization points.
 
+## Format Document
+
+`FormattingTests` attaches the stdio test server, which now formats by collapsing runs of spaces, and checks that Format Document goes through it; an unnamed buffer with no server gives the reason. The pinned conform scenario checks that Format Document goes through conform.nvim when it is loaded.
+
 ## Undo history
 
 `UndoHistoryTests` builds a branch live (a change, a write, a change undone and replaced) and checks the flattened states, which are on the path to the current one, the write number, and that jumping to the undone branch and to the original goes through `:undo`. A jump refuses once another buffer is current. `UndoTextTests` checks the row wording.

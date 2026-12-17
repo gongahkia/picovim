@@ -18,6 +18,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
     case blame
     case contextMenu
     case undoHistory
+    case formatDocument
     case languageCommands
     case prompts
     case packages
@@ -42,6 +43,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .blame: "Line blame"
         case .contextMenu: "Right-click menu"
         case .undoHistory: "Undo history"
+        case .formatDocument: "Format Document"
         case .languageCommands: "Code Actions and Rename"
         case .prompts: "Native menus for vim.ui"
         case .packages: "Packages"
@@ -63,6 +65,8 @@ package enum NativeSurface: String, CaseIterable, Sendable {
             "The symbol path at the cursor in the file strip, each part a menu. Off, or with a winbar of your own: nothing is added."
         case .scrollbar:
             "A thin bar per window marking diagnostics, search matches and gitsigns hunks; drag to scroll. Off, or with satellite.nvim or nvim-scrollbar: nothing is drawn."
+        case .formatDocument:
+            "Formats the current file (⌥⇧⌘F) with conform.nvim when loaded, otherwise the language server. Off: ⌥⇧⌘F goes to your mappings."
         case .undoHistory:
             "Every state of the current file's undo history, branches included (⌥⌘Z); step through to see each one. Off: ⌥⌘Z goes to your mappings."
         case .contextMenu:

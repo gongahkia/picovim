@@ -527,6 +527,19 @@ package final class WindowSession {
         Task { try? await editor.answerInput(request.id, text: text) }
     }
 
+    /// Formats the current buffer; an error to show, or nil.
+    package func formatDocument() async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not ready" }
+        do {
+            _ = try await editor.formatDocument()
+            return nil
+        } catch NeovimError.incompatible(let message) {
+            return message
+        } catch {
+            return "\(error)"
+        }
+    }
+
     package func undoHistory() async -> UndoHistory? {
         guard phase == .running, let editor else { return nil }
         return try? await editor.undoHistory()
