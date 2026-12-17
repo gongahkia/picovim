@@ -615,6 +615,16 @@ package final class EditorView: NSView {
         }
     }
 
+    /// Set while the native right-click menu is on: called with the grid cell
+    /// and the point in this view of a right click, instead of sending it.
+    package var contextClick: ((_ row: Int, _ column: Int, _ point: CGPoint) -> Void)?
+
+    /// Sends a right click to Neovim, when the native menu stands aside.
+    package func sendRightClick(row: Int, column: Int) {
+        _ = sendAction(.mouse(MouseInput(action: .press(.right), modifiers: "", row: row, column: column)))
+        _ = sendAction(.mouse(MouseInput(action: .release(.right), modifiers: "", row: row, column: column)))
+    }
+
     @discardableResult
     private func pointer(_ action: MouseInput.Action, _ event: NSEvent) -> Bool {
         guard !demo, let frame = screen?.frame, frame.mouseEnabled else { return false }
@@ -657,7 +667,18 @@ package final class EditorView: NSView {
     package override func mouseDown(with event: NSEvent) { press(.left, event) }
     package override func mouseDragged(with event: NSEvent) { drag(.left, event) }
     package override func mouseUp(with event: NSEvent) { release(.left, event) }
-    package override func rightMouseDown(with event: NSEvent) { press(.right, event) }
+    package override func rightMouseDown(with event: NSEvent) {
+        guard let contextClick, !demo, let frame = screen?.frame, frame.mouseEnabled,
+            event.modifierFlags.intersection([.control, .option, .command, .shift]).isEmpty,
+            let point = fileLayout.gridPoint(convert(event.locationInWindow, from: nil), dragging: false),
+            let input = renderer.geometry.mouse(
+                .press(.right), at: point, columns: frame.width, rows: frame.height,
+                modifiers: KeyboardAdapter.modifiers(event.modifierFlags))
+        else { return press(.right, event) }
+        guard commitComposition() else { return }
+        window?.makeFirstResponder(self)
+        contextClick(input.row, input.column, convert(event.locationInWindow, from: nil))
+    }
     package override func rightMouseDragged(with event: NSEvent) { drag(.right, event) }
     package override func rightMouseUp(with event: NSEvent) { release(.right, event) }
     package override func otherMouseDown(with event: NSEvent) { if event.buttonNumber == 2 { press(.middle, event) } }

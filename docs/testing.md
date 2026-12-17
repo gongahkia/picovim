@@ -55,6 +55,10 @@ Use `swift format -i -r Package.swift Sources Tests` to apply `.swift-format`. F
 
 The same [Lua demo](../Sources/IsolatedNeovim/Demo.lua) drives the window and the probe. Space advances from source to cursor movement, a saved edit, a highlight change, scrolling, a buffer switch, split resize, float, dismissal and daylight colors. One more Space restores the initial scene. The probe advances automatically using the status line and cursor as synchronization points.
 
+## Right-click menu
+
+`ContextMenuTests` runs Neovim's own `PopUp` menu live: a click on the third line moves the cursor there and lists Neovim's items with a user's `:amenu` item, which then runs; a click inside a linewise Visual selection keeps it and runs a `:vmenu` item on it, while a click outside drops the selection and moves the cursor; `spell` on a misspelled word returns Neovim's suggestions and the first one replaces it; `mousemodel=extend` and a `<RightMouse>` mapping hand the click to Neovim. `NativeContextMenuTests` checks the native menu's order (suggestions, Learn and Ignore, Neovim's items with separators and disabled states, language actions) and that language actions follow their surfaces without repeating Neovim's.
+
 ## Memory soak
 
 [`soak-macos`](../Scripts/soak-macos) runs the release bundle for an hour (`--minutes`) with the same 21-plugin profile as `picovim-probe --heavy`, in a disposable home and Git project. It drives Neovim through a server socket the profile opens, so each step travels the app's whole path, and repeats a cycle of edits, scrolling, typing, saves, splits, workspaces and file switches that leaves the buffers as they were. It first reports the time from launch to Neovim's server, then idle CPU and footprint, then a sample a minute (`--every`) of both processes' footprint, resident size and CPU, and finally the least-squares growth over the second half. `--bare` runs without plugins for comparison and `--csv` keeps the samples. Run it last in a batch, with nothing else building.
