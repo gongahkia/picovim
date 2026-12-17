@@ -55,6 +55,10 @@ Use `swift format -i -r Package.swift Sources Tests` to apply `.swift-format`. F
 
 The same [Lua demo](../Sources/IsolatedNeovim/Demo.lua) drives the window and the probe. Space advances from source to cursor movement, a saved edit, a highlight change, scrolling, a buffer switch, split resize, float, dismissal and daylight colors. One more Space restores the initial scene. The probe advances automatically using the status line and cursor as synchronization points.
 
+## Undo history
+
+`UndoHistoryTests` builds a branch live (a change, a write, a change undone and replaced) and checks the flattened states, which are on the path to the current one, the write number, and that jumping to the undone branch and to the original goes through `:undo`. A jump refuses once another buffer is current. `UndoTextTests` checks the row wording.
+
 ## Right-click menu
 
 `ContextMenuTests` runs Neovim's own `PopUp` menu live: a click on the third line moves the cursor there and lists Neovim's items with a user's `:amenu` item, which then runs; a click inside a linewise Visual selection keeps it and runs a `:vmenu` item on it, while a click outside drops the selection and moves the cursor; `spell` on a misspelled word returns Neovim's suggestions and the first one replaces it; `mousemodel=extend` and a `<RightMouse>` mapping hand the click to Neovim. `NativeContextMenuTests` checks the native menu's order (suggestions, Learn and Ignore, Neovim's items with separators and disabled states, language actions) and that language actions follow their surfaces without repeating Neovim's.

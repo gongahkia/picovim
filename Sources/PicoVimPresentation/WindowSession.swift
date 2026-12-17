@@ -527,6 +527,23 @@ package final class WindowSession {
         Task { try? await editor.answerInput(request.id, text: text) }
     }
 
+    package func undoHistory() async -> UndoHistory? {
+        guard phase == .running, let editor else { return nil }
+        return try? await editor.undoHistory()
+    }
+
+    package func undo(to sequence: Int, in buffer: Int) async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not ready" }
+        do {
+            try await editor.undo(to: sequence, in: buffer)
+            return nil
+        } catch NeovimError.incompatible(let message) {
+            return message
+        } catch {
+            return "\(error)"
+        }
+    }
+
     package func contextMenu(row: Int, column: Int) async -> ContextMenu? {
         guard phase == .running, let editor else { return nil }
         return try? await editor.contextMenu(row: row, column: column)
