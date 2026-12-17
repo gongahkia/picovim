@@ -2,6 +2,7 @@ folke/lazy.nvim 85c7ff3711b730b4030d03144f6db6375044ae82
 nvim-telescope/telescope.nvim a0bbec21143c7bc5f8bb02e0005fa0b982edc026
 nvim-lua/plenary.nvim 74b06c6c75e4eeb3108ec01852001636d85a932b
 folke/snacks.nvim 882c996cf28183f4d63640de0b4c02ec886d01f2
+ThePrimeagen/harpoon 87b1a3506211538f460786c23f98ec63ad9af4e5
 nvim-tree/nvim-tree.lua 3f6d6113c5669518371c38d344ae06891289c67b
 nvim-neo-tree/neo-tree.nvim ffdf8d93c8db197a5cab072a18cc8da69d490b81
 MunifTanjim/nui.nvim 10fc361835c856ba4233ef5ea135b919bf3dce97

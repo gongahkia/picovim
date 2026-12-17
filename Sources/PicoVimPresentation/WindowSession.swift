@@ -118,6 +118,18 @@ package final class WindowSession {
         Task { try? await editor.selectPickerEntry(index, buffer: buffer) }
     }
 
+    package func harpoonList() async -> HarpoonList? {
+        guard phase == .running, let editor else { return nil }
+        return try? await editor.harpoonList()
+    }
+
+    /// Runs a Harpoon action; an error to show, or nil.
+    package func harpoon(_ action: HarpoonAction) async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not ready" }
+        let error = (try? await editor.harpoon(action)) ?? "Neovim did not answer"
+        return error.isEmpty ? nil : error
+    }
+
     package func marksAndRegisters() async -> MarksAndRegisters? {
         guard phase == .running, let editor else { return nil }
         return try? await editor.marksAndRegisters()

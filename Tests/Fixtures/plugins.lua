@@ -259,6 +259,11 @@ function setup.snackspicker()
   vim.keymap.set('n','<C-p>',function() Snacks.picker.git_files({title='Find fixture'}) end)
 end
 
+function setup.harpoon()
+  load('plenary.nvim', 'harpoon')
+  require('harpoon'):setup()
+end
+
 function setup.telescope()
   load('plenary.nvim','telescope.nvim')
   require('telescope').setup({defaults={file_ignore_patterns={},preview=false}})

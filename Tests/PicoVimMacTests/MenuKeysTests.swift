@@ -6,7 +6,7 @@ import Testing
 struct MenuKeysTests {
     // ANSI key codes, so the layout lookup sees the real key.
     private let codes: [String: UInt16] = [
-        "x": 7, "n": 45, "k": 40, "f": 3, ".": 47, "r": 15, "o": 31, "t": 17, "h": 4, "b": 11, "v": 9,
+        "x": 7, "n": 45, "k": 40, "f": 3, ".": 47, "r": 15, "o": 31, "t": 17, "h": 4, "b": 11, "v": 9, "p": 35,
         ":": 41, ";": 41,
     ]
 
@@ -133,5 +133,21 @@ struct MenuKeysTests {
         #expect(KeyboardAdapter.stroke(try key(";", .command)).route(nativeShortcuts: true) == .notation("<D-;>"))
         spelling.isHidden = true
         #expect(!MenuKeys.claims(try key(";", .command), in: bar))
+    }
+
+    /// ⌥⌘P for Harpoon; ⌘P stays Go to File and ⇧⌘P the palette.
+    @Test func theHarpoonKeyIsClaimedOnlyWhileItsItemExists() throws {
+        let bar = NSMenu()
+        let view = NSMenu(title: "View")
+        let top = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
+        top.submenu = view
+        bar.addItem(top)
+        let harpoon = view.addItem(withTitle: "Harpoon…", action: nil, keyEquivalent: "p")
+        harpoon.keyEquivalentModifierMask = [.command, .option]
+        #expect(MenuKeys.claims(try key("p", [.command, .option]), in: bar))
+        #expect(!MenuKeys.claims(try key("p", .command), in: bar))
+        #expect(MenuKeys.notations(in: bar) == ["<M-D-p>"])
+        harpoon.isHidden = true
+        #expect(!MenuKeys.claims(try key("p", [.command, .option]), in: bar))
     }
 }

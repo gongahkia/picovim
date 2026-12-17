@@ -514,6 +514,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     @objc func showUndoHistory(_ sender: Any?) { keyEditor { $0.toggleUndoHistory() } }
     @objc func showMarks(_ sender: Any?) { keyEditor { $0.toggleMarks() } }
     @objc func showSwitcher(_ sender: Any?) { keyEditor { $0.showSwitcher() } }
+    @objc func showHarpoon(_ sender: Any?) { keyEditor { $0.toggleHarpoon() } }
     @objc func showSpelling(_ sender: Any?) { keyEditor { $0.toggleSpelling() } }
     @objc func formatDocument(_ sender: Any?) { keyEditor { $0.formatDocument() } }
     @objc func flipSidebar(_ sender: Any?) { keyEditor { $0.toggleSidebar() } }
@@ -788,6 +789,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         }
         if surfaces.contains(.switcher) {
             item(view, "Recent Files and Jumps", #selector(showSwitcher(_:)), "\t", [.control], target: self)
+        }
+        if surfaces.contains(.harpoon) {
+            item(view, "Harpoon…", #selector(showHarpoon(_:)), "p", [.command, .option], target: self)
         }
         if surfaces.contains(.problems) {
             item(view, "Problems…", #selector(showProblems(_:)), "m", [.command, .shift], target: self)

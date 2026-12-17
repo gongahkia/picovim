@@ -502,9 +502,12 @@ final class KeyTable: NSTableView {
     /// Return and Space, when a panel uses them; nil leaves them to the table.
     var onReturn: (() -> Void)?
     var onSpace: (() -> Void)?
+    /// Sees every key first; true when the panel handled it.
+    var onKey: ((NSEvent) -> Bool)?
 
     override func cancelOperation(_ sender: Any?) { onEscape() }
     override func keyDown(with event: NSEvent) {
+        if let onKey, onKey(event) { return }
         if event.keyCode == 53 { return onEscape() }
         if event.keyCode == 36 || event.keyCode == 76, let onReturn { return onReturn() }
         if event.keyCode == 49, let onSpace { return onSpace() }

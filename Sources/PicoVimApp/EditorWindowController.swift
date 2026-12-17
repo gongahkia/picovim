@@ -653,6 +653,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         marksPanel?.close()
         switcher?.close()
         spellingPanel?.close()
+        harpoonPanel?.close()
     }
 
     // MARK: - Language server
@@ -745,6 +746,31 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private var marksPanel: MarksPanel?
     private var switcher: SwitcherPanel?
     private var spellingPanel: SpellingPanel?
+    private var harpoonPanel: HarpoonPanel?
+
+    /// ⌥⌘P: Harpoon 2's pinned files.
+    func toggleHarpoon() {
+        if let harpoonPanel {
+            harpoonPanel.close()
+            return
+        }
+        closePanels()
+        guard let container else { return }
+        let panel = HarpoonPanel()
+        harpoonPanel = panel
+        let session = session
+        panel.load = { await session.harpoonList() }
+        panel.run = { [weak self] action in
+            let error = await session.harpoon(action)
+            if let error { self?.report("Harpoon: \(error)") }
+            return error
+        }
+        panel.dismissed = { [weak self] in self?.harpoonPanel = nil }
+        panel.present(in: container) { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self.editorView)
+        }
+    }
 
     func toggleSpelling() {
         if let spellingPanel {

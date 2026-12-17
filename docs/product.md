@@ -161,6 +161,10 @@ Hold Control and press Tab to see where you have been: your open files with the 
 
 **Edit ▸ Marks and Registers…** (⌥⌘') shows what `:marks` and `:registers` would, as a list. **Marks** lists the current file's marks with the text on each line, then your global marks (A–Z and the numbered ones) with their files. Return jumps there, as `` `a `` would, so the jump list works as usual; Delete removes a mark. **Registers** lists every register that holds something, with how many lines; Return puts it after the cursor, as `"ap` would, and ⌘C copies it to the Mac clipboard. Switch **Marks and Registers** off in Settings ▸ Native UI to give ⌥⌘' back to Neovim.
 
+## Harpoon
+
+**View ▸ Harpoon…** (⌥⌘P) shows the files you pinned with Harpoon 2, numbered as your own Harpoon mappings number them, with the current file in bold. Press a number, Return or double-click to open one, exactly as `require('harpoon'):list():select(n)` would. Drag a file, or press ⌥↑ and ⌥↓, to reorder; Delete unpins; ⌘D, or **Pin This File**, pins the current file. Harpoon keeps the list, so a new order is the order your `<C-h>`-style mappings use. Switch **Harpoon panel** off in Settings ▸ Native UI to give ⌥⌘P back to Neovim.
+
 ## Spelling
 
 **Edit ▸ Spelling…** (⌘;) lists every word Neovim's spell checker flags in the current file, using that window's `'spelllang'`, even if `'spell'` is off (the panel says so). Each word shows its line. Selecting one moves the cursor to it and lists Neovim's suggestions, as `z=` would. **Change** (Return, or a double-click on a suggestion) replaces the word as one change that `u` undoes; if the text has moved since the list was made, it refuses rather than change the wrong word. **Learn Spelling** adds the word to your spell file, as `zg` does, and **Ignore** accepts it until Neovim quits, as `zG` does. Switch **Spelling panel** off in Settings ▸ Native UI to give ⌘; back to Neovim; `]s` and `z=` work as always.

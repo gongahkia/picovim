@@ -63,6 +63,10 @@ The same [Lua demo](../Sources/IsolatedNeovim/Demo.lua) drives the window and th
 
 `MarksRegistersTests` sets local and global marks and two registers in a live Neovim, checks what the panel would list (lines, text, register types, empty registers left out), then jumps to a mark, puts a linewise register, deletes a mark and checks the error for an unset one.
 
+## Harpoon
+
+The pinned `harpoon` scenario loads Harpoon 2, checks the empty list, pins two files through `list:add()` and checks their slots, display text, absolute paths and the current file. It reorders them and checks that Harpoon's own list now starts with the moved file, opens the second through `list:select`, unpins it and opens the first. `HarpoonTests` checks that without Harpoon the list reports it is not loaded and actions say Harpoon 2 is not installed. `MenuKeysTests` checks ⌥⌘P is claimed only while the item exists.
+
 ## Spelling
 
 `SpellingTests` fills a buffer with three misspellings in a live Neovim with `'spell'` off and checks the report (words, line, byte column, kind, context, language) and that `'spell'` stays off. It checks a suggestion, changes a word and undoes it in one step, refuses a change after the line has shifted, learns a word into a temporary spell file, ignores another and expects an empty report, then moves the cursor to a word. `MenuKeysTests` checks ⌘; is claimed only while the menu item exists and reaches Neovim as `<D-;>`.
@@ -97,7 +101,7 @@ The pinned gitsigns scenario finds the changed hunk through the popover's query 
 
 ## Plugin compatibility
 
-The ordinary suite stays offline. Run `./Scripts/verify-plugins` with Git, Python 3, Swift and network access to fetch 70 [locked commits](../Tests/Fixtures/plugins.lock) into a disposable directory and exercise the debug scenarios. On Mac, `PICOVIM_VERIFY_PLUGINS=1 ./Scripts/verify-macos` adds both UI modes in debug and release. CI uses this path. Without `PICOVIM_PLUGIN_ROOT`, [PinnedPluginTests](../Tests/PicoVimCoreTests/PinnedPluginTests.swift) reports a skip even if the summary counts the parameterized test. An invalid configured cache is an error.
+The ordinary suite stays offline. Run `./Scripts/verify-plugins` with Git, Python 3, Swift and network access to fetch 71 [locked commits](../Tests/Fixtures/plugins.lock) into a disposable directory and exercise the debug scenarios. On Mac, `PICOVIM_VERIFY_PLUGINS=1 ./Scripts/verify-macos` adds both UI modes in debug and release. CI uses this path. Without `PICOVIM_PLUGIN_ROOT`, [PinnedPluginTests](../Tests/PicoVimCoreTests/PinnedPluginTests.swift) reports a skip even if the summary counts the parameterized test. An invalid configured cache is an error.
 
 For local repeats, create a fresh directory with `./Scripts/verify-plugins --prepare-only "$PWD/.toolchain/plugins"`. Export `PICOVIM_PLUGIN_ROOT="$PWD/.toolchain/plugins"` and run `swift test --filter PinnedPluginTests`. Repeat with `PICOVIM_PLUGIN_UI=composed`. Use only a trusted cache. Each [scenario](../Tests/Fixtures/plugins.lua) has its own home, working files and runtime path. Native mode exercises the session's tabline negotiation and workspace events. A custom tabline stays in Neovim.
 

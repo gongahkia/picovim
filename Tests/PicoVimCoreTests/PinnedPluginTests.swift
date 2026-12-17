@@ -21,7 +21,7 @@ struct PinnedPluginTests {
             satellite, nvimscrollbar, scrollview, persistence, autosession, possession, minisessions, dropbar,
             barbecue, gitblame, gitsignsblame, mdplugins,
             // Native surfaces over a plugin that stays in charge.
-            telescopepicker, snackspicker
+            telescopepicker, snackspicker, harpoon
     }
 
     @Test(arguments: Scenario.allCases.filter { pluginOnly?.contains($0.rawValue) ?? true })
@@ -265,6 +265,8 @@ struct PinnedPluginTests {
             try await nativePicker(editor, source: "telescope")
         case .snackspicker:
             try await nativePicker(editor, source: "snacks")
+        case .harpoon:
+            try await harpoonList(editor)
         case .nvimtree, .neotree, .oil, .lazy:
             try await nvimtreeNeotreeOilLazyScenario(editor, scenario)
         case .whichkey:
@@ -1055,6 +1057,30 @@ struct PinnedPluginTests {
         _ = try await packages(editor, "picotool removed") {
             $0.tools.allSatisfy { !$0.installed && !$0.installing }
         }
+    }
+
+    /// The Harpoon panel's reads and actions all go through Harpoon 2.
+    private func harpoonList(_ editor: NeovimSession) async throws {
+        #expect(try await editor.harpoonList() == HarpoonList(loaded: true))
+        for file in ["alpha.lua", "zeta.lua"] {
+            _ = try await editor.lua("vim.cmd.edit('\(file)')")
+            #expect(try await editor.harpoon(.addCurrent) == "")
+        }
+        var list = try await editor.harpoonList()
+        #expect(list.entries.map(\.text) == ["alpha.lua", "zeta.lua"])
+        #expect(list.entries.map(\.slot) == [1, 2] && list.current == 2)
+        #expect(list.entries[1].path.hasSuffix("/zeta.lua") && list.entries[1].path.hasPrefix("/"))
+        // Harpoon's own list, and so the user's own mappings, see the new order.
+        #expect(try await editor.harpoon(.reorder([2, 1])) == "")
+        list = try await editor.harpoonList()
+        #expect(list.entries.map(\.text) == ["zeta.lua", "alpha.lua"] && list.current == 1)
+        #expect(try await editor.lua("return require('harpoon'):list():get(1).value") == .string("zeta.lua"))
+        #expect(try await editor.harpoon(.select(2)) == "")
+        #expect(try await editor.lua("return vim.fn.expand('%:t')") == .string("alpha.lua"))
+        #expect(try await editor.harpoonList().current == 2)
+        #expect(try await editor.harpoon(.remove(2)) == "")
+        #expect(try await editor.harpoonList().entries.map(\.slot) == [1])
+        #expect(try await editor.harpoon(.select(1)) == "")
     }
 
     /// Kept out of `exercise`, whose size slows the compiler.
