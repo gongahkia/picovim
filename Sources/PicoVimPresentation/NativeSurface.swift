@@ -107,7 +107,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .marks:
             "What each mark and register holds (⌥⌘'); jump to a mark or put a register. Off: ⌥⌘' goes to your mappings; use :marks and :registers."
         case .pickers:
-            "Telescope's results in a native list with its preview; Telescope's sources, actions and your mappings stay in charge. Off: Telescope draws in the grid."
+            "Telescope's and Snacks' results in a native list with their preview; the plugin's sources, actions and your mappings stay in charge. fzf-lua stays in the grid. Off: pickers draw in the grid."
         }
     }
 }

@@ -691,7 +691,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private var hunkPopover: HunkPopover?
     private var pickerPanel: PickerPanel?
 
-    /// A Telescope picker opened, changed or closed.
+    /// A Telescope or Snacks picker opened, changed or closed.
     private func showPicker(_ snapshot: PickerSnapshot) {
         if let panel = pickerPanel, panel.snapshot.buffer == snapshot.buffer {
             panel.show(snapshot)

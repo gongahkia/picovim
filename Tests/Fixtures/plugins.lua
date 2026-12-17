@@ -24,7 +24,7 @@ local function git(args)
   fn.system(vim.list_extend(cmd, args))
   assert(vim.v.shell_error == 0, 'fixture git failed')
 end
-if ({gitsigns=1, telescope=1, telescopepicker=1, fugitive=1, diffview=1, gitblame=1, gitsignsblame=1})[scenario] then
+if ({gitsigns=1, telescope=1, telescopepicker=1, snackspicker=1, fugitive=1, diffview=1, gitblame=1, gitsignsblame=1})[scenario] then
   git({'init', '-q'})
   git({'add', 'alpha.lua', 'zeta.lua'})
   git({'commit', '-qm', 'Disposable fixture'})
@@ -251,6 +251,12 @@ function setup.telescopepicker()
   vim.keymap.set('n','<C-p>',function()
     require('telescope.builtin').find_files({find_command={'git','ls-files'},prompt_title='Find fixture'})
   end)
+end
+
+function setup.snackspicker()
+  load('snacks.nvim')
+  require('snacks').setup({picker={enabled=true},animate={enabled=false}})
+  vim.keymap.set('n','<C-p>',function() Snacks.picker.git_files({title='Find fixture'}) end)
 end
 
 function setup.telescope()

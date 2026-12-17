@@ -99,7 +99,7 @@ package final class WindowSession {
         }
     }
 
-    /// Sends `picovim_picker` while a Telescope picker is open. Live.
+    /// Sends `picovim_picker` while a Telescope or Snacks picker is open. Live.
     package var nativePickers = false {
         didSet {
             guard nativePickers != oldValue, phase == .running, let editor else { return }

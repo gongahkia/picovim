@@ -151,7 +151,7 @@ The text is literal by default; **.\*** makes it a Vim regular expression, **ab*
 
 ## Pickers
 
-When Telescope opens a picker, such as `find_files` or `live_grep`, PicoVim shows it as a Mac panel: a search field, the results and Telescope's preview beside them. Type to filter, use the arrow keys or click to move, and press Return to open; Telescope still does the searching, sorting and opening, so your Telescope settings and mappings, such as Control-V for a split, work as before. Escape goes to Telescope too, so it closes the way your mappings say. Switch **Native pickers** off in Settings ▸ Native UI to see Telescope in the grid again. fzf-lua and Snacks pickers are next.
+When Telescope or Snacks opens a picker, such as `find_files`, `live_grep` or `Snacks.picker.files()`, PicoVim shows it as a Mac panel: a search field, the results and the plugin's preview beside them. Type to filter, use the arrow keys or click to move, and press Return to open; the plugin still does the searching, sorting and opening, so your settings and mappings, such as Control-V for a split, work as before. Escape goes to the plugin too, so it closes the way your mappings say. Switch **Native pickers** off in Settings ▸ Native UI to see pickers in the grid again. fzf-lua always draws in the grid: its results live in the `fzf` program, which Neovim cannot read.
 
 ## Recent files and jumps
 

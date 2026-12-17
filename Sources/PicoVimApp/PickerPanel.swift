@@ -3,9 +3,9 @@ import PicoVimCore
 import PicoVimMac
 import PicoVimPresentation
 
-/// A Telescope picker drawn natively: its prompt as a search field, its
-/// results as a list and its previewer's text beside them. Telescope still
-/// finds, sorts and acts: typing replaces its prompt, moving selects its
+/// A Telescope or Snacks picker drawn natively: its prompt as a search field,
+/// its results as a list and its previewer's text beside them. The plugin
+/// still finds, sorts and acts: typing replaces its prompt, moving selects its
 /// entry, and Return, Escape and Control keys go to its prompt, so its own
 /// and the user's mappings run.
 @MainActor
@@ -95,7 +95,7 @@ final class PickerPanel: OverlayPanel, NSSearchFieldDelegate, NSTableViewDataSou
     func show(_ snapshot: PickerSnapshot) {
         self.snapshot = snapshot
         guard !snapshot.closed else { return }
-        header.stringValue = snapshot.title.isEmpty ? "Telescope" : snapshot.title
+        header.stringValue = snapshot.title.isEmpty ? snapshot.source.capitalized : snapshot.title
         count.stringValue =
             snapshot.total > snapshot.entries.count
             ? "\(snapshot.entries.count) of \(snapshot.total)" : "\(snapshot.total)"
@@ -132,7 +132,7 @@ final class PickerPanel: OverlayPanel, NSSearchFieldDelegate, NSTableViewDataSou
         case #selector(NSResponder.insertNewline(_:)): sendKeys("<CR>")
         case #selector(NSResponder.insertTab(_:)): sendKeys("<Tab>")
         case #selector(NSResponder.insertBacktab(_:)): sendKeys("<S-Tab>")
-        // Telescope closes from its own mappings, which then close this panel.
+        // The picker closes from its own mappings, which then close this panel.
         case #selector(NSResponder.cancelOperation(_:)): sendKeys("<Esc>")
         default: return false
         }
@@ -157,7 +157,7 @@ final class PickerPanel: OverlayPanel, NSSearchFieldDelegate, NSTableViewDataSou
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
-        // Clicks select through Telescope; keyboard moves already did.
+        // Clicks select through the picker; keyboard moves already did.
         guard table.selectedRow >= 0, table.selectedRow != snapshot.selected, NSApp.currentEvent?.type == .leftMouseDown
         else { return }
         select(table.selectedRow)

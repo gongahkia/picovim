@@ -18,7 +18,7 @@ package struct PickerSnapshot: Sendable, Equatable {
 
     /// The prompt buffer, which names the picker in every request.
     package let buffer: Int
-    /// "telescope" for now.
+    /// "telescope" or "snacks".
     package let source: String
     package let title: String
     package let prompt: String
@@ -81,8 +81,8 @@ package struct PickerSnapshot: Sendable, Equatable {
 }
 
 extension NeovimSession {
-    /// Sends `picovim_picker` while a Telescope picker is open, `enabled`:
-    /// when its results finish updating and when its selection moves.
+    /// Sends `picovim_picker` while a Telescope or Snacks picker is open,
+    /// `enabled`: when its results finish updating and when its selection moves.
     package func watchPickers(enabled: Bool) async throws {
         try await rpc.call(
             "nvim_exec_lua",
@@ -122,6 +122,31 @@ extension NeovimSession {
                     local action, buffer, argument = ...
                     local api = vim.api
                     if not api.nvim_buf_is_valid(buffer) then return end
+                    -- A Snacks picker whose input is this buffer, if Snacks is loaded.
+                    local snacks
+                    if package.loaded.snacks and _G.Snacks and Snacks.picker and Snacks.picker.get then
+                      for _, candidate in ipairs(Snacks.picker.get({ tab = false })) do
+                        if candidate.input and candidate.input.win and candidate.input.win.buf == buffer then
+                          snacks = candidate
+                        end
+                      end
+                    end
+                    local function type_keys(window)
+                      if window and api.nvim_win_is_valid(window) then api.nvim_set_current_win(window) end
+                      api.nvim_input(argument)
+                    end
+                    if snacks then
+                      if action == 'prompt' then
+                        snacks.input:set(argument, snacks.opts.live and argument or nil)
+                      elseif action == 'close' then
+                        snacks:close()
+                      elseif action == 'select' then
+                        snacks.list:view(argument + 1)
+                      else
+                        type_keys(snacks.input.win.win)
+                      end
+                      return
+                    end
                     local ok, action_state = pcall(require, 'telescope.actions.state')
                     if not ok then return end
                     local picker = action_state.get_current_picker(buffer)
@@ -133,10 +158,7 @@ extension NeovimSession {
                     elseif action == 'select' then
                       picker:set_selection(picker:get_row(argument + 1))
                     else
-                      if picker.prompt_win and api.nvim_win_is_valid(picker.prompt_win) then
-                        api.nvim_set_current_win(picker.prompt_win)
-                      end
-                      api.nvim_input(argument)
+                      type_keys(picker.prompt_win)
                     end
                     """),
                 .array([.string(action), .int(buffer), argument]),
@@ -227,6 +249,89 @@ extension NeovimSession {
           })
           soon(15)
         end
+
+        -- What the plugin's own preview window shows, from its top line.
+        local function preview_of(window)
+          local preview = {}
+          if window and api.nvim_win_is_valid(window) then
+            local top = api.nvim_win_call(window, function() return vim.fn.line('w0') end)
+            local lines = api.nvim_buf_get_lines(api.nvim_win_get_buf(window), top - 1, top + 79, false)
+            for _, line in ipairs(lines) do preview[#preview + 1] = line:sub(1, 400) end
+          end
+          return preview
+        end
+
+        local function snacks_snapshot(buffer, picker)
+          local entries, selected = {}, nil
+          local count = picker.list:count()
+          for index = 1, math.min(count, limit) do
+            local item = picker.list:get(index)
+            if item then
+              local text = item.text
+              if type(item.file) == 'string' and item.file ~= '' then text = vim.fn.fnamemodify(item.file, ':~:.') end
+              local ok, path = pcall(Snacks.picker.util.path, item)
+              entries[#entries + 1] = {
+                text = tostring(text or ''):gsub('\n', ' '):sub(1, 500),
+                path = ok and type(path) == 'string' and path or '',
+                line = type(item.pos) == 'table' and tonumber(item.pos[1]) or 0,
+              }
+              if index == picker.list.cursor then selected = #entries - 1 end
+            end
+          end
+          local window = picker.preview and picker.preview.win and picker.preview.win.win
+          return {
+            buffer = buffer, source = 'snacks',
+            title = tostring(picker.title or picker.opts.title or picker.opts.source or ''),
+            prompt = picker.input:get(), entries = entries, selected = selected, total = count,
+            preview = preview_of(window),
+          }
+        end
+
+        -- Snacks: this picker's list render (results and cursor) and close.
+        local function hook_snacks(buffer)
+          if _G[key] ~= generation or not api.nvim_buf_is_valid(buffer) then return end
+          if not (_G.Snacks and Snacks.picker and Snacks.picker.get) then return end
+          local picker
+          for _, candidate in ipairs(Snacks.picker.get({ tab = false })) do
+            if candidate.input and candidate.input.win and candidate.input.win.buf == buffer then picker = candidate end
+          end
+          if not picker or picker.__picovim == generation then return end
+          picker.__picovim = generation
+          local function send()
+            if _G[key] ~= generation or picker.closed then return end
+            local ok, payload = pcall(snacks_snapshot, buffer, picker)
+            if ok then pcall(vim.rpcnotify, channel, 'picovim_picker', payload) end
+          end
+          local waiting, cursor = false, nil
+          local function soon(delay)
+            if waiting then return end
+            waiting = true
+            vim.defer_fn(function() waiting = false send() end, delay)
+          end
+          local render = picker.list.render
+          picker.list.render = function(self, ...)
+            render(self, ...)
+            soon(15)
+            -- The previewer follows the cursor a little later.
+            if self.cursor ~= cursor then
+              cursor = self.cursor
+              vim.defer_fn(send, 220)
+            end
+          end
+          local close = picker.close
+          picker.close = function(self, ...)
+            local was_closed = self.closed
+            local result = close(self, ...)
+            if not was_closed then pcall(vim.rpcnotify, channel, 'picovim_picker', { buffer = buffer, closed = true }) end
+            return result
+          end
+          soon(15)
+        end
+
+        api.nvim_create_autocmd('FileType', {
+          group = group, pattern = 'snacks_picker_input',
+          callback = function(event) vim.schedule(function() hook_snacks(event.buf) end) end,
+        })
 
         api.nvim_create_autocmd('FileType', {
           group = group, pattern = 'TelescopePrompt',

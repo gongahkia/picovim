@@ -69,7 +69,7 @@ The same [Lua demo](../Sources/IsolatedNeovim/Demo.lua) drives the window and th
 
 ## Native pickers
 
-The pinned `telescopepicker` scenario opens Telescope's `find_files` with its previewer, waits for the native snapshot, replaces the prompt with `zeta` and checks the single entry, its path, the selection and a non-empty preview, then selects it and sends Return through the prompt: the picker reports closed and `zeta.lua` opens. Its body is a helper outside `exercise`, which is already large enough to make the compiler use several gigabytes on an 8 GB Mac.
+The pinned `telescopepicker` and `snackspicker` scenarios open Telescope's `find_files` or Snacks' `git_files` with its previewer and wait for a native snapshot that names the right source. Each replaces the prompt with `zeta` and checks the single entry, its path, the selection and a non-empty preview, then selects it and sends Return through the prompt: the picker reports closed and `zeta.lua` opens. Both share one helper outside `exercise`; the other scenarios moved into helpers too, so compiling the file peaks near 1.2 GB instead of 4.3 GB.
 
 ## TODOs in Problems
 

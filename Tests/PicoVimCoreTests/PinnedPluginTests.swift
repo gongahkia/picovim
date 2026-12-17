@@ -21,7 +21,7 @@ struct PinnedPluginTests {
             satellite, nvimscrollbar, scrollview, persistence, autosession, possession, minisessions, dropbar,
             barbecue, gitblame, gitsignsblame, mdplugins,
             // Native surfaces over a plugin that stays in charge.
-            telescopepicker
+            telescopepicker, snackspicker
     }
 
     @Test(arguments: Scenario.allCases.filter { pluginOnly?.contains($0.rawValue) ?? true })
@@ -262,7 +262,9 @@ struct PinnedPluginTests {
         case .telescope, .snacks:
             try await telescopeSnacksScenario(editor, scenario)
         case .telescopepicker:
-            try await nativePicker(editor)
+            try await nativePicker(editor, source: "telescope")
+        case .snackspicker:
+            try await nativePicker(editor, source: "snacks")
         case .nvimtree, .neotree, .oil, .lazy:
             try await nvimtreeNeotreeOilLazyScenario(editor, scenario)
         case .whichkey:
@@ -1056,13 +1058,13 @@ struct PinnedPluginTests {
     }
 
     /// Kept out of `exercise`, whose size slows the compiler.
-    private func nativePicker(_ editor: NeovimSession) async throws {
-        // The native picker mirrors Telescope; typing, selecting and Return go through it.
+    private func nativePicker(_ editor: NeovimSession, source: String) async throws {
+        // The native picker mirrors Telescope or Snacks; typing, selecting and Return go through it.
         try await editor.watchPickers(enabled: true)
         try await editor.input("<C-p>")
         let opened = try #require(
             try await notice(editor, "picker opens") {
-                if case .picker(let p) = $0, p.title == "Find fixture",
+                if case .picker(let p) = $0, p.title == "Find fixture", p.source == source,
                     p.entries.contains(where: { $0.text == "zeta.lua" })
                 {
                     return p
