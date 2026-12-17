@@ -280,7 +280,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             pickers: preferences.nativeSurfaces.contains(.pickers),
             contextMenu: preferences.nativeSurfaces.contains(.contextMenu),
             references: preferences.nativeSurfaces.contains(.references),
-            languageCommands: preferences.nativeSurfaces.contains(.languageCommands))
+            languageCommands: preferences.nativeSurfaces.contains(.languageCommands),
+            commandLine: preferences.nativeSurfaces.contains(.commandLine),
+            messages: preferences.nativeSurfaces.contains(.messages),
+            dialogs: preferences.nativeSurfaces.contains(.dialogs))
     }
 
     @discardableResult
@@ -517,6 +520,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     @objc func showHarpoon(_ sender: Any?) { keyEditor { $0.toggleHarpoon() } }
     @objc func showDebugPanel(_ sender: Any?) { keyEditor { $0.toggleDebugPanel() } }
     @objc func showQuickInfo(_ sender: Any?) { keyEditor { $0.showQuickInfo() } }
+    @objc func showMessages(_ sender: Any?) { keyEditor { $0.showMessages() } }
     @objc func showLanguageServers(_ sender: Any?) { keyEditor { $0.toggleLanguageServers() } }
     @objc func showSpelling(_ sender: Any?) { keyEditor { $0.toggleSpelling() } }
     @objc func formatDocument(_ sender: Any?) { keyEditor { $0.formatDocument() } }
@@ -803,6 +807,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         if surfaces.contains(.languageServers) {
             item(
                 view, "Language Servers…", #selector(showLanguageServers(_:)), "l", [.command, .control], target: self)
+        }
+        if surfaces.contains(.messages) {
+            item(view, "Messages", #selector(showMessages(_:)), "", target: self)
         }
         if surfaces.contains(.debugPanels) {
             item(

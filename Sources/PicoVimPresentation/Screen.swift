@@ -107,7 +107,8 @@ package struct Screen: Sendable {
     }
 
     package var cursor: Cursor? {
-        guard !frame.cursorHidden, let position = frame.cursor else { return nil }
+        // The native command line draws its own caret.
+        guard !frame.cursorHidden, frame.external.commandLine == nil, let position = frame.cursor else { return nil }
         let row = frame.rows[position.row]
         var column = position.column
         if row[column].text.isEmpty && column > 0 { column -= 1 }

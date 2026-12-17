@@ -22,6 +22,8 @@ package enum EditorNotice: Equatable, Sendable {
     case input(InputRequest)
     /// A picker plugin opened, changed or closed.
     case picker(PickerSnapshot)
+    /// noice or Neovim's ui2 took the command line and messages.
+    case messagesTaken
 
     package struct Notification: Equatable, Sendable {
         /// `vim.log.levels`, from trace to error.
@@ -84,6 +86,9 @@ package enum EditorNotice: Equatable, Sendable {
         switch method {
         case "picovim_scroll":
             self = .scroll(ScrollSnapshot(info))
+        case "picovim_extui":
+            guard info["taken"] == .bool(true) else { return nil }
+            self = .messagesTaken
         case "picovim_picker":
             guard let snapshot = PickerSnapshot(info) else { return nil }
             self = .picker(snapshot)

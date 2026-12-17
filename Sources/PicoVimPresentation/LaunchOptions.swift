@@ -250,7 +250,7 @@ package struct Preferences: Equatable, Sendable {
     package var quitWithLastWindow = true
     /// Native surfaces the user keeps. Each one can be switched off, which
     /// removes its menu item and shortcut and leaves Neovim's own behaviour.
-    package var nativeSurfaces = Set(NativeSurface.allCases)
+    package var nativeSurfaces = Set(NativeSurface.allCases).subtracting(NativeSurface.optIn)
     /// Show Neovim's own `vim.notify` as native notifications. Plugins such as
     /// nvim-notify and noice take precedence either way.
     package var nativeNotifications: Bool {
@@ -338,9 +338,13 @@ package struct Preferences: Equatable, Sendable {
         if defaults.object(forKey: Stored.holdToRepeat) != nil {
             holdToRepeat = defaults.bool(forKey: Stored.holdToRepeat)
         }
-        // Stored as the surfaces switched off, so a new surface starts on.
+        // Stored as the surfaces switched off, so a new surface starts on;
+        // opt-in surfaces are stored as those switched on.
         if let off = defaults.stringArray(forKey: Stored.nativeSurfacesOff) {
             nativeSurfaces.subtract(off.compactMap(NativeSurface.init))
+        }
+        if let on = defaults.stringArray(forKey: Stored.nativeSurfacesOn) {
+            nativeSurfaces.formUnion(on.compactMap(NativeSurface.init).filter(NativeSurface.optIn.contains))
         }
         if let value = defaults.string(forKey: Stored.fontWeight).flatMap(FontWeight.init) { fontWeight = value }
         func number(_ key: String, in range: ClosedRange<Double>) -> Double? {
@@ -373,8 +377,13 @@ package struct Preferences: Equatable, Sendable {
         defaults.set(openFiles.rawValue, forKey: Stored.openFiles)
         defaults.set(quitWithLastWindow, forKey: Stored.quitWithLastWindow)
         defaults.set(
-            NativeSurface.allCases.filter { !nativeSurfaces.contains($0) }.map(\.rawValue),
+            NativeSurface.allCases.filter { !nativeSurfaces.contains($0) && !NativeSurface.optIn.contains($0) }
+                .map(\.rawValue),
             forKey: Stored.nativeSurfacesOff)
+        defaults.set(
+            NativeSurface.allCases.filter { nativeSurfaces.contains($0) && NativeSurface.optIn.contains($0) }
+                .map(\.rawValue),
+            forKey: Stored.nativeSurfacesOn)
         defaults.set(holdToRepeat, forKey: Stored.holdToRepeat)
         defaults.set(shellInteractive, forKey: Stored.shellInteractive)
         defaults.set(fontWeight.rawValue, forKey: Stored.fontWeight)
@@ -413,6 +422,7 @@ package struct Preferences: Equatable, Sendable {
         static let openFiles = "OpenFiles"
         static let quitWithLastWindow = "QuitWithLastWindow"
         static let nativeSurfacesOff = "NativeSurfacesOff"
+        static let nativeSurfacesOn = "NativeSurfacesOn"
         static let holdToRepeat = "HoldToRepeat"
         static let shellInteractive = "ShellInteractive"
         static let fontWeight = "FontWeight"

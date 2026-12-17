@@ -32,6 +32,12 @@ package enum NativeSurface: String, CaseIterable, Sendable {
     case debugPanels
     case quickInfo
     case languageServers
+    case commandLine
+    case messages
+    case dialogs
+
+    /// Surfaces that take over part of Neovim's own screen, so they start off.
+    package static let optIn: Set<NativeSurface> = [.commandLine, .messages, .dialogs]
 
     package var title: String {
         switch self {
@@ -65,6 +71,9 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .debugPanels: "Debug variables and call stack"
         case .quickInfo: "Quick Info"
         case .languageServers: "Language Servers panel"
+        case .commandLine: "Native command line"
+        case .messages: "Native messages"
+        case .dialogs: "Prompts as dialogs"
         }
     }
 
@@ -108,6 +117,12 @@ package enum NativeSurface: String, CaseIterable, Sendable {
             "Changes, staging and commits (⌃⌘G), with gitsigns hunks. Off: use fugitive, neogit or :!git."
         case .debugToolbar: "Continue and step buttons while nvim-dap runs. Off: use your dap mappings or nvim-dap-ui."
         case .packages: "lazy.nvim, vim.pack and mason in one panel (⇧⌘X). Off: use :Lazy and :Mason."
+        case .commandLine:
+            "`:`, `/`, `?` and input() in a field at the top of the window; keys still go to Neovim, so history, completion, mappings and live previews work. Off, or with noice or ui2: Neovim draws it."
+        case .messages:
+            "Messages, errors and warnings float at the bottom, long output and :messages open in a panel, and a banner tells you when a long command finishes in the background. No more Press ENTER. Off, or with noice or ui2: Neovim draws them."
+        case .dialogs:
+            "With native messages on, confirm(), Save changes?, swap-file and file-changed prompts open as a sheet with a button per choice. Off: answer them at the native command line."
         case .languageServers:
             "⌃⌘L lists Neovim's language servers with their files and capabilities, and restarts or stops them. Off: use :checkhealth vim.lsp or :LspInfo."
         case .quickInfo:

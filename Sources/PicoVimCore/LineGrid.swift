@@ -62,6 +62,11 @@ public struct Frame: Sendable, Equatable {
     public fileprivate(set) var title = ""
     public fileprivate(set) var lineSpace = 0
     public fileprivate(set) var highlights: [Int: Highlight] = [:]
+    /// The command line and messages, while PicoVim draws them itself.
+    public fileprivate(set) var external = ExternalScreen()
+    /// `ext_cmdline` and `ext_messages` as Neovim last reported them.
+    public fileprivate(set) var externalCommandLine = false
+    public fileprivate(set) var externalMessages = false
     package fileprivate(set) var highlightRevision = 0
     public var width: Int { rows.first?.count ?? 0 }
     public var height: Int { rows.count }
@@ -201,6 +206,12 @@ struct LineGrid {
             case .string("guifont"): frame.guiFont = try args[1].text
             case .string("linespace"): frame.lineSpace = try args[1].number
             case .string("ext_tabline"): frame.externalTabline = try args[1].flag
+            case .string("ext_cmdline"):
+                frame.externalCommandLine = try args[1].flag
+                if !frame.externalCommandLine { frame.external = ExternalScreen() }
+            case .string("ext_messages"):
+                frame.externalMessages = try args[1].flag
+                if !frame.externalMessages { frame.external = ExternalScreen() }
             case .string("ext_linegrid") where args[1] != .bool(true):
                 throw NeovimError.incompatible("ext_linegrid was disabled")
             default: break
@@ -212,7 +223,7 @@ struct LineGrid {
             frame.sequence += 1
             publish(frame)
         default:
-            break
+            _ = try frame.external.update(name, tuple)
         }
     }
 

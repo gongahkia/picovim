@@ -97,6 +97,8 @@ The Mac renderer handles common `guifont` names and point sizes. Full option esc
 
 - **17 December 2026: the right-click menu is Neovim's.** The native menu shows Neovim's `PopUp` menu rather than a list of PicoVim's own, so Neovim's defaults, the user's `:amenu` items and plugins' items all appear and each runs through `:emenu`. PicoVim adds only spelling (from `spellsuggest`) and its language panels. `:emenu` refuses a range from a script, so Visual items run after `gv`. The click position comes from `screenpos()` and `virtcol2col()` instead of a synthetic mouse event, which would open Neovim's grid menu.
 
+- **17 December 2026: the command line and messages may be taken, by choice.** The owner relaxed the rule against protocol takeover for `ext_cmdline` and `ext_messages` ([running to-do](native-ui.md#running-to-do-17-december-2026) items 21–23), on condition that PicoVim stands aside for noice. Three switches start off, because they change how every command, message and prompt looks. PicoVim also stands aside for Neovim's own ui2, which takes the same events. Answers to dialogs go to Neovim as the typed key, so Neovim keeps the prompt logic.
+
 ## Design research
 
 - [Nvmm](https://github.com/sfsam/Nvmm) illustrates native presentation, a helper CLI and buffer-oriented workflows. Preserve distinct workspace and file controls in PicoVim.

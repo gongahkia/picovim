@@ -40,12 +40,17 @@ struct WindowLook: Equatable {
     /// Language items the right-click menu may add, when their surfaces are on.
     var references = true
     var languageCommands = true
+    /// Neovim's command line, messages and confirm prompts, drawn natively.
+    var commandLine = false
+    var messages = false
+    var dialogs = false
 }
 
 @MainActor
 final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private let backdrop = NSVisualEffectView()
     private var container: WindowContainer?
+    private var external: ExternalScreenPresenter?
     private var host: EditorHost?
     private var palette: CommandPalette?
     private var packages: PackagesPanel?
@@ -147,6 +152,13 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             NSSize(width: view.bounds.width, height: view.bounds.height + container.titleHeight))
         self.container = container
         self.host = host
+        let external = ExternalScreenPresenter(container: container)
+        external.input = { [weak session] keys in _ = session?.input(keys) }
+        external.editorFocus = { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self.editorView)
+        }
+        self.external = external
         window.delegate = self
         view.viewportChanged = { [weak session] size in session?.resize(to: size) }
         view.sendInput = { [weak session] keys in session?.input(keys) ?? false }
@@ -350,6 +362,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         session.nativeProblems = look.problems
         session.nativeDebug = look.debugToolbar
         session.nativePrompts = look.prompts
+        session.nativeCommandLine = look.commandLine
+        session.nativeMessages = look.messages
+        external?.dialogs = look.dialogs
         updateOutlineWatch()
         if !look.breadcrumbs { editorView.showBreadcrumbs([], in: nil) }
         session.nativeScrollbars = look.scrollbars
@@ -484,6 +499,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     private func layoutNotices() {
         guard let container else { return }
+        external?.layout()
         let top = container.titleHeight
         var below = top + 8
         if let findBar {
@@ -697,6 +713,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private var quickInfoPopover: QuickInfoPopover?
 
     /// ⌃⌘I: diagnostics, signature help and hover at the cursor.
+    func showMessages() { session.showMessageHistory() }
+
     func showQuickInfo() {
         if let quickInfoPopover {
             quickInfoPopover.close()
@@ -1957,6 +1975,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         switch event {
         case .display(let screen):
             editorView.display(screen)
+            external?.show(screen, font: editorView.gridFont)
             if LaunchTrace.enabled {
                 LaunchTrace.mark("first screen")
                 editorView.displayIfNeeded()

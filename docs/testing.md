@@ -75,6 +75,10 @@ The pinned `whichkey` scenario wraps which-key's `View.show` and `Layout.new`, p
 
 `LanguageServerTests` starts the LSP test peer for a file and checks the panel's list: name, running, attached to the current file, its one file, its capabilities in order and its command. Restarting gives a new client attached to the same file; stopping empties the list and a second stop reports the server is gone; the log opens read-only in a second window, and nothing warns about the deprecated `vim.lsp.get_log_path()`. `MenuKeysTests` checks ⌃⌘L.
 
+## Command line, messages and prompt dialogs
+
+`ExternalUITests` turns on `ext_cmdline` and `ext_messages` with `nvim_ui_set_option` against a real Neovim. It checks a `:` command's text, kind, level and byte cursor (with a two-byte character), the cursor moving to the start, a `/` search, an `input()` prompt with its default, and that switching off gives the command line back. With messages on: `'cmdheight'` is 0, `:echo` and `:echoerr` arrive with their kinds, a new command clears the old message, `:messages` and `showMessageHistory()` arrive as history, there is no hit-enter prompt, `confirm()` sends its question as a `confirm` message and its choices as a prompt and answers 2 to `n`, and `showmode` comes and goes. `:confirm qa` with a modified buffer still reports a prompt to the close path. Setting `package.loaded.noice` after start makes the timer send `picovim_extui`. `PromptChoiceTests` parses confirm, swap-file and file-changed prompts and leaves `inputlist()` and plain prompts alone.
+
 ## Quick Info
 
 `QuickInfoTests` runs Neovim's LSP client against [`lsp-peer.py`](../Tests/Fixtures/lsp-peer.py), which now also answers `textDocument/signatureHelp` for a `pico_sig(` call. It checks hover and signature with no diagnostic on `greeting`; the diagnostic, active parameter `second` and signature documentation on `diagnose`; that the line's diagnostic still shows past its range; and, with no server, that only the diagnostic covering the cursor is reported with its source and code. `MenuKeysTests` checks ⌃⌘I.

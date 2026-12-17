@@ -90,6 +90,40 @@ package final class WindowSession {
         }
     }
 
+    /// Draws Neovim's command line natively (`ext_cmdline`). Live; stands
+    /// aside while noice or Neovim's ui2 draws it.
+    package var nativeCommandLine = false {
+        didSet { if nativeCommandLine != oldValue { applyExternal() } }
+    }
+    /// Draws Neovim's messages and prompts natively (`ext_messages`). Live;
+    /// stands aside while noice or Neovim's ui2 draws them.
+    package var nativeMessages = false {
+        didSet { if nativeMessages != oldValue { applyExternal() } }
+    }
+    /// noice or ui2 has the command line and messages, so PicoVim leaves them.
+    package private(set) var messagesTaken = false
+    private var externalTask: Task<Void, Never>?
+
+    /// Opens Neovim's message history in the native panel.
+    package func showMessageHistory() {
+        guard phase == .running, let editor else { return }
+        Task { try? await editor.showMessageHistory() }
+    }
+
+    private func applyExternal() {
+        guard phase == .running, let editor, editor.supportsExternalMessages else { return }
+        let line = nativeCommandLine
+        let messages = nativeMessages
+        let previous = externalTask
+        externalTask = Task { [weak self] in
+            await previous?.value
+            // Behind a startup prompt this times out; Neovim keeps its own.
+            guard let taken = try? await editor.watchMessageTakeover(enabled: line || messages) else { return }
+            self?.messagesTaken = taken
+            try? await editor.setExternal(commandLine: line && !taken, messages: messages && !taken)
+        }
+    }
+
     /// Sends `picovim_markdown` for the Markdown preview. Live.
     package var nativeMarkdown = false {
         didSet {
@@ -358,6 +392,7 @@ package final class WindowSession {
             sendResizeIfNeeded()
             sendFocusIfNeeded()
             drainInput()
+            if nativeCommandLine || nativeMessages { applyExternal() }
         }
     }
 
@@ -405,6 +440,7 @@ package final class WindowSession {
             }
             for await notice in editor.notices {
                 guard !Task.isCancelled, let self else { return }
+                if case .messagesTaken = notice { self.applyExternal() }
                 self.onNotice?(notice)
             }
         }
