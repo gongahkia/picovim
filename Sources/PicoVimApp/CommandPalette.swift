@@ -144,7 +144,7 @@ final class CommandPalette: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     func close(then action: (@MainActor () -> Void)? = nil) {
         guard superview != nil else { return }
         generation += 1
-        let finish = { [weak self] in
+        let finish: @MainActor @Sendable () -> Void = { [weak self] in
             guard let self else { return }
             self.removeFromSuperview()
             self.dismissed()
