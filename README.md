@@ -29,7 +29,7 @@ Run `:vsplit` and change a line. Both views of the file should update. Switch wo
 | 🪟 **Splits and shared buffers** | Switch the buffer in one split independently, or show the same buffer in both and watch both views update. |
 | 🗂️ **Workspaces** | Switch Neovim tabpages with `gt` or opt into native workspaces and file tabs in each split. Each workspace keeps its own layout and selected window. |
 | 🎨 **Screen updates** | Each `flush` publishes a complete frame. Text runs, wide cells, decorations and mode-specific cursors follow Neovim's grid as it resizes. |
-| 🔌 **Plugin windows** | Neovim draws floating windows into the same grid. An integration test opens and dismisses one from a Lua plugin. |
+| 🔌 **Your plugins** | Plugins load as in a terminal, and about 45 popular ones are tested inside PicoVim. [Plugin support](docs/plugin-support.md) lists what works, what PicoVim adds on top and what it steps aside for. |
 | 💾 **Unsaved changes** | If Neovim refuses a normal quit, the session stays open with your edits intact. |
 | 🔎 **Command palette** | **⇧⌘P** searches PicoVim's menu commands, your config, plugin managers such as lazy.nvim and Mason, your own commands and described keymaps. Start with `:` to run any Ex command with Neovim's completion. |
 | 📦 **Packages** | **⇧⌘X** lists lazy.nvim, `vim.pack` and mason.nvim packages natively: what is loaded, failing or out of date, with Check, Update, Sync, Clean, Install and Uninstall through the managers' own functions. `:Lazy` and `:Mason` still work. |
@@ -114,6 +114,7 @@ swift build -c release -j 2                                     # build the rele
 ## For the curious
 
 - **How it works** — [Architecture](docs/architecture.md) and [engineering decisions](docs/decisions.md).
+- **Which plugins work** — [Plugin support](docs/plugin-support.md).
 - **How tabs work** — [Workspaces, shared buffers and safe close behaviour](docs/product.md).
 - **How it's checked** — [Tests](docs/testing.md) and [performance measurements](docs/performance.md).
 - **What's next** — [Roadmap](docs/roadmap.md) and [contributor guide](AGENTS.md).
