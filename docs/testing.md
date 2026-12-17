@@ -63,6 +63,10 @@ The same [Lua demo](../Sources/IsolatedNeovim/Demo.lua) drives the window and th
 
 `MarksRegistersTests` sets local and global marks and two registers in a live Neovim, checks what the panel would list (lines, text, register types, empty registers left out), then jumps to a mark, puts a linewise register, deletes a mark and checks the error for an unset one.
 
+## Which-key feasibility
+
+The pinned `whichkey` scenario wraps which-key's `View.show` and `Layout.new`, presses Space, and while which-key is still waiting for the next key reads the captured list over RPC: prefix `<Space>`, key `k`, description `Open fixture`, not a group. Then `k` runs the mapping as before.
+
 ## Prompts
 
 `PromptTests` turns on the native `vim.ui.input` and checks that an input whose default is the word under the cursor carries where that word starts (cells before the cursor) and its width, choosing the occurrence under the cursor rather than an earlier one or one inside a longer name; that any other default carries none; and that answering and cancelling reach the caller.

@@ -283,8 +283,42 @@ struct PinnedPluginTests {
                 return ready
                 """)
             try #require(attached == .bool(true))
+            // Feasibility for a native which-key panel (to-do item 27): which-key's
+            // own View.show hands the items it draws to Layout.new, so wrapping
+            // both captures exactly its list, and Neovim still answers RPC while
+            // which-key waits in getcharstr().
+            _ = try await editor.lua(
+                """
+                local View, Layout = require('which-key.view'), require('which-key.layout')
+                local show = View.show
+                View.show = function(...)
+                  local new = Layout.new
+                  Layout.new = function(opts)
+                    local items = {}
+                    for _, item in ipairs(opts.rows) do
+                      items[#items + 1] = { key = item.key, desc = item.desc, group = item.group == true }
+                    end
+                    _G.__picovim_whichkey = { items = items, keys = require('which-key.state').state.node.keys }
+                    return new(opts)
+                  end
+                  local ok, err = pcall(show, ...)
+                  Layout.new = new
+                  if not ok then error(err) end
+                end
+                """)
             try await editor.input(" ")
             _ = try await nextMatch(in: editor.frames, "which-key mapping") { $0.contains("Open fixture") }
+            let captured = try await editor.lua(
+                """
+                local c = _G.__picovim_whichkey
+                if not c then return 'nothing' end
+                for _, item in ipairs(c.items) do
+                  if item.key == 'k' then return c.keys .. '|' .. item.desc .. '|' .. tostring(item.group) end
+                end
+                return 'no k'
+                """)
+            #expect(captured == .string("<Space>|Open fixture|false"))
+            #expect(try await editor.lua("return require('which-key.state').state ~= nil") == .bool(true))
             try await editor.input("k")
         case .bufferline:
             #expect(try await editor.state().customTabline)
