@@ -55,6 +55,10 @@ Use `swift format -i -r Package.swift Sources Tests` to apply `.swift-format`. F
 
 The same [Lua demo](../Sources/IsolatedNeovim/Demo.lua) drives the window and the probe. Space advances from source to cursor movement, a saved edit, a highlight change, scrolling, a buffer switch, split resize, float, dismissal and daylight colors. One more Space restores the initial scene. The probe advances automatically using the status line and cursor as synchronization points.
 
+## Memory soak
+
+[`soak-macos`](../Scripts/soak-macos) runs the release bundle for an hour (`--minutes`) with the same 21-plugin profile as `picovim-probe --heavy`, in a disposable home and Git project. It drives Neovim through a server socket the profile opens, so each step travels the app's whole path, and repeats a cycle of edits, scrolling, typing, saves, splits, workspaces and file switches that leaves the buffers as they were. It first reports the time from launch to Neovim's server, then idle CPU and footprint, then a sample a minute (`--every`) of both processes' footprint, resident size and CPU, and finally the least-squares growth over the second half. `--bare` runs without plugins for comparison and `--csv` keeps the samples. Run it last in a batch, with nothing else building.
+
 ## Plugin compatibility
 
 The ordinary suite stays offline. Run `./Scripts/verify-plugins` with Git, Python 3, Swift and network access to fetch 70 [locked commits](../Tests/Fixtures/plugins.lock) into a disposable directory and exercise the debug scenarios. On Mac, `PICOVIM_VERIFY_PLUGINS=1 ./Scripts/verify-macos` adds both UI modes in debug and release. CI uses this path. Without `PICOVIM_PLUGIN_ROOT`, [PinnedPluginTests](../Tests/PicoVimCoreTests/PinnedPluginTests.swift) reports a skip even if the summary counts the parameterized test. An invalid configured cache is an error.

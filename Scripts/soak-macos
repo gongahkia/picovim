@@ -1,0 +1,253 @@
+#!/usr/bin/env python3
+"""Run PicoVim.app with a plugin-heavy profile under a steady editing workload
+and sample memory, to catch growth over time. Release bundle only.
+
+  Scripts/bundle-macos
+  Scripts/soak-macos --plugins .toolchain/plugins [--minutes 60] [--every 60]
+                     [--csv soak.csv] [--bare]
+
+The profile is the one `picovim-probe --heavy` uses (21 pinned plugins, as
+Scripts/verify-plugins fetches them), in a disposable home, on a disposable Git
+project. The workload reaches Neovim through a server socket the profile opens,
+so every change travels the app's whole path: Neovim redraws, the app's grid,
+the tab strips, breadcrumbs, scrollbar, blame and notices. Each cycle edits,
+scrolls, types with completion, saves, splits, opens and closes a workspace and
+switches files. The app is stopped at the end, by its own pid.
+
+Reports the physical footprint of the app and of Neovim at each sample, and a
+least-squares growth rate over the second half, after caches have warmed up.
+"""
+
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / "build/PicoVim.app/Contents/MacOS/PicoVim"
+WORKLOAD = ROOT / "Sources/PicoVimProbe/HeavyWorkload.swift"
+
+
+def heavy_setup():
+    """The probe's heavy profile, so both measure the same configuration."""
+    text = WORKLOAD.read_text()
+    match = re.search(r'heavySetup = #"""\n(.*?)\n\s*"""#', text, re.S)
+    if not match:
+        sys.exit("Could not find the heavy profile in HeavyWorkload.swift")
+    return "\n".join(line[4:] if line.startswith("    ") else line for line in match.group(1).splitlines())
+
+
+def tree(pid):
+    table = subprocess.run(["ps", "-Ao", "pid=,ppid="], capture_output=True, text=True).stdout.split()
+    children = {}
+    for child, parent in zip(table[0::2], table[1::2]):
+        children.setdefault(int(parent), []).append(int(child))
+    found, pending = [], [pid]
+    while pending:
+        current = pending.pop()
+        found.append(current)
+        pending.extend(children.get(current, []))
+    return found
+
+
+def footprint(pid):
+    """Physical footprint in MiB (what Activity Monitor calls Memory), or None."""
+    out = subprocess.run(["footprint", "-p", str(pid)], capture_output=True, text=True).stdout
+    for line in out.splitlines():
+        if "phys_footprint:" in line:
+            value, unit = line.split("phys_footprint:")[1].split()[:2]
+            return float(value) * {"KB": 1 / 1024, "MB": 1, "GB": 1024}.get(unit, 1)
+    return None
+
+
+def rss(pid):
+    out = subprocess.run(["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    return int(out) / 1024 if out else None
+
+
+def cpu_seconds(pid):
+    out = subprocess.run(["ps", "-o", "time=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    if not out:
+        return 0.0
+    minutes, seconds = out.split(":")
+    return int(minutes) * 60 + float(seconds)
+
+
+def name(pid):
+    out = subprocess.run(["ps", "-o", "comm=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    return Path(out).name
+
+
+def slope(points):
+    """Least-squares MiB per hour."""
+    if len(points) < 3:
+        return None
+    xs = [x for x, _ in points]
+    ys = [y for _, y in points]
+    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+    denominator = sum((x - mx) ** 2 for x in xs)
+    return sum((x - mx) * (y - my) for x, y in points) / denominator * 3600 if denominator else None
+
+
+def project(directory):
+    """A small Git project with Lua, Markdown and a long file."""
+    directory.mkdir()
+    (directory / "module.lua").write_text("\n".join(
+        f'local value_{n} = "line {n} of a typical Lua module" -- TODO: {n}' for n in range(1, 401)) + "\n")
+    (directory / "README.md").write_text("# Soak\n\nA paragraph with *emphasis* and `code`.\n\n"
+                                         + "\n".join(f"- item {n}" for n in range(1, 60)) + "\n")
+    (directory / "long.txt").write_text("\n".join(f"{n:05d} " + "lorem ipsum " * 8 for n in range(1, 5001)) + "\n")
+    for command in (["init", "-q"], ["add", "."],
+                    ["-c", "user.name=Soak", "-c", "user.email=soak@example.invalid", "commit", "-qm", "Start"]):
+        subprocess.run(["git", *command], cwd=directory, check=True, stdout=subprocess.DEVNULL)
+
+
+# One cycle of editing, ending where it started so the buffers do not grow
+# without bound: every insertion is undone or written over.
+CYCLE = [
+    "<Esc>:edit module.lua<CR>",
+    "G", "gg", "50j", "<C-d><C-d><C-u>",
+    "Olocal typed = value_12 + value_13<Esc>",
+    ":write<CR>",
+    "u:write<CR>",
+    ":vsplit README.md<CR>",
+    "Go- another item<Esc>u",
+    ":close<CR>",
+    ":tabnew long.txt<CR>",
+    "G", "gg", "/04000<CR>", ":nohlsearch<CR>",
+    ":tabclose<CR>",
+    ":buffer module.lua<CR>",
+]
+
+
+def send(server, keys):
+    subprocess.run(["nvim", "--headless", "--clean", "--server", server, "--remote-send", keys],
+                   check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+
+
+def expr(server, text):
+    result = subprocess.run(["nvim", "--headless", "--clean", "--server", server, "--remote-expr", text],
+                            capture_output=True, text=True, timeout=10)
+    return result.stdout.strip()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--plugins", required=True)
+    parser.add_argument("--minutes", type=float, default=60)
+    parser.add_argument("--every", type=float, default=60, help="seconds between samples")
+    parser.add_argument("--pace", type=float, default=0.25, help="seconds between workload steps")
+    parser.add_argument("--idle", type=float, default=20, help="seconds of idle measurement first")
+    parser.add_argument("--csv")
+    parser.add_argument("--bare", action="store_true", help="no plugins, for comparison")
+    arguments = parser.parse_args()
+    if not APP.exists():
+        sys.exit("Bundle first: Scripts/bundle-macos")
+    plugins = Path(arguments.plugins).resolve()
+
+    with tempfile.TemporaryDirectory(prefix="soak") as scratch:
+        scratch = Path(scratch)
+        home = scratch / "home"
+        config = home / "config/nvim"
+        config.mkdir(parents=True)
+        server = str(scratch / "n.sock")
+        setup = "" if arguments.bare else f"local root = {plugins.as_posix()!r}\n" + heavy_setup()
+        (config / "init.lua").write_text(setup + f"\nvim.fn.serverstart({server!r})\n")
+        work = scratch / "project"
+        project(work)
+        env = dict(os.environ)
+        env.pop("TERM", None)
+        for key in ("CONFIG", "DATA", "STATE", "CACHE"):
+            env[f"XDG_{key}_HOME"] = str(home / key.lower())
+
+        launched = time.monotonic()
+        app = subprocess.Popen([str(APP), "--cwd", str(work), str(work / "module.lua")], env=env,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        print(f"PicoVim.app pid {app.pid}, {'bare' if arguments.bare else 'heavy'} profile,"
+              f" {arguments.minutes:g} minutes", flush=True)
+        rows = []
+        try:
+            deadline = time.monotonic() + 30
+            while not os.path.exists(server):
+                if time.monotonic() > deadline or app.poll() is not None:
+                    sys.exit("Neovim's server socket never appeared")
+                time.sleep(0.2)
+            print(f"App start to Neovim's server ready: {(time.monotonic() - launched) * 1000:.0f} ms")
+            time.sleep(3)
+            errors = expr(server, "v:errmsg")
+            if errors:
+                print(f"Startup message: {errors}")
+            nvim = next((pid for pid in tree(app.pid)[1:] if name(pid) == "nvim"), None)
+            if nvim is None:
+                sys.exit("Neovim is not under the app")
+            # Idle first: what the app and the profile cost when nothing happens.
+            time.sleep(5)
+            idle_app, idle_nvim = cpu_seconds(app.pid), cpu_seconds(nvim)
+            time.sleep(arguments.idle)
+            print(f"Idle over {arguments.idle:g} s: app {(cpu_seconds(app.pid) - idle_app) / arguments.idle * 100:.2f}%"
+                  f" and Neovim {(cpu_seconds(nvim) - idle_nvim) / arguments.idle * 100:.2f}% of one core;"
+                  f" footprint app {footprint(app.pid)} MiB, Neovim {footprint(nvim)} MiB", flush=True)
+            start = time.monotonic()
+            end = start + arguments.minutes * 60
+            next_sample = start
+            cycles = 0
+            app_cpu, nvim_cpu = cpu_seconds(app.pid), cpu_seconds(nvim)
+            print("minute, app MiB, nvim MiB, app RSS, nvim RSS, app CPU %, nvim CPU %, cycles", flush=True)
+            last = start
+            while True:
+                now = time.monotonic()
+                if now >= next_sample:
+                    a_cpu, n_cpu = cpu_seconds(app.pid), cpu_seconds(nvim)
+                    span = max(now - last, 1e-6) if rows else 1
+                    row = (
+                        (now - start) / 60, footprint(app.pid), footprint(nvim), rss(app.pid), rss(nvim),
+                        (a_cpu - app_cpu) / span * 100 if rows else 0, (n_cpu - nvim_cpu) / span * 100 if rows else 0,
+                        cycles)
+                    app_cpu, nvim_cpu, last = a_cpu, n_cpu, now
+                    rows.append(row)
+                    print(", ".join(f"{value:.1f}" if isinstance(value, float) else str(value) for value in row),
+                          flush=True)
+                    next_sample += arguments.every
+                if now >= end:
+                    break
+                if app.poll() is not None:
+                    sys.exit(f"PicoVim.app exited with {app.returncode}")
+                for keys in CYCLE:
+                    send(server, keys)
+                    time.sleep(arguments.pace)
+                cycles += 1
+            # The buffer should be back where it started.
+            lines = expr(server, "line('$')")
+            if lines != "400":
+                print(f"Workload drift: module.lua has {lines} lines")
+        finally:
+            app.terminate()
+            try:
+                app.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                app.kill()
+
+    if arguments.csv:
+        with open(arguments.csv, "w") as handle:
+            handle.write("minute,app_mib,nvim_mib,app_rss,nvim_rss,app_cpu,nvim_cpu,cycles\n")
+            for row in rows:
+                handle.write(",".join("" if value is None else f"{value}" for value in row) + "\n")
+    half = [row for row in rows if row[0] >= arguments.minutes / 2]
+    for label, column in (("App", 1), ("Neovim", 2)):
+        values = [row[column] for row in rows if row[column] is not None]
+        if not values:
+            continue
+        growth = slope([(row[0] * 60, row[column]) for row in half if row[column] is not None])
+        rate = f", second-half growth {growth:+.1f} MiB/hour" if growth is not None else ""
+        print(f"{label}: footprint {values[0]:.1f} → {values[-1]:.1f} MiB, peak {max(values):.1f}{rate}")
+    if rows:
+        print(f"{rows[-1][7]} workload cycles")
+
+
+if __name__ == "__main__":
+    main()
