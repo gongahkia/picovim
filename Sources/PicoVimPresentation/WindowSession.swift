@@ -142,6 +142,15 @@ package final class WindowSession {
         }
     }
 
+    /// Sends `picovim_minimap` for minimaps. Live.
+    package var nativeMinimap = false {
+        didSet {
+            guard nativeMinimap != oldValue, phase == .running, let editor else { return }
+            let native = nativeMinimap
+            Task { try? await editor.watchMinimap(enabled: native) }
+        }
+    }
+
     /// Sends `picovim_callouts` for diagnostic callouts. Live.
     package var nativeCallouts = false {
         didSet {
@@ -539,6 +548,7 @@ package final class WindowSession {
                 if self?.nativeColors == true { try await editor.watchColors(enabled: true) }
                 if self?.nativeStatusBars == true { try await editor.watchStatusBars(enabled: true) }
                 if self?.nativeCallouts == true { try await editor.watchCallouts(enabled: true) }
+                if self?.nativeMinimap == true { try await editor.watchMinimap(enabled: true) }
                 if self?.nativeKeyHints == true { try await editor.watchKeyHints(enabled: true) }
                 if self?.nativeMarkdown == true { try await editor.watchMarkdown(enabled: true) }
                 if self?.nativeBlame == true { try await editor.watchCursorLine(enabled: true) }

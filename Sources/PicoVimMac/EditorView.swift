@@ -116,6 +116,7 @@ package final class EditorView: NSView {
         placeScopes()
         placeStatusBars()
         placeCallouts()
+        placeMinimaps()
         guard windowMotion != nil, windowMotionTimer == nil else { return }
         let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -127,6 +128,7 @@ package final class EditorView: NSView {
                 self.placeScopes()
                 self.placeStatusBars()
                 self.placeCallouts()
+                self.placeMinimaps()
                 self.needsDisplay = true
             }
         }
@@ -144,6 +146,7 @@ package final class EditorView: NSView {
         placeFolds()
         placeStatusBars()
         placeCallouts()
+        placeMinimaps()
     }
 
     /// Each moving window's file strip rides above it.
@@ -280,6 +283,59 @@ package final class EditorView: NSView {
         didSet { if floatShadows != oldValue { needsDisplay = true } }
     }
 
+    private var minimapViews: [Int: MinimapView] = [:]
+    private var minimapState = MinimapSnapshot()
+    private var minimapShapes: [Int: MinimapShape] = [:]
+
+    /// Shows a minimap beside each listed window, keeping the buffer shapes
+    /// received before; an empty snapshot clears them.
+    package func showMinimap(_ snapshot: MinimapSnapshot) {
+        for (buffer, shape) in snapshot.shapes { minimapShapes[buffer] = shape }
+        if snapshot.windows.isEmpty, snapshot.shapes.isEmpty { minimapShapes = [:] }
+        minimapState = snapshot
+        placeMinimaps()
+    }
+
+    /// The minimaps shown, by window, for tests.
+    package var minimapViewsShown: [Int: NSView] { minimapViews.filter { !$0.value.isHidden } }
+
+    private func placeMinimaps() {
+        let wanted = Set(minimapState.windows.map(\.window))
+        for (id, view) in minimapViews where !wanted.contains(id) {
+            view.removeFromSuperview()
+            minimapViews[id] = nil
+        }
+        guard let screen else { return }
+        let rgb = screen.palette.normal.foreground
+        let color = NSColor(
+            srgbRed: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+            blue: CGFloat(rgb & 255) / 255, alpha: 1)
+        let floats = screen.frame.layers.filter(\.floating)
+        for state in minimapState.windows {
+            let view = minimapViews[state.window] ?? MinimapView()
+            if view.superview == nil {
+                addSubview(view)
+                minimapViews[state.window] = view
+            }
+            let window = state.window
+            view.scrollTo = { [weak self] top in self?.scrollRequested(window, top) }
+            var rect = cellsRect(row: state.row, column: state.column, width: state.width)
+            rect.size.height = cellSize.height * CGFloat(state.height)
+            func overlaps(row: Int, column: Int, width: Int, height: Int) -> Bool {
+                row < state.row + state.height && state.row < row + height && column < state.column + state.width
+                    && state.column < column + width
+            }
+            let covered =
+                minimapState.covers.contains {
+                    overlaps(row: $0.row, column: $0.column, width: $0.width, height: $0.height)
+                }
+                || floats.contains { overlaps(row: $0.row, column: $0.column, width: $0.width, height: $0.height) }
+            view.isHidden = covered || windowMotion != nil || state.row + state.height > screen.frame.height
+            if view.frame != rect { view.frame = rect }
+            view.show(state, shape: minimapShapes[state.buffer], color: color)
+        }
+    }
+
     private var calloutViews: [DiagnosticCalloutView] = []
     private var callouts = CalloutSnapshot()
     private var calloutPopover: NSPopover?
@@ -345,6 +401,7 @@ package final class EditorView: NSView {
         statusStates = bars
         placeStatusBars()
         placeCallouts()
+        placeMinimaps()
     }
 
     /// The native status bars, by window, for tests.
@@ -1202,6 +1259,7 @@ package final class EditorView: NSView {
         placeScopes()
         placeStatusBars()
         placeCallouts()
+        placeMinimaps()
         if old != fileLayout.reserved { viewportChanged(gridSize) }
         if hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
         updateCursor(jump: false)

@@ -23,7 +23,7 @@ struct PinnedPluginTests {
             // Native surfaces over a plugin that stays in charge.
             telescopepicker, snackspicker, harpoon, dapinspect,
             // Plugins the 19 December surfaces stand aside for, loaded late.
-            tscontext, colorizer, hipatterns, lightbulbplugin, tinyinline
+            tscontext, colorizer, hipatterns, lightbulbplugin, tinyinline, neominimap, minimap
     }
 
     @Test(arguments: Scenario.allCases.filter { pluginOnly?.contains($0.rawValue) ?? true })
@@ -212,6 +212,26 @@ struct PinnedPluginTests {
         }
         #expect(aside != nil)
         try await editor.watchColors(enabled: false)
+    }
+
+    /// The minimap shows, then gives way once the plugin loads late.
+    private func minimapStandsAside(_ editor: NeovimSession, plugin: String, start: String) async throws {
+        try await editor.input(":edit long.lua<CR>")
+        try await editor.watchMinimap(enabled: true)
+        let shown = try await notice(editor, "minimap shown", poke: "vim.cmd('redraw')") {
+            if case .minimap(let snapshot) = $0, !snapshot.windows.isEmpty { return snapshot }
+            return nil
+        }
+        #expect(shown?.windows.first?.lines == 200)
+        let root = try #require(ProcessInfo.processInfo.environment["PICOVIM_PLUGIN_ROOT"])
+        _ = try await editor.lua("vim.opt.runtimepath:prepend([==[\(root)/\(plugin)]==])")
+        _ = try await editor.lua(start)
+        let aside = try await notice(editor, "minimap aside", poke: "vim.cmd('redraw')") {
+            if case .minimap(let snapshot) = $0, snapshot.windows.isEmpty { return snapshot }
+            return nil
+        }
+        #expect(aside != nil)
+        try await editor.watchMinimap(enabled: false)
     }
 
     /// Diagnostic callouts show, then give way once tiny-inline-diagnostic
@@ -445,6 +465,13 @@ struct PinnedPluginTests {
             return
         case .tinyinline:
             try await calloutsStandAside(editor)
+            return
+        case .neominimap:
+            try await minimapStandsAside(
+                editor, plugin: "neominimap.nvim", start: "vim.cmd('runtime! plugin/neominimap.lua')")
+            return
+        case .minimap:
+            try await minimapStandsAside(editor, plugin: "mini.map", start: "require('mini.map').setup()")
             return
         case .barbecue:
             try await breadcrumbsStandAside(editor, "barbecue")

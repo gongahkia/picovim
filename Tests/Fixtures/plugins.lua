@@ -419,6 +419,20 @@ function setup.lightbulbplugin()
     vim.lsp.start({name='picovim-test-peer', root_dir=fn.getcwd(), cmd={'python3', peer}}, {bufnr=event.buf})
   end})
 end
+local function minimap_file()
+  local lines = {}
+  for i = 1, 200 do lines[i] = 'local value_' .. i .. ' = ' .. i end
+  fn.writefile(lines, 'long.lua')
+end
+
+function setup.neominimap()
+  minimap_file()
+end
+
+function setup.minimap()
+  minimap_file()
+end
+
 function setup.tinyinline()
   load('tiny-inline-diagnostic.nvim')
   fn.writefile({'local unused = 2'}, 'diag.lua')

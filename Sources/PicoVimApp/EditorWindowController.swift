@@ -56,6 +56,7 @@ struct WindowLook: Equatable {
     var colorPreviews = false
     var statusBar = false
     var diagnosticCallouts = false
+    var minimap = false
     var keyHints = true
     /// Each split's encoding, line endings, indent and language; only with file strips.
     var fileStatus = true
@@ -455,6 +456,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         session.nativeColors = look.colorPreviews
         session.nativeStatusBars = look.statusBar
         session.nativeCallouts = look.diagnosticCallouts
+        session.nativeMinimap = look.minimap
+        if !look.minimap { editorView.showMinimap(MinimapSnapshot()) }
         if !look.diagnosticCallouts { editorView.showCallouts(CalloutSnapshot()) }
         if !look.statusBar { editorView.showStatusBars([]) }
         if !look.colorPreviews { editorView.showColors(ColorSnapshot()) }
@@ -552,6 +555,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         if case .keyHints(let hints) = notice {
             showKeyHints(currentLook.keyHints && !hints.items.isEmpty ? hints : nil)
+            return
+        }
+        if case .minimap(let snapshot) = notice {
+            editorView.showMinimap(currentLook.minimap ? snapshot : MinimapSnapshot())
             return
         }
         if case .callouts(let snapshot) = notice {
