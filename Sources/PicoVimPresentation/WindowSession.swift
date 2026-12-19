@@ -142,6 +142,15 @@ package final class WindowSession {
         }
     }
 
+    /// Sends `picovim_lightbulb` for the code-action lightbulb. Live.
+    package var nativeLightbulb = false {
+        didSet {
+            guard nativeLightbulb != oldValue, phase == .running, let editor else { return }
+            let native = nativeLightbulb
+            Task { try? await editor.watchLightbulb(enabled: native) }
+        }
+    }
+
     /// Sends `picovim_whichkey` in place of which-key's popup. Live.
     package var nativeKeyHints = false {
         didSet {
@@ -462,6 +471,7 @@ package final class WindowSession {
                 if self?.nativeOutline == true { try await editor.watchOutline(enabled: true) }
                 if self?.nativeScrollbars == true { try await editor.watchScrollbars(enabled: true) }
                 if self?.nativeFolds == true { try await editor.watchFolds(enabled: true) }
+                if self?.nativeLightbulb == true { try await editor.watchLightbulb(enabled: true) }
                 if self?.nativeKeyHints == true { try await editor.watchKeyHints(enabled: true) }
                 if self?.nativeMarkdown == true { try await editor.watchMarkdown(enabled: true) }
                 if self?.nativeBlame == true { try await editor.watchCursorLine(enabled: true) }

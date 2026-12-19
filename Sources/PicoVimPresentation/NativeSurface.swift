@@ -34,6 +34,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
     case languageServers
     case fileStatus
     case folding
+    case lightbulb
     case keyHints
     case commandLine
     case messages
@@ -76,6 +77,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .languageServers: "Language Servers panel"
         case .fileStatus: "File status in file strips"
         case .folding: "Folding gutter"
+        case .lightbulb: "Code-action lightbulb"
         case .keyHints: "which-key panel"
         case .commandLine: "Native command line"
         case .messages: "Native messages"
@@ -127,6 +129,8 @@ package enum NativeSurface: String, CaseIterable, Sendable {
             "which-key's list of the keys that can follow, drawn natively at the bottom of the window; click an entry to type it. which-key still reads every key, so Escape, Backspace and your own which-key settings work as before. Off: which-key's own popup."
         case .folding:
             "Triangles beside every fold, from Tree-sitter, LSP, indent, markers or manual folds; click to fold or unfold, Option-click for the folds inside too. PicoVim sets 'foldcolumn' to 1 in windows with folds and draws its triangles there. Off, or where you set 'foldcolumn' or 'statuscolumn' yourself (statuscol.nvim): Neovim's own column."
+        case .lightbulb:
+            "A lightbulb at the left of the line when its language server offers code actions there; click it for the actions. Asks once each time the cursor rests on a new line or after an edit. Off, or with nvim-lightbulb loaded: nothing is drawn."
         case .fileStatus:
             "Encoding, line endings, indent and language at the right of each split's file strip, each a menu that sets that option for the split's file. Off, or without file strips: nothing is added."
         case .commandLine:

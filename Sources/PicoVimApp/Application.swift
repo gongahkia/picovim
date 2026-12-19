@@ -376,6 +376,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             references: preferences.nativeSurfaces.contains(.references),
             languageCommands: preferences.nativeSurfaces.contains(.languageCommands),
             folding: preferences.nativeSurfaces.contains(.folding),
+            lightbulb: preferences.nativeSurfaces.contains(.lightbulb),
             keyHints: preferences.nativeSurfaces.contains(.keyHints),
             fileStatus: preferences.nativeSurfaces.contains(.fileStatus),
             commandLine: preferences.nativeSurfaces.contains(.commandLine),

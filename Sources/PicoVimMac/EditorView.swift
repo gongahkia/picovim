@@ -794,6 +794,51 @@ package final class EditorView: NSView {
         }
     }
 
+    private var lightbulbButton: NSButton?
+    private var lightbulb: Lightbulb?
+
+    /// The lightbulb was clicked: the host runs code actions.
+    package var lightbulbClicked: () -> Void = {}
+
+    /// Shows a lightbulb at a screen cell, or hides it.
+    package func showLightbulb(_ bulb: Lightbulb?) {
+        lightbulb = bulb
+        placeLightbulb()
+    }
+
+    private func placeLightbulb() {
+        guard let bulb = lightbulb, let frame = screen?.frame, bulb.row < frame.height, bulb.column < frame.width
+        else {
+            lightbulbButton?.isHidden = true
+            return
+        }
+        let button: NSButton
+        if let existing = lightbulbButton {
+            button = existing
+        } else {
+            let image = NSImage(systemSymbolName: "lightbulb.fill", accessibilityDescription: "Code actions")
+            button = NSButton(image: image ?? NSImage(), target: self, action: #selector(lightbulbPressed))
+            button.isBordered = false
+            button.imageScaling = .scaleProportionallyDown
+            button.contentTintColor = .systemYellow
+            addSubview(button)
+            lightbulbButton = button
+        }
+        let cell = cellsRect(row: bulb.row, column: bulb.column, width: 1)
+        let side = min(cell.width * 1.4, cell.height)
+        button.frame = CGRect(x: cell.minX, y: cell.midY - side / 2, width: side, height: side)
+        button.toolTip = bulb.count == 1 ? "1 code action (⌘.)" : "\(bulb.count) code actions (⌘.)"
+        button.setAccessibilityLabel(button.toolTip)
+        button.isHidden = false
+    }
+
+    @objc private func lightbulbPressed() { lightbulbClicked() }
+
+    /// The lightbulb's frame while shown, for tests.
+    package var lightbulbFrame: CGRect? {
+        lightbulbButton.flatMap { $0.isHidden ? nil : $0.frame }
+    }
+
     private let breadcrumbs = BreadcrumbBar()
     private var breadcrumbWindow: WindowID?
 
@@ -870,6 +915,7 @@ package final class EditorView: NSView {
         placeScrollbars()
         placeFolds()
         updateWindowMotion()
+        placeLightbulb()
         if old != fileLayout.reserved { viewportChanged(gridSize) }
         if hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
         updateCursor(jump: false)

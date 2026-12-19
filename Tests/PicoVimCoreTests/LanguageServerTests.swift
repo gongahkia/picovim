@@ -34,7 +34,10 @@ struct LanguageServerTests {
                 #expect(list.clients.count == 1)
                 #expect(client.name == "picovim-test-peer" && client.status == "Running" && client.current)
                 #expect(client.buffers.count == 1 && client.buffers[0].hasSuffix("one.lua"))
-                #expect(client.capabilities == ["hover", "signatureHelp", "documentFormatting", "foldingRange"])
+                #expect(
+                    client.capabilities == [
+                        "hover", "signatureHelp", "codeAction", "documentFormatting", "foldingRange",
+                    ])
                 #expect(client.command == "python3 lsp-peer.py")
                 #expect(
                     URL(fileURLWithPath: client.root).standardized == profile.root.standardized

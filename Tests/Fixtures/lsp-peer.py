@@ -49,7 +49,8 @@ def main():
             result = {"capabilities": {"textDocumentSync": 1, "hoverProvider": True,
                                        "signatureHelpProvider": {"triggerCharacters": ["("]},
                                        "documentFormattingProvider": True,
-                                       "foldingRangeProvider": True}}
+                                       "foldingRangeProvider": True,
+                                       "codeActionProvider": True}}
         elif method == "textDocument/hover" and opened:
             params = message["params"]
             if params["textDocument"]["uri"] == opened["uri"] and "greeting" in opened["text"]:
@@ -69,6 +70,13 @@ def main():
                     starts.append(row)
                 elif "finish" in line and starts:
                     result.append({"startLine": starts.pop(), "endLine": row})
+        elif method == "textDocument/codeAction" and opened:
+            # A line containing "fixable" offers one quick fix; others none.
+            row = message["params"]["range"]["start"]["line"]
+            lines = opened["text"].split("\n")
+            result = []
+            if row < len(lines) and "fixable" in lines[row]:
+                result = [{"title": "Fix it (PicoVim fixture)", "kind": "quickfix"}]
         elif method == "textDocument/formatting" and opened:
             # Formatting collapses runs of spaces, as one whole-document edit.
             text = opened["text"]

@@ -33,7 +33,7 @@ struct QuickInfoTests {
                 #expect(info.diagnostics.isEmpty)
                 #expect(info.hover == "Hover from PicoVim fixture")
                 #expect(info.signature == "pico_sig(first, second)")
-                #expect(!info.codeActions)
+                #expect(info.codeActions, "the peer offers code actions")
                 // On `diagnose`: its diagnostic, and the active parameter.
                 _ = try await editor.lua("vim.api.nvim_win_set_cursor(0, {2, 8})")
                 info = try await editor.quickInfo()
