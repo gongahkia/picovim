@@ -71,6 +71,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private let blameLabel = BlameLabel()
     private var blameState = BlameState()
     private let debugBar = DebugToolbar()
+    private var appearanceWatch: NSKeyValueObservation?
     private var sourceControl: SourceControlPanel?
     private var symbolPanel: SymbolPanel?
     private var undoPanel: UndoHistoryPanel?
@@ -129,6 +130,15 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.collectionBehavior.insert(.fullScreenPrimary)
         window.tabbingMode = .disallowed
+        if mode == .normal {
+            // The system's light or dark mode, as a terminal's colours tell terminal Neovim.
+            appearanceWatch = NSApp.observe(\.effectiveAppearance, options: [.initial, .new]) { [weak self] _, _ in
+                MainActor.assumeIsolated {
+                    let match = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])
+                    self?.session.systemDark = match == .darkAqua
+                }
+            }
+        }
         switch mode {
         case .demo: window.title = "PicoVim Demo · Space to advance"
         case .smoke, .verify: window.title = "PicoVim · Disposable workspace"

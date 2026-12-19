@@ -124,6 +124,15 @@ package final class WindowSession {
         }
     }
 
+    /// Whether macOS is in dark mode, passed to Neovim as `g:picovim_appearance`
+    /// and, unless the user set it, 'background'. Live.
+    package var systemDark: Bool? {
+        didSet {
+            guard systemDark != oldValue, phase == .running, let editor, let dark = systemDark else { return }
+            Task { try? await editor.setAppearance(dark: dark) }
+        }
+    }
+
     /// Sends `picovim_folds` for the fold gutter. Live.
     package var nativeFolds = false {
         didSet {
@@ -445,6 +454,7 @@ package final class WindowSession {
         noticeReader = Task { [weak self] in
             do {
                 try await editor.watchNotices(notifications: native)
+                if let dark = self?.systemDark { try await editor.setAppearance(dark: dark) }
                 try await editor.watchProblems(enabled: problems)
                 if debug { try await editor.watchDebug(enabled: true) }
                 if prompts { try await editor.watchPrompts(enabled: true) }
