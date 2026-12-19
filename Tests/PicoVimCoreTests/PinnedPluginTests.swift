@@ -1224,6 +1224,39 @@ struct PinnedPluginTests {
                 return nil
             })
         #expect(filtered.entries[0].path.hasSuffix("zeta.lua"))
+        if source == "snacks" {
+            // Snacks' own windows are hidden while the panel shows, the input still current.
+            let hidden = try await editor.lua(
+                """
+                local picker = Snacks.picker.get({ tab = false })[1]
+                local shown, total = 0, 0
+                for _, list in ipairs({ picker.layout.wins, picker.layout.box_wins }) do
+                  for _, win in pairs(list) do
+                    if win.win and vim.api.nvim_win_is_valid(win.win) then
+                      total = total + 1
+                      if not vim.api.nvim_win_get_config(win.win).hide then shown = shown + 1 end
+                    end
+                  end
+                end
+                return total > 2 and shown == 0 and vim.api.nvim_get_current_win() == picker.input.win.win
+                """)
+            #expect(hidden == .bool(true))
+        } else {
+            let hidden = try await editor.lua(
+                """
+                local status = require('telescope.state').get_status(\(opened.buffer))
+                local shown, total = 0, 0
+                for _, name in ipairs({ 'prompt_win', 'results_win', 'preview_win', 'prompt_border_win' }) do
+                  local id = status[name]
+                  if type(id) == 'number' and vim.api.nvim_win_is_valid(id) then
+                    total = total + 1
+                    if not vim.api.nvim_win_get_config(id).hide then shown = shown + 1 end
+                  end
+                end
+                return total > 2 and shown == 0 and vim.api.nvim_get_current_win() == status.prompt_win
+                """)
+            #expect(hidden == .bool(true))
+        }
         try await editor.selectPickerEntry(0, buffer: opened.buffer)
         try await editor.sendPickerKeys("<CR>", buffer: opened.buffer)
         let closed = try await notice(editor, "picker closes") {

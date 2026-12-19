@@ -222,8 +222,21 @@ extension NeovimSession {
           local picker = action_state.get_current_picker(buffer)
           if not picker or picker.__picovim == generation then return end
           picker.__picovim = generation
+          -- Telescope's own windows and borders, which the panel draws in
+          -- place of: hidden, the prompt keeps the cursor and every key.
+          local function hide()
+            local status = require('telescope.state').get_status(buffer) or {}
+            for _, name in ipairs({ 'prompt_win', 'prompt_border_win', 'results_win', 'results_border_win',
+              'preview_win', 'preview_border_win' }) do
+              local id = status[name]
+              if type(id) == 'number' and api.nvim_win_is_valid(id) and not api.nvim_win_get_config(id).hide then
+                pcall(api.nvim_win_set_config, id, { hide = true })
+              end
+            end
+          end
           local function send()
             if _G[key] ~= generation or not api.nvim_buf_is_valid(buffer) then return end
+            pcall(hide)
             local ok, payload = pcall(snapshot, buffer, picker)
             if ok then pcall(vim.rpcnotify, channel, 'picovim_picker', payload) end
           end
@@ -297,8 +310,24 @@ extension NeovimSession {
           end
           if not picker or picker.__picovim == generation then return end
           picker.__picovim = generation
+          -- Snacks' own windows, which the panel draws in place of: hidden,
+          -- they keep the cursor and every key, and Snacks' later layout
+          -- changes leave them hidden.
+          local function hide()
+            local layout = picker.layout
+            if not layout then return end
+            for _, list in ipairs({ layout.wins or {}, layout.box_wins or {} }) do
+              for _, win in pairs(list) do
+                local id = type(win) == 'table' and win.win
+                if id and api.nvim_win_is_valid(id) and not api.nvim_win_get_config(id).hide then
+                  pcall(api.nvim_win_set_config, id, { hide = true })
+                end
+              end
+            end
+          end
           local function send()
             if _G[key] ~= generation or picker.closed then return end
+            pcall(hide)
             local ok, payload = pcall(snacks_snapshot, buffer, picker)
             if ok then pcall(vim.rpcnotify, channel, 'picovim_picker', payload) end
           end
