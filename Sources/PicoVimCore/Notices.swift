@@ -24,6 +24,8 @@ package enum EditorNotice: Equatable, Sendable {
     case picker(PickerSnapshot)
     /// Folds starting in each window's visible lines.
     case folds(FoldSnapshot)
+    /// Where indent guides go.
+    case indent(IndentGuides)
     /// Each window's enclosing definitions, for sticky headers.
     case scope(ScopeSnapshot)
     /// A code-action lightbulb to show, or nil to hide it.
@@ -86,7 +88,14 @@ package enum EditorNotice: Equatable, Sendable {
     }
 
     init?(method: String, arguments: [Value]) {
-        guard arguments.count == 1, case .map(let info) = arguments[0] else { return nil }
+        guard arguments.count == 1 else { return nil }
+        let info: [String: Value]
+        switch arguments[0] {
+        case .map(let fields): info = fields
+        // Lua sends an empty table as an empty array: an empty notice.
+        case .array(let items) where items.isEmpty: info = [:]
+        default: return nil
+        }
         func text(_ key: String, limit: Int = 4000) -> String {
             guard case .string(let value)? = info[key] else { return "" }
             return String(value.prefix(limit))
@@ -96,6 +105,8 @@ package enum EditorNotice: Equatable, Sendable {
             self = .scroll(ScrollSnapshot(info))
         case "picovim_folds":
             self = .folds(FoldSnapshot(info))
+        case "picovim_indent":
+            self = .indent(IndentGuides(info))
         case "picovim_scope":
             self = .scope(ScopeSnapshot(info))
         case "picovim_lightbulb":
