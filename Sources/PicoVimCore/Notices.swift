@@ -24,6 +24,8 @@ package enum EditorNotice: Equatable, Sendable {
     case picker(PickerSnapshot)
     /// Folds starting in each window's visible lines.
     case folds(FoldSnapshot)
+    /// Each window's enclosing definitions, for sticky headers.
+    case scope(ScopeSnapshot)
     /// A code-action lightbulb to show, or nil to hide it.
     case lightbulb(Lightbulb?)
     /// which-key's list while its popup is open; empty items when it closes.
@@ -94,6 +96,8 @@ package enum EditorNotice: Equatable, Sendable {
             self = .scroll(ScrollSnapshot(info))
         case "picovim_folds":
             self = .folds(FoldSnapshot(info))
+        case "picovim_scope":
+            self = .scope(ScopeSnapshot(info))
         case "picovim_lightbulb":
             self = .lightbulb(Lightbulb(info))
         case "picovim_whichkey":

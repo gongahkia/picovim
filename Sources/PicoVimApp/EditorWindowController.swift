@@ -51,6 +51,7 @@ struct WindowLook: Equatable {
     var languageCommands = true
     var folding = true
     var lightbulb = true
+    var stickyScope = false
     var keyHints = true
     /// Each split's encoding, line endings, indent and language; only with file strips.
     var fileStatus = true
@@ -196,6 +197,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         view.sendAction = { [weak session] action in session?.submit(action) ?? false }
         view.scrollRequested = { [weak session] window, top in session?.scroll(window: window, toTop: top) }
         view.lightbulbClicked = { [weak self] in self?.runLanguage(.codeAction) }
+        view.scopeChosen = { [weak session] window, line in session?.jumpToScope(window: window, line: line) }
         view.foldToggled = { [weak session] window, line, recursive in
             session?.toggleFold(window: window, line: line, recursive: recursive)
         }
@@ -436,6 +438,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         editorView.viewportScrollbars = look.scrollbars
         session.nativeFolds = look.folding
         session.nativeLightbulb = look.lightbulb
+        session.nativeScope = look.stickyScope
+        if !look.stickyScope { editorView.showScopes([]) }
         if !look.lightbulb { editorView.showLightbulb(nil) }
         session.nativeKeyHints = look.keyHints
         if !look.keyHints { showKeyHints(nil) }
@@ -528,6 +532,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         if case .keyHints(let hints) = notice {
             showKeyHints(currentLook.keyHints && !hints.items.isEmpty ? hints : nil)
+            return
+        }
+        if case .scope(let snapshot) = notice {
+            editorView.showScopes(currentLook.stickyScope ? snapshot.windows : [])
             return
         }
         if case .lightbulb(let bulb) = notice {

@@ -35,13 +35,14 @@ package enum NativeSurface: String, CaseIterable, Sendable {
     case fileStatus
     case folding
     case lightbulb
+    case stickyScope
     case keyHints
     case commandLine
     case messages
     case dialogs
 
     /// Surfaces that take over part of Neovim's own screen, so they start off.
-    package static let optIn: Set<NativeSurface> = [.commandLine, .messages, .dialogs]
+    package static let optIn: Set<NativeSurface> = [.commandLine, .messages, .dialogs, .stickyScope]
 
     package var title: String {
         switch self {
@@ -78,6 +79,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .fileStatus: "File status in file strips"
         case .folding: "Folding gutter"
         case .lightbulb: "Code-action lightbulb"
+        case .stickyScope: "Sticky scope header"
         case .keyHints: "which-key panel"
         case .commandLine: "Native command line"
         case .messages: "Native messages"
@@ -129,6 +131,8 @@ package enum NativeSurface: String, CaseIterable, Sendable {
             "which-key's list of the keys that can follow, drawn natively at the bottom of the window; click an entry to type it. which-key still reads every key, so Escape, Backspace and your own which-key settings work as before. Off: which-key's own popup."
         case .folding:
             "Triangles beside every fold, from Tree-sitter, LSP, indent, markers or manual folds; click to fold or unfold, Option-click for the folds inside too. PicoVim sets 'foldcolumn' to 1 in windows with folds and draws its triangles there. Off, or where you set 'foldcolumn' or 'statuscolumn' yourself (statuscol.nvim): Neovim's own column."
+        case .stickyScope:
+            "At the top of each split, the functions and classes its top line sits inside, from Tree-sitter, over the first rows as nvim-treesitter-context does; click one to go there. Never covers the cursor's row. Off, or with treesitter-context loaded: nothing is drawn."
         case .lightbulb:
             "A lightbulb at the left of the line when its language server offers code actions there; click it for the actions. Asks once each time the cursor rests on a new line or after an edit. Off, or with nvim-lightbulb loaded: nothing is drawn."
         case .fileStatus:

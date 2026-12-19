@@ -142,6 +142,15 @@ package final class WindowSession {
         }
     }
 
+    /// Sends `picovim_scope` for sticky scope headers. Live.
+    package var nativeScope = false {
+        didSet {
+            guard nativeScope != oldValue, phase == .running, let editor else { return }
+            let native = nativeScope
+            Task { try? await editor.watchScope(enabled: native) }
+        }
+    }
+
     /// Sends `picovim_lightbulb` for the code-action lightbulb. Live.
     package var nativeLightbulb = false {
         didSet {
@@ -161,6 +170,11 @@ package final class WindowSession {
     }
 
     /// Opens or closes a fold from the gutter.
+    package func jumpToScope(window: Int, line: Int) {
+        guard phase == .running, let editor else { return }
+        Task { try? await editor.jumpToScope(window: window, line: line) }
+    }
+
     package func toggleFold(window: Int, line: Int, recursive: Bool) {
         guard phase == .running, let editor else { return }
         Task { try? await editor.toggleFold(window: window, line: line, recursive: recursive) }
@@ -472,6 +486,7 @@ package final class WindowSession {
                 if self?.nativeScrollbars == true { try await editor.watchScrollbars(enabled: true) }
                 if self?.nativeFolds == true { try await editor.watchFolds(enabled: true) }
                 if self?.nativeLightbulb == true { try await editor.watchLightbulb(enabled: true) }
+                if self?.nativeScope == true { try await editor.watchScope(enabled: true) }
                 if self?.nativeKeyHints == true { try await editor.watchKeyHints(enabled: true) }
                 if self?.nativeMarkdown == true { try await editor.watchMarkdown(enabled: true) }
                 if self?.nativeBlame == true { try await editor.watchCursorLine(enabled: true) }

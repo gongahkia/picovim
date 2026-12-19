@@ -113,6 +113,7 @@ package final class EditorView: NSView {
         placeMovingStrips()
         placeScrollbars()
         placeFolds()
+        placeScopes()
         guard windowMotion != nil, windowMotionTimer == nil else { return }
         let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -121,6 +122,7 @@ package final class EditorView: NSView {
                 self.placeMovingStrips()
                 self.placeScrollbars()
                 self.placeFolds()
+                self.placeScopes()
                 self.needsDisplay = true
             }
         }
@@ -794,6 +796,59 @@ package final class EditorView: NSView {
         }
     }
 
+    private var scopeHeaders: [Int: ScopeHeader] = [:]
+    private var scopeStates: [ScopeWindow] = []
+
+    /// A sticky header line was clicked: the window and the line to go to.
+    package var scopeChosen: (_ window: Int, _ line: Int) -> Void = { _, _ in }
+
+    /// Shows a sticky header over each listed window; an empty list clears them.
+    package func showScopes(_ windows: [ScopeWindow]) {
+        scopeStates = windows
+        placeScopes()
+    }
+
+    private func placeScopes() {
+        let wanted = Set(scopeStates.map(\.window))
+        for (id, view) in scopeHeaders where !wanted.contains(id) {
+            view.removeFromSuperview()
+            scopeHeaders[id] = nil
+        }
+        guard let screen else { return }
+        let palette = screen.palette.normal
+        func color(_ rgb: Int) -> NSColor {
+            NSColor(
+                srgbRed: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                blue: CGFloat(rgb & 255) / 255, alpha: 1)
+        }
+        for state in scopeStates {
+            guard state.row + state.lines.count <= screen.frame.height, state.column < screen.frame.width else {
+                scopeHeaders.removeValue(forKey: state.window)?.removeFromSuperview()
+                continue
+            }
+            let view = scopeHeaders[state.window] ?? ScopeHeader()
+            if view.superview == nil {
+                addSubview(view)
+                scopeHeaders[state.window] = view
+            }
+            let window = state.window
+            view.jump = { [weak self] line in self?.scopeChosen(window, line) }
+            var rect = cellsRect(row: state.row, column: state.column, width: state.width)
+            rect.size.height = cellSize.height * CGFloat(state.lines.count)
+            if let (target, box) = riding(grid: grid(showing: state.window)) {
+                rect.origin.x += box.minX - target.minX
+                rect.origin.y += box.minY - target.minY
+            }
+            if view.frame != rect { view.frame = rect }
+            view.show(
+                state, font: gridFont, cell: cellSize, foreground: color(palette.foreground),
+                background: color(palette.background))
+        }
+    }
+
+    /// The sticky headers shown, by window, for tests.
+    package var scopeHeaderViews: [Int: NSView] { scopeHeaders }
+
     private var lightbulbButton: NSButton?
     private var lightbulb: Lightbulb?
 
@@ -916,6 +971,7 @@ package final class EditorView: NSView {
         placeFolds()
         updateWindowMotion()
         placeLightbulb()
+        placeScopes()
         if old != fileLayout.reserved { viewportChanged(gridSize) }
         if hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
         updateCursor(jump: false)
