@@ -52,6 +52,7 @@ struct WindowMotionViewTests {
             try await lua("vim.cmd('vsplit')")
             let split = try await nextMatch(in: editor.frames, "split") { $0.layers.filter(\.split).count == 2 }
             let state = try await editor.state()
+            view.holdWindowMotion(0)
             view.display(try #require(Screen(split) as Screen?))
             host.update(WorkspaceProjection(state))
             let strips = view.subviews.compactMap { $0 as? TabStrip }
@@ -64,6 +65,7 @@ struct WindowMotionViewTests {
             #expect(crumbs.minX >= riding.frame.minX && crumbs.maxX <= riding.frame.maxX + 1)
             #expect(abs(riding.frame.maxY - CGFloat(box.row)) < 3)
             #expect(riding.frame.minX < before.minX + before.width / 2)
+            view.holdWindowMotion(nil)
             try await Task.sleep(for: .milliseconds(400))
             #expect(view.windowMotionSettled)
             view.display(try #require(Screen(split) as Screen?))
@@ -112,6 +114,7 @@ struct WindowMotionViewTests {
 
             try await lua("vim.cmd('vsplit')")
             let split = try await nextMatch(in: editor.frames, "split") { $0.layers.filter(\.split).count == 2 }
+            view.holdWindowMotion(0)
             view.display(try #require(Screen(split) as Screen?))
             bars = view.subviews.compactMap { $0 as? ScrollMarkers }
             #expect(bars.count == 2)
@@ -121,6 +124,7 @@ struct WindowMotionViewTests {
             #expect(abs(gutter.frame.minX - CGFloat(box.column)) < 3, "\(gutter.frame) \(box)")
             #expect(riding != nil, "\(box) \(bars.map(\.frame))")
             #expect(before.maxX > CGFloat(box.column + box.width) - 3 || riding != nil)
+            view.holdWindowMotion(nil)
             try await Task.sleep(for: .milliseconds(400))
             #expect(view.windowMotionSettled)
             view.display(try #require(Screen(split) as Screen?))
@@ -162,12 +166,14 @@ struct WindowMotionViewTests {
             let moved = try #require(found)
             #expect(moved.column > 0 && moved.width < window.width)
             let screen = try #require(Screen(split) as Screen?)
+            view.holdWindowMotion(0)
             view.display(screen)
             let start = try #require(view.windowMotionBoxes[window.grid])
             let was = view.cellsRect(row: 0, column: window.column, width: window.width)
             let now = view.cellsRect(row: 0, column: moved.column, width: moved.width)
             #expect(start.column < Double(was.minX + now.minX) / 2 && start.width > Double(was.width + now.width) / 2)
             let moving = try pixels(view)
+            view.holdWindowMotion(nil)
             try await Task.sleep(for: .milliseconds(400))
             #expect(view.windowMotionSettled)
             let settled = try pixels(view)

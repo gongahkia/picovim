@@ -52,6 +52,7 @@ struct WindowLook: Equatable {
     var folding = true
     var lightbulb = true
     var stickyScope = false
+    var indentGuides = false
     var keyHints = true
     /// Each split's encoding, line endings, indent and language; only with file strips.
     var fileStatus = true
@@ -439,6 +440,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         session.nativeFolds = look.folding
         session.nativeLightbulb = look.lightbulb
         session.nativeScope = look.stickyScope
+        session.nativeIndentGuides = look.indentGuides
+        if !look.indentGuides { editorView.showIndentGuides(IndentGuides()) }
         if !look.stickyScope { editorView.showScopes([]) }
         if !look.lightbulb { editorView.showLightbulb(nil) }
         session.nativeKeyHints = look.keyHints
@@ -532,6 +535,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         if case .keyHints(let hints) = notice {
             showKeyHints(currentLook.keyHints && !hints.items.isEmpty ? hints : nil)
+            return
+        }
+        if case .indent(let guides) = notice {
+            editorView.showIndentGuides(currentLook.indentGuides ? guides : IndentGuides())
             return
         }
         if case .scope(let snapshot) = notice {

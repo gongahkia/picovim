@@ -106,7 +106,7 @@ package final class EditorView: NSView {
             windowBoxesGrid == size
         else { return endWindowMotion() }
         guard relaid || windowMotion != nil else { return }
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = motionTime
         if let motion = WindowMotion.between(windowBoxes, boxes, current: windowMotion, at: now) {
             windowMotion = motion
         }
@@ -118,7 +118,7 @@ package final class EditorView: NSView {
         let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, let motion = self.windowMotion else { return }
-                if motion.finished(at: ProcessInfo.processInfo.systemUptime) { self.endWindowMotion() }
+                if motion.finished(at: self.motionTime) { self.endWindowMotion() }
                 self.placeMovingStrips()
                 self.placeScrollbars()
                 self.placeFolds()
@@ -143,7 +143,7 @@ package final class EditorView: NSView {
     /// Each moving window's file strip rides above it.
     private func placeMovingStrips() {
         let layers = screen?.frame.layers.filter(\.split) ?? []
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = motionTime
         for header in fileLayout.headers {
             guard let strip = strips[header.window.id] else { continue }
             var rect = header.rect
@@ -163,7 +163,7 @@ package final class EditorView: NSView {
     /// in points. A view over it keeps its place within the window.
     private func riding(grid: Int?) -> (final: CGRect, now: CGRect)? {
         guard let grid, let motion = windowMotion,
-            let box = motion.box(of: grid, at: ProcessInfo.processInfo.systemUptime),
+            let box = motion.box(of: grid, at: motionTime),
             let target = motion.moves.first(where: { $0.grid == grid })?.to
         else { return nil }
         func rect(_ box: WindowMotion.Box) -> CGRect {
@@ -177,15 +177,32 @@ package final class EditorView: NSView {
         screen?.frame.layers.first { $0.split && $0.window == handle }?.grid
     }
 
+    /// The clock window animations run on. Tests hold it still with
+    /// `holdWindowMotion`, so a slide can be read at one instant however
+    /// slowly the test runs.
+    private var heldMotionTime: TimeInterval?
+    private var motionTime: TimeInterval { heldMotionTime ?? ProcessInfo.processInfo.systemUptime }
+
+    /// Holds the animation clock at `seconds` after now, or lets it run
+    /// again with nil; everything that rides a window is placed again.
+    package func holdWindowMotion(_ seconds: TimeInterval?) {
+        heldMotionTime = seconds.map { ProcessInfo.processInfo.systemUptime + $0 }
+        placeMovingStrips()
+        placeScrollbars()
+        placeFolds()
+        placeScopes()
+        needsDisplay = true
+    }
+
     /// Whether no window is still moving, for tests.
     package var windowMotionSettled: Bool {
-        windowMotion?.finished(at: ProcessInfo.processInfo.systemUptime) ?? true
+        windowMotion?.finished(at: motionTime) ?? true
     }
 
     /// Where each moving window is drawn now, in points, for tests.
     package var windowMotionBoxes: [Int: WindowMotion.Box] {
         guard let motion = windowMotion else { return [:] }
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = motionTime
         return Dictionary(
             uniqueKeysWithValues: motion.moves.compactMap { move in
                 motion.box(of: move.grid, at: now).map { (move.grid, $0) }
@@ -218,7 +235,7 @@ package final class EditorView: NSView {
     /// floats go back on top.
     private func drawWindowMotion(_ screen: Screen, context: CGContext, focused: Bool) {
         guard let motion = windowMotion else { return }
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = motionTime
         let layers = Dictionary(screen.frame.layers.map { ($0.grid, $0) }) { first, _ in first }
         let canvas = canvasColor ?? NSColor.textBackgroundColor.cgColor
         var moving: [(source: CGRect, final: CGRect, now: CGRect)] = []
@@ -255,6 +272,47 @@ package final class EditorView: NSView {
     /// multigrid says they are.
     package var floatShadows = false {
         didSet { if floatShadows != oldValue { needsDisplay = true } }
+    }
+
+    private var indentGuides = IndentGuides()
+
+    /// Shows thin native indent guides; an empty value clears them.
+    package func showIndentGuides(_ guides: IndentGuides) {
+        guard guides != indentGuides else { return }
+        indentGuides = guides
+        needsDisplay = true
+    }
+
+    /// Draws each guide as a hairline at the left of its cell, only where
+    /// the cell is blank and no float covers it, so a guide never crosses
+    /// text or a pop-up. None while windows slide.
+    private func drawIndentGuides(_ screen: Screen, context: CGContext) {
+        guard !indentGuides.rows.isEmpty, windowMotion == nil else { return }
+        let frame = screen.frame
+        let floats = frame.layers.filter(\.floating)
+        let scale = renderer.geometry.scale
+        let rgb = screen.palette.normal.foreground
+        context.saveGState()
+        context.setFillColor(
+            CGColor(
+                srgbRed: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                blue: CGFloat(rgb & 255) / 255, alpha: 0.18))
+        for (row, columns) in indentGuides.rows where frame.rows.indices.contains(row) {
+            let cells = frame.rows[row]
+            for column in columns where cells.indices.contains(column) {
+                guard cells[column].text == " ",
+                    !indentGuides.covers.contains(where: { $0.contains(row: row, column: column) }),
+                    !floats.contains(where: {
+                        ($0.row..<($0.row + $0.height)).contains(row)
+                            && ($0.column..<($0.column + $0.width)).contains(column)
+                    })
+                else { continue }
+                let rect = cellsRect(row: row, column: column, width: 1)
+                let x = (rect.minX * scale).rounded() / scale
+                context.fill(CGRect(x: x, y: rect.minY, width: max(1 / scale, 1), height: rect.height))
+            }
+        }
+        context.restoreGState()
     }
 
     /// Settings ▸ Blur behind see-through floats: under multigrid, a float
@@ -1289,6 +1347,7 @@ package final class EditorView: NSView {
             renderer.draw(screen, in: context, bounds: bounds, focused: focused, layout: fileLayout, cursor: false)
             drawScrollAnimation(screen, context: context, focused: focused)
             drawWindowMotion(screen, context: context, focused: focused)
+            drawIndentGuides(screen, context: context)
             drawFloatBlur(screen, context: context, focused: focused)
             drawFloatShadows(screen, context: context)
             drawnCursor = .null

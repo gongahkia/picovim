@@ -142,6 +142,15 @@ package final class WindowSession {
         }
     }
 
+    /// Sends `picovim_indent` for native indent guides. Live.
+    package var nativeIndentGuides = false {
+        didSet {
+            guard nativeIndentGuides != oldValue, phase == .running, let editor else { return }
+            let native = nativeIndentGuides
+            Task { try? await editor.watchIndentGuides(enabled: native) }
+        }
+    }
+
     /// Sends `picovim_scope` for sticky scope headers. Live.
     package var nativeScope = false {
         didSet {
@@ -487,6 +496,7 @@ package final class WindowSession {
                 if self?.nativeFolds == true { try await editor.watchFolds(enabled: true) }
                 if self?.nativeLightbulb == true { try await editor.watchLightbulb(enabled: true) }
                 if self?.nativeScope == true { try await editor.watchScope(enabled: true) }
+                if self?.nativeIndentGuides == true { try await editor.watchIndentGuides(enabled: true) }
                 if self?.nativeKeyHints == true { try await editor.watchKeyHints(enabled: true) }
                 if self?.nativeMarkdown == true { try await editor.watchMarkdown(enabled: true) }
                 if self?.nativeBlame == true { try await editor.watchCursorLine(enabled: true) }
