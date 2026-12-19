@@ -15,6 +15,8 @@ struct WindowConfiguration {
     var executable: URL?
     /// Join other PicoVim windows as macOS window tabs.
     var windowTabs = false
+    /// Attach with ext_multigrid: PicoVim composes Neovim's windows.
+    var multigrid = false
     /// Resolved just before launch, so a slow login shell never delays the window.
     var environment: @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment }
 }
@@ -342,14 +344,14 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             let pending = Task.detached(priority: .userInitiated) {
                 if let server = configuration.options.server {
                     return try await NeovimSession.connect(
-                        address: server, width: size.columns, height: size.rows)
+                        address: server, width: size.columns, height: size.rows, multigrid: configuration.multigrid)
                 }
                 var environment = await configuration.environment()
                 if let profile = configuration.options.profile { environment["NVIM_APPNAME"] = profile }
                 LaunchTrace.mark("environment ready")
                 let editor = try await NeovimSession.launch(
                     executable: configuration.executable, arguments: arguments, environment: environment,
-                    directory: directory, width: size.columns, height: size.rows)
+                    directory: directory, width: size.columns, height: size.rows, multigrid: configuration.multigrid)
                 LaunchTrace.mark("Neovim attached")
                 return editor
             }

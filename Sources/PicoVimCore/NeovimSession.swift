@@ -27,7 +27,8 @@ public final class NeovimSession: Sendable {
     public static func launch(
         executable: URL? = nil, arguments: [String] = [],
         environment: [String: String] = ProcessInfo.processInfo.environment,
-        directory: URL? = nil, width: Int = 80, height: Int = 24, requestTimeout: TimeInterval = 5
+        directory: URL? = nil, width: Int = 80, height: Int = 24, requestTimeout: TimeInterval = 5,
+        multigrid: Bool = false
     ) async throws -> NeovimSession {
         try LineGrid.validateSize(width: width, height: height)
         guard requestTimeout.isFinite, requestTimeout > 0 else {
@@ -44,7 +45,7 @@ public final class NeovimSession: Sendable {
             NeovimSession.trace?("process started")
             let capabilities = try await Capabilities(rpc.call("nvim_get_api_info"))
             NeovimSession.trace?("api info")
-            try await rpc.attach(capabilities, width: width, height: height)
+            try await rpc.attach(capabilities, width: width, height: height, multigrid: multigrid)
             NeovimSession.trace?("ui attached")
             return NeovimSession(rpc: rpc, capabilities: capabilities)
         } catch {
@@ -58,14 +59,15 @@ public final class NeovimSession: Sendable {
     /// `host:port` such as an SSH tunnel's local end. The window detaches
     /// rather than quitting it; `:qa` in the window still quits the server.
     public static func connect(
-        address: String, width: Int = 80, height: Int = 24, requestTimeout: TimeInterval = 5
+        address: String, width: Int = 80, height: Int = 24, requestTimeout: TimeInterval = 5,
+        multigrid: Bool = false
     ) async throws -> NeovimSession {
         try LineGrid.validateSize(width: width, height: height)
         guard !address.isEmpty, !address.contains("\0") else { throw NeovimError.transport("No server address") }
         let rpc = try await RPCConnection.connect(address: address, timeout: requestTimeout)
         do {
             let capabilities = try await Capabilities(rpc.call("nvim_get_api_info"))
-            try await rpc.attach(capabilities, width: width, height: height)
+            try await rpc.attach(capabilities, width: width, height: height, multigrid: multigrid)
             return NeovimSession(rpc: rpc, capabilities: capabilities, remote: true)
         } catch {
             rpc.abort()

@@ -41,6 +41,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let backgroundWell = NSColorWell()
     private let animate = NSButton(checkboxWithTitle: "Animate cursor movement", target: nil, action: nil)
     private let smoothScroll = NSButton(checkboxWithTitle: "Smooth scrolling", target: nil, action: nil)
+    private let multigrid = NSButton(
+        checkboxWithTitle: "Draw each Neovim window separately (experimental, new windows)", target: nil,
+        action: nil)
     private let particles = NSPopUpButton()
     private let speed = NSSlider(value: 0.12, minValue: 0.04, maxValue: 0.4, target: nil, action: nil)
     private let trail = NSSlider(value: 0.7, minValue: 0, maxValue: 1, target: nil, action: nil)
@@ -114,6 +117,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             blue: CGFloat(rgb & 255) / 255, alpha: 1)
         animate.state = preferences.cursorAnimation ? .on : .off
         smoothScroll.state = preferences.smoothScroll ? .on : .off
+        multigrid.state = preferences.multigrid ? .on : .off
         particles.selectItem(withTitle: preferences.cursorParticles.title)
         speed.doubleValue = preferences.cursorDuration
         trail.doubleValue = preferences.cursorTrail
@@ -177,7 +181,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             weight,
             ligatures,
             padding,
-            paddingStepper, opacity, blur, useBackground, backgroundWell, animate, smoothScroll, particles, speed,
+            paddingStepper, opacity, blur, useBackground, backgroundWell, animate, smoothScroll, multigrid, particles,
+            speed,
             trail,
         ] as [NSControl] {
             control.target = self
@@ -263,6 +268,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             [label("Trail:"), row(note("Rigid"), trail, note("Long"))],
             [label("Particles:"), particles],
             [label("Scrolling:"), smoothScroll],
+            [label("Windows:"), multigrid],
             [empty, note("Follows guicursor shapes and blinking. Reduce Motion turns movement off.")],
         ])
         var nativeRows: [[NSView]] = [
@@ -341,6 +347,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         backgroundWell.isEnabled = useBackground.state == .on
         next.cursorAnimation = animate.state == .on
         next.smoothScroll = smoothScroll.state == .on
+        next.multigrid = multigrid.state == .on
         next.cursorParticles =
             ParticleMode.allCases.first { $0.title == particles.titleOfSelectedItem } ?? next.cursorParticles
         next.cursorDuration = (speed.doubleValue * 1000).rounded() / 1000

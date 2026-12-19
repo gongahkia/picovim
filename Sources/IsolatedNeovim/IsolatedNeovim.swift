@@ -66,10 +66,13 @@ package final class Profile: Sendable {
         return try Profile(config: String(contentsOf: url, encoding: .utf8))
     }
 
-    package func launch(width: Int = 80, height: Int = 24, timeout: TimeInterval = 5) async throws -> NeovimSession {
+    package func launch(
+        width: Int = 80, height: Int = 24, timeout: TimeInterval = 5,
+        multigrid: Bool = testMultigrid
+    ) async throws -> NeovimSession {
         try await NeovimSession.launch(
             executable: executable, environment: environment, directory: root, width: width, height: height,
-            requestTimeout: timeout)
+            requestTimeout: timeout, multigrid: multigrid)
     }
 }
 
@@ -82,6 +85,10 @@ package func demoFrame(_ step: Int, in editor: NeovimSession) async throws -> Fr
             && frame.rows.dropLast().last?.prefix(4).map(\.text).joined() == marker
     }
 }
+
+/// `PICOVIM_TEST_MULTIGRID=1` runs every test editor with ext_multigrid,
+/// to check the whole suite against PicoVim's own composition.
+package let testMultigrid = ProcessInfo.processInfo.environment["PICOVIM_TEST_MULTIGRID"] == "1"
 
 package func withProfile<T>(config: String = "", _ body: (Profile) async throws -> T) async throws -> T {
     let profile = try Profile(config: config)

@@ -148,10 +148,15 @@ final class RPCConnection: @unchecked Sendable {
         noticeSink.finish()
     }
 
-    func attach(_ capabilities: Capabilities, width: Int, height: Int) async throws {
-        queue.sync { bufferType = capabilities.bufferType }
+    func attach(_ capabilities: Capabilities, width: Int, height: Int, multigrid: Bool = false) async throws {
+        let multigrid = multigrid && capabilities.multigrid
+        queue.sync {
+            bufferType = capabilities.bufferType
+            grid.multigrid = multigrid
+        }
         try await call("nvim_set_client_info", [.string("picovim"), .map([:]), .string("ui"), .map([:]), .map([:])])
-        try await call("nvim_ui_attach", [.int(width), .int(height), capabilities.attachOptions])
+        try await call(
+            "nvim_ui_attach", [.int(width), .int(height), capabilities.attachOptions(multigrid: multigrid)])
     }
 
     func abort() {

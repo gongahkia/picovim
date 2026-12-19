@@ -64,6 +64,48 @@ public struct Frame: Sendable, Equatable {
     /// The latest scrolls, oldest first, for smooth scrolling. Frames can be
     /// skipped, so a reader takes those newer than the last it saw.
     public fileprivate(set) var scrolls: [Scroll] = []
+
+    /// Under `ext_multigrid`, where each grid lands on screen, topmost first.
+    /// Empty with the single composed grid.
+    public struct GridPlacement: Sendable, Equatable {
+        public let grid: Int
+        public let row: Int
+        public let column: Int
+        public let width: Int
+        public let height: Int
+        /// Floats opened with `mouse = false` let clicks through.
+        public let mouse: Bool
+    }
+
+    public fileprivate(set) var layers: [GridPlacement] = []
+
+    /// The grid and grid-relative cell for a screen cell, for mouse input.
+    /// Grid 0 (the whole screen) with the single composed grid.
+    public func target(row: Int, column: Int) -> (grid: Int, row: Int, column: Int) {
+        guard !layers.isEmpty else { return (0, row, column) }
+        for layer in layers where layer.mouse {
+            let r = row - layer.row
+            let c = column - layer.column
+            if (0..<layer.height).contains(r), (0..<layer.width).contains(c) { return (layer.grid, r, c) }
+        }
+        return (1, row, column)
+    }
+
+    /// Adds a highlight PicoVim made by blending two of Neovim's.
+    mutating func define(_ id: Int, _ highlight: Highlight) { highlights[id] = highlight }
+
+    mutating func setComposed(rows: [[Cell]], layers: [GridPlacement]) {
+        self.rows = rows
+        self.layers = layers
+    }
+
+    mutating func setCursor(row: Int, column: Int) { cursor = Cursor(row: row, column: column) }
+    mutating func setCursor(_ none: Cursor?) { cursor = none }
+
+    mutating func appendScroll(_ scroll: Scroll) {
+        scrolls.append(scroll)
+        if scrolls.count > 16 { scrolls.removeFirst(scrolls.count - 16) }
+    }
     public fileprivate(set) var rows: [[Cell]] = []
     public fileprivate(set) var cursor: Cursor?
     public fileprivate(set) var cursorStyle = CursorStyle.block
@@ -92,6 +134,9 @@ public struct Frame: Sendable, Equatable {
 // between snapshots until a subsequent update writes to them.
 struct LineGrid {
     private var frame = Frame()
+    /// Set before attaching with `ext_multigrid`.
+    var multigrid = false
+    private var grids = GridSet()
     private var cursorStyles: [Frame.CursorStyle] = []
     private var modeIndex = 0
     private(set) var tabOrder: [Value] = []
@@ -123,6 +168,15 @@ struct LineGrid {
             return args
         }
 
+        if name == "hl_group_set" {
+            let args = try tuple.elements(2)
+            if try args[0].text == "MsgSeparator" { grids.separatorHighlight = try args[1].number }
+            return
+        }
+        if multigrid, GridSet.events.contains(name) {
+            try grids.update(name, tuple, sequence: frame.sequence + 1)
+            return
+        }
         switch name {
         case "grid_resize":
             let args = try gridArguments(3)
@@ -143,26 +197,7 @@ struct LineGrid {
             frame.rows = Array(repeating: Array(repeating: .blank, count: frame.width), count: frame.height)
         case "grid_line":
             let args = try gridArguments(4)
-            let row = try args[1].number
-            var column = try args[2].number
-            guard frame.rows.indices.contains(row), (0..<frame.width).contains(column) else {
-                throw NeovimError.malformed("grid_line outside grid")
-            }
-            var highlight: Int?
-            for item in try args[3].elements() {
-                let cell = try item.elements(1)
-                if cell.count > 1 { highlight = try cell[1].number }
-                let count = try cell.count > 2 ? cell[2].number : 1
-                // Neovim 0.12.6 can end a welcome-screen line with [" ", 0, 0].
-                guard let highlight, highlight >= 0, count >= 0, count <= frame.width - column else {
-                    throw NeovimError.malformed(
-                        "invalid cell run at (\(row), \(column)), count \(count), highlight \(String(describing: highlight)), width \(frame.width)"
-                    )
-                }
-                let contents = Frame.Cell(text: try cell[0].text, highlight: highlight)
-                for index in column..<(column + count) { frame.rows[row][index] = contents }
-                column += count
-            }
+            try Self.line(&frame.rows, row: args[1].number, column: args[2].number, cells: args[3])
         case "grid_cursor_goto":
             let args = try gridArguments(3)
             let row = try args[1].number
@@ -172,7 +207,12 @@ struct LineGrid {
             }
             frame.cursor = .init(row: row, column: column)
         case "grid_scroll":
-            try scroll(gridArguments(7))
+            if let scroll = try Self.scroll(&frame.rows, gridArguments(7)) {
+                frame.appendScroll(
+                    Frame.Scroll(
+                        sequence: frame.sequence + 1, top: scroll.top, bottom: scroll.bottom, left: scroll.left,
+                        right: scroll.right, rows: scroll.rows))
+            }
         case "default_colors_set":
             let args = try tuple.elements(3)
             frame.highlights[0] = try .init(
@@ -235,6 +275,7 @@ struct LineGrid {
             }
         case "flush":
             _ = try tuple.elements()
+            if multigrid { grids.compose(into: &frame) }
             guard !frame.rows.isEmpty else { throw NeovimError.malformed("flush before grid_resize") }
             frame.cursorStyle = cursorStyles.indices.contains(modeIndex) ? cursorStyles[modeIndex] : .block
             frame.sequence += 1
@@ -258,35 +299,58 @@ struct LineGrid {
             blinkWait: try timing("blinkwait"), blinkOn: try timing("blinkon"), blinkOff: try timing("blinkoff"))
     }
 
-    private mutating func scroll(_ args: [Value]) throws {
+    /// One `grid_line` run of cells into `rows`.
+    static func line(_ rows: inout [[Frame.Cell]], row: Int, column start: Int, cells: Value) throws {
+        let width = rows.first?.count ?? 0
+        var column = start
+        guard rows.indices.contains(row), (0..<width).contains(column) else {
+            throw NeovimError.malformed("grid_line outside grid")
+        }
+        var highlight: Int?
+        for item in try cells.elements() {
+            let cell = try item.elements(1)
+            if cell.count > 1 { highlight = try cell[1].number }
+            let count = try cell.count > 2 ? cell[2].number : 1
+            // Neovim 0.12.6 can end a welcome-screen line with [" ", 0, 0].
+            guard let highlight, highlight >= 0, count >= 0, count <= width - column else {
+                throw NeovimError.malformed(
+                    "invalid cell run at (\(row), \(column)), count \(count), highlight \(String(describing: highlight)), width \(width)"
+                )
+            }
+            let contents = Frame.Cell(text: try cell[0].text, highlight: highlight)
+            for index in column..<(column + count) { rows[row][index] = contents }
+            column += count
+        }
+    }
+
+    /// One `grid_scroll` applied to `rows`. Returns it when it is vertical,
+    /// for smooth scrolling (sequence 0; the caller numbers it).
+    static func scroll(_ rows: inout [[Frame.Cell]], _ args: [Value]) throws -> Frame.Scroll? {
+        let height = rows.count
+        let width = rows.first?.count ?? 0
         let top = try args[1].number
         let bottom = try args[2].number
         let left = try args[3].number
         let right = try args[4].number
         let dy = try args[5].number
         let dx = try args[6].number
-        guard top >= 0, top < bottom, bottom <= frame.height, left >= 0, left < right, right <= frame.width,
+        guard top >= 0, top < bottom, bottom <= height, left >= 0, left < right, right <= width,
             (top - bottom...bottom - top).contains(dy), (left - right...right - left).contains(dx)
         else {
             throw NeovimError.malformed("invalid scroll rectangle")
         }
-
-        if dx == 0, dy != 0 {
-            frame.scrolls.append(
-                Frame.Scroll(sequence: frame.sequence + 1, top: top, bottom: bottom, left: left, right: right, rows: dy)
-            )
-            if frame.scrolls.count > 16 { frame.scrolls.removeFirst(frame.scrolls.count - 16) }
-        }
         // The source and destination can overlap. Neovim fills newly exposed cells with grid_line.
-        let before = frame.rows
+        let before = rows
         let columns = max(left, left - dx)..<min(right, right - dx)
         for row in max(top, top - dy)..<min(bottom, bottom - dy) {
-            if columns.count == frame.width {
-                frame.rows[row] = before[row + dy]
+            if columns.count == width {
+                rows[row] = before[row + dy]
             } else {
                 let source = (columns.lowerBound + dx)..<(columns.upperBound + dx)
-                frame.rows[row].replaceSubrange(columns, with: before[row + dy][source])
+                rows[row].replaceSubrange(columns, with: before[row + dy][source])
             }
         }
+        guard dx == 0, dy != 0 else { return nil }
+        return Frame.Scroll(sequence: 0, top: top, bottom: bottom, left: left, right: right, rows: dy)
     }
 }

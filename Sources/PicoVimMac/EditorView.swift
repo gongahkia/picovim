@@ -858,8 +858,12 @@ package final class EditorView: NSView {
 
     /// Sends a right click to Neovim, when the native menu stands aside.
     package func sendRightClick(row: Int, column: Int) {
-        _ = sendAction(.mouse(MouseInput(action: .press(.right), modifiers: "", row: row, column: column)))
-        _ = sendAction(.mouse(MouseInput(action: .release(.right), modifiers: "", row: row, column: column)))
+        guard let frame = screen?.frame else { return }
+        var pressed: Int?
+        for action in [MouseInput.Action.press(.right), .release(.right)] {
+            let input = MouseInput(action: action, modifiers: "", row: row, column: column)
+            _ = sendAction(.mouse(input.routed(in: frame, pressed: &pressed)))
+        }
     }
 
     @discardableResult
@@ -877,12 +881,15 @@ package final class EditorView: NSView {
                 action, at: point, columns: frame.width, rows: frame.height,
                 modifiers: KeyboardAdapter.modifiers(event.modifierFlags))
         else { return false }
-        guard sendAction(.mouse(input)) else {
+        guard sendAction(.mouse(input.routed(in: frame, pressed: &pressedGrid))) else {
             NSSound.beep()
             return false
         }
         return true
     }
+
+    /// Under multigrid, the grid a held button was pressed in.
+    private var pressedGrid: Int?
 
     private func press(_ button: MouseInput.Button, _ event: NSEvent) {
         guard commitComposition() else { return }
@@ -925,7 +932,11 @@ package final class EditorView: NSView {
             commitComposition()
         else { return false }
         window?.makeFirstResponder(self)
-        return sendAction(.link(text, row: input.row, column: input.column))
+        let target = frame.target(row: input.row, column: input.column)
+        return sendAction(
+            .link(
+                text, row: input.row, column: input.column, grid: target.grid, gridRow: target.row,
+                gridColumn: target.column))
     }
     package override func rightMouseDown(with event: NSEvent) {
         guard let contextClick, !demo, let frame = screen?.frame, frame.mouseEnabled,

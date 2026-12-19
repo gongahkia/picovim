@@ -70,7 +70,7 @@ struct ConfigurationTests {
             let extensions = try await editor.lua(
                 """
                 local ui = vim.api.nvim_list_uis()[1]
-                return ui.ext_multigrid or ui.ext_tabline or ui.ext_popupmenu or ui.ext_cmdline or ui.ext_messages or false
+                return (ui.ext_multigrid and not \(testMultigrid)) or ui.ext_tabline or ui.ext_popupmenu or ui.ext_cmdline or ui.ext_messages or false
                 """)
             #expect(extensions == .bool(false))
         }

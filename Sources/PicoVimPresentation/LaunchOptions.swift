@@ -314,6 +314,9 @@ package struct Preferences: Equatable, Sendable {
     /// Ease scrolled text into place instead of jumping. Off by default.
     package var smoothScroll = false
     package var cursorParticles = ParticleMode.off
+    /// Experimental: attach new windows with `ext_multigrid`, so PicoVim
+    /// composes Neovim's windows itself. `PICOVIM_MULTIGRID=1` or `0` overrides.
+    package var multigrid = false
     package var cursorDuration = 0.12
     package var cursorTrail = 0.7
     /// Which Option keys send Meta (`<M-x>`) instead of composing special
@@ -343,6 +346,15 @@ package struct Preferences: Equatable, Sendable {
 
     package enum FontWeight: String, Sendable, CaseIterable {
         case light, regular, medium, semibold, bold
+    }
+
+    /// Whether new windows use multigrid, with the environment's override.
+    package func resolvedMultigrid(_ environment: [String: String]) -> Bool {
+        switch environment["PICOVIM_MULTIGRID"] {
+        case "1"?, "true"?, "yes"?: true
+        case "0"?, "false"?, "no"?: false
+        default: multigrid
+        }
     }
 
     package var cursorMotion: CursorMotion {
@@ -406,6 +418,7 @@ package struct Preferences: Equatable, Sendable {
         }
         cursorAnimation = flag(Stored.cursorAnimation) ?? cursorAnimation
         smoothScroll = flag(Stored.smoothScroll) ?? smoothScroll
+        multigrid = flag(Stored.multigrid) ?? multigrid
         if let value = defaults.string(forKey: Stored.cursorParticles).flatMap(ParticleMode.init) {
             cursorParticles = value
         }
@@ -444,6 +457,7 @@ package struct Preferences: Equatable, Sendable {
         defaults.set(background, forKey: Stored.background)
         defaults.set(cursorAnimation, forKey: Stored.cursorAnimation)
         defaults.set(smoothScroll, forKey: Stored.smoothScroll)
+        defaults.set(multigrid, forKey: Stored.multigrid)
         defaults.set(cursorParticles.rawValue, forKey: Stored.cursorParticles)
         defaults.set(cursorDuration, forKey: Stored.cursorDuration)
         defaults.set(cursorTrail, forKey: Stored.cursorTrail)
@@ -487,6 +501,7 @@ package struct Preferences: Equatable, Sendable {
         static let background = "Background"
         static let cursorAnimation = "CursorAnimation"
         static let smoothScroll = "SmoothScroll"
+        static let multigrid = "Multigrid"
         static let cursorParticles = "CursorParticles"
         static let cursorDuration = "CursorDuration"
         static let cursorTrail = "CursorTrail"

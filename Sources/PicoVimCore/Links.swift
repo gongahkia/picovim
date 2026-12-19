@@ -4,17 +4,28 @@ extension NeovimSession {
     /// in the clicked window (or the last normal one, for a terminal or a
     /// float). A `<D-LeftMouse>` mapping of the user's wins, and a word that
     /// names no file is clicked as before.
-    package func openLink(_ text: String, row: Int, column: Int) async throws {
+    /// `grid` is where a replayed click goes under multigrid: the grid and
+    /// grid-relative cell under the pointer. nil sends it to the whole screen.
+    package func openLink(
+        _ text: String, row: Int, column: Int, grid: (id: Int, row: Int, column: Int)? = nil
+    ) async throws {
+        let target = grid ?? (0, row, column)
         try await rpc.call(
-            "nvim_exec_lua", [.string(Self.linkScript), .array([.string(text), .int(row), .int(column)])])
+            "nvim_exec_lua",
+            [
+                .string(Self.linkScript),
+                .array([
+                    .string(text), .int(row), .int(column), .int(target.id), .int(target.row), .int(target.column),
+                ]),
+            ])
     }
 
     private static let linkScript = #"""
-        local text, row, column = ...
+        local text, row, column, grid, grid_row, grid_column = ...
         local api, fn = vim.api, vim.fn
         local function click()
-          api.nvim_input_mouse('left', 'press', 'D', 0, row, column)
-          api.nvim_input_mouse('left', 'release', 'D', 0, row, column)
+          api.nvim_input_mouse('left', 'press', 'D', grid, grid_row, grid_column)
+          api.nvim_input_mouse('left', 'release', 'D', grid, grid_row, grid_column)
         end
         local mode = api.nvim_get_mode().mode:sub(1, 1)
         if fn.maparg('<D-LeftMouse>', mode == 'V' and 'x' or mode) ~= '' then return click() end

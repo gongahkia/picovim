@@ -59,9 +59,15 @@ public struct Capabilities: Sendable {
         _ = try require(Self.requiredEvents, in: "ui_events")
     }
 
-    var attachOptions: Value {
+    var attachOptions: Value { attachOptions(multigrid: false) }
+
+    func attachOptions(multigrid: Bool) -> Value {
         var options = ["ext_linegrid": Value.bool(true)]
         if uiOptions.contains("rgb") { options["rgb"] = .bool(true) }
+        if multigrid { options["ext_multigrid"] = .bool(true) }
         return .map(options)
     }
+
+    /// Whether this Neovim can send each window as its own grid.
+    public var multigrid: Bool { uiOptions.contains("ext_multigrid") }
 }

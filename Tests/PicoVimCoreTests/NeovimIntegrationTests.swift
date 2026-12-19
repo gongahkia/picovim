@@ -50,7 +50,7 @@ struct NeovimIntegrationTests {
     @Test func normalConfigSeesAttachedUIAndMappedInputChangesBufferAndCursor() async throws {
         let config = """
             local ui = vim.api.nvim_list_uis()[1]
-            if ui and ui.ext_linegrid and not ui.ext_multigrid and not ui.ext_tabline then
+            if ui and ui.ext_linegrid and (\(testMultigrid) or not ui.ext_multigrid) and not ui.ext_tabline then
               vim.keymap.set('n', '<F6>', 'iMapped by Lua<Esc>')
             end
             """

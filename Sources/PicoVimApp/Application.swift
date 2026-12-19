@@ -336,6 +336,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         }
         result.executable = preferences.executable(windowEnvironment)
         result.windowTabs = preferences.windowTabs && options.mode == .normal
+        result.multigrid = options.mode == .normal && preferences.resolvedMultigrid(windowEnvironment)
         if let environment {
             result.environment = { environment }
         } else if needsShellEnvironment {
