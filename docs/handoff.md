@@ -180,9 +180,10 @@ Built: to-do items 3 to 23, 25 to 27 and 29 of the [running to-do](native-ui.md#
 
 **Next, in order.**
 
-1. **24, the rest:** a gutter lightbulb when code actions exist. It needs a `textDocument/codeAction` probe on CursorHold, which costs a request per pause, so measure it first.
-2. **28, 30–32.**
-3. **The owner's own checks** in [manual checks](manual-checks.md), with their real configuration.
+1. **Attribute Neovim's growth in the soak**, deferred until the owner is away from the Mac (the app's run opens a window). Run both for 30 minutes at once and compare the "MiB per 100 cycles" lines: `Scripts/soak-macos --plugins .toolchain/plugins --minutes 30` and the same with `--terminal`. Similar growth means Neovim and its plugins; faster growth in the app means PicoVim's observers.
+2. **24, the rest:** a gutter lightbulb when code actions exist. It needs a `textDocument/codeAction` probe on CursorHold, which costs a request per pause, so measure it first.
+3. **28, 30–32.**
+4. **The owner's own checks** in [manual checks](manual-checks.md), with their real configuration.
 
 **Each item ends with the same steps:**
 - its switch in Settings ▸ Native UI;
