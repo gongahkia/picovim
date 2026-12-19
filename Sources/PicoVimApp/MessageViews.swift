@@ -151,7 +151,8 @@ final class ExternalScreenPresenter {
     }
 
     /// A banner when a command the user ran finishes while PicoVim is in
-    /// the background, at least ten seconds after they ran it.
+    /// the background, at least ten seconds after they ran it. Where macOS
+    /// does not allow PicoVim's notifications, the Dock icon bounces once.
     private func notifyIfAway(_ messages: [ExternalMessage]) {
         guard !NSApp.isActive, let submitted, Date().timeIntervalSince(submitted) >= 10,
             Bundle.main.bundleURL.pathExtension == "app"
@@ -164,7 +165,12 @@ final class ExternalScreenPresenter {
         let identifier = UUID().uuidString
         Task {
             let center = UNUserNotificationCenter.current()
-            guard (try? await center.requestAuthorization(options: [.alert])) == true else { return }
+            // macOS refuses banners to an app it does not allow, such as an
+            // ad-hoc signed build: bounce the Dock icon once instead.
+            guard (try? await center.requestAuthorization(options: [.alert])) == true else {
+                NSApp.requestUserAttention(.informationalRequest)
+                return
+            }
             try? await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
         }
     }
@@ -248,12 +254,16 @@ final class MessageBubble: NSView {
     private var inset: CGSize { compact ? CGSize(width: 8, height: 3) : CGSize(width: 12, height: 8) }
 
     func fitting(maxWidth: CGFloat) -> CGSize {
-        label.preferredMaxLayoutWidth = maxWidth - inset.width * 2
-        let size = label.attributedStringValue.boundingRect(
-            with: CGSize(width: maxWidth - inset.width * 2, height: 2000),
-            options: [.usesLineFragmentOrigin, .usesFontLeading]
-        ).size
-        return CGSize(width: ceil(size.width) + inset.width * 2 + 4, height: ceil(size.height) + inset.height * 2)
+        let width = maxWidth - inset.width * 2
+        label.preferredMaxLayoutWidth = width
+        // The field's own cell, which wraps with its padding: measuring the
+        // string alone wrapped later than the field does and cut off the
+        // last line of a long message.
+        let size =
+            label.cell?.cellSize(forBounds: CGRect(x: 0, y: 0, width: width, height: 2000))
+            ?? label.intrinsicContentSize
+        return CGSize(
+            width: ceil(min(size.width, width)) + inset.width * 2, height: ceil(size.height) + inset.height * 2)
     }
 
     override func layout() {
