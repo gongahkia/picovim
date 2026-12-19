@@ -6,12 +6,98 @@ import Foundation
     import Glibc
 #endif
 
+/// The other end of the RPC channel: a child `nvim --embed`, or a socket to
+/// a Neovim that is already running (`process` is nil then).
 struct EmbeddedProcess {
-    let process = Process()
+    let process: Process?
     let channel: FileHandle
     let diagnostics: FileHandle
 
+    /// Connects to `nvim --listen ADDRESS`: a Unix socket path, or `host:port`.
+    init(connectingTo address: String) throws {
+        let fd: Int32
+        if let (host, port) = Self.tcp(address) {
+            var hints = addrinfo()
+            hints.ai_socktype = SOCK_STREAM
+            var list: UnsafeMutablePointer<addrinfo>?
+            let status = getaddrinfo(host, port, &hints, &list)
+            guard status == 0, let first = list else {
+                throw NeovimError.transport("Cannot resolve \(host): \(String(cString: gai_strerror(status)))")
+            }
+            defer { freeaddrinfo(list) }
+            var connected: Int32 = -1
+            var failure = ECONNREFUSED
+            var entry: UnsafeMutablePointer<addrinfo>? = first
+            while let current = entry, connected < 0 {
+                let candidate = socket(
+                    current.pointee.ai_family, current.pointee.ai_socktype, current.pointee.ai_protocol)
+                if candidate >= 0, Darwin.connect(candidate, current.pointee.ai_addr, current.pointee.ai_addrlen) == 0 {
+                    connected = candidate
+                } else {
+                    failure = errno
+                    if candidate >= 0 { Darwin.close(candidate) }
+                }
+                entry = current.pointee.ai_next
+            }
+            guard connected >= 0 else {
+                throw NeovimError.transport("Cannot connect to \(address): \(String(cString: strerror(failure)))")
+            }
+            fd = connected
+        } else {
+            let path = (address as NSString).expandingTildeInPath
+            var socketAddress = sockaddr_un()
+            socketAddress.sun_family = sa_family_t(AF_UNIX)
+            let bytes = Array(path.utf8)
+            let capacity = MemoryLayout.size(ofValue: socketAddress.sun_path)
+            guard bytes.count < capacity else { throw NeovimError.transport("Socket path is too long: \(path)") }
+            withUnsafeMutableBytes(of: &socketAddress.sun_path) { raw in
+                raw.copyBytes(from: bytes)
+                raw[bytes.count] = 0
+            }
+            let candidate = socket(AF_UNIX, SOCK_STREAM, 0)
+            guard candidate >= 0 else { throw Self.systemError() }
+            let result = withUnsafePointer(to: &socketAddress) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    Darwin.connect(candidate, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+                }
+            }
+            guard result == 0 else {
+                let failure = errno
+                Darwin.close(candidate)
+                throw NeovimError.transport("Cannot connect to \(path): \(String(cString: strerror(failure)))")
+            }
+            fd = candidate
+        }
+        var enabled: Int32 = 1
+        _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout<Int32>.size))
+        _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
+        channel = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        // No stderr from a server: a pipe whose writer is already closed.
+        let errors = Pipe()
+        try? errors.fileHandleForWriting.close()
+        diagnostics = errors.fileHandleForReading
+        for handle in [channel, diagnostics] {
+            let flags = fcntl(handle.fileDescriptor, F_GETFL)
+            guard flags != -1, fcntl(handle.fileDescriptor, F_SETFL, flags | O_NONBLOCK) != -1 else {
+                throw Self.systemError()
+            }
+        }
+        process = nil
+    }
+
+    /// `host:port`, `[v6]:port` or `:port` (localhost). A path is a socket.
+    static func tcp(_ address: String) -> (host: String, port: String)? {
+        guard !address.contains("/"), let colon = address.lastIndex(of: ":") else { return nil }
+        let port = String(address[address.index(after: colon)...])
+        guard !port.isEmpty, port.allSatisfy(\.isNumber) else { return nil }
+        var host = String(address[..<colon])
+        if host.hasPrefix("["), host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
+        return (host.isEmpty ? "localhost" : host, port)
+    }
+
     init(executable: URL, arguments: [String] = [], environment: [String: String], directory: URL?) throws {
+        let process = Process()
+        self.process = process
         // A private duplex pair gives the child ordinary stdin/stdout and lets
         // the parent suppress SIGPIPE locally without changing app signal handlers.
         var descriptors: [Int32] = [-1, -1]
@@ -50,6 +136,7 @@ struct EmbeddedProcess {
     }
 
     func run() throws {
+        guard let process else { return }
         defer { try? (process.standardInput as? FileHandle)?.close() }
         // Dispatch workers can pass a blocked SIGTERM to the launch thread.
         // Give the child a normal signal mask without changing process-wide handlers.

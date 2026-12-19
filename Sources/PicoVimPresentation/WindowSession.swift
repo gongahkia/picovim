@@ -938,11 +938,16 @@ package final class WindowSession {
         guard let editor, !delivering, actions.isEmpty, closeTask == nil else { return }
         closeTask = Task { [weak self] in
             do {
-                if try await editor.awaitingPromptInput() {
+                if !editor.remote, try await editor.awaitingPromptInput() {
                     if !Task.isCancelled { self?.resume(.closeRequiresInput) }
                     return
                 }
-                try await editor.shutdown()
+                if editor.remote {
+                    // Closing the window leaves a server it attached to running.
+                    try await editor.detach()
+                } else {
+                    try await editor.shutdown()
+                }
                 self?.finish(nil)
             } catch {
                 guard let self, !Task.isCancelled, !self.finishIfExited(error) else { return }

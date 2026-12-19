@@ -80,6 +80,19 @@ final class RPCConnection: @unchecked Sendable {
         return connection
     }
 
+    /// Attaches to a Neovim already listening at `address`.
+    static func connect(address: String, timeout: TimeInterval) async throws -> RPCConnection {
+        let child = try await withCheckedThrowingContinuation { continuation in
+            // connect(2) blocks; keep it off the cooperative pool.
+            Thread.detachNewThread {
+                continuation.resume(with: Result { try EmbeddedProcess(connectingTo: address) })
+            }
+        }
+        let connection = try RPCConnection(child: child, timeout: timeout)
+        try connection.run()
+        return connection
+    }
+
     private init(child: EmbeddedProcess, timeout: TimeInterval) throws {
         self.child = child
         self.timeout = timeout
@@ -91,8 +104,23 @@ final class RPCConnection: @unchecked Sendable {
 
     private func run() throws {
         try queue.sync {
-            collected.enter()
-            child.process.terminationHandler = { [weak self, collected] process in
+            if let process = child.process {
+                try runProcess(process)
+            }
+            for handle in [child.channel, child.diagnostics] {
+                let source = DispatchSource.makeReadSource(fileDescriptor: handle.fileDescriptor, queue: queue)
+                source.setEventHandler { [weak self] in self?.read(handle) }
+                source.setCancelHandler { try? handle.close() }
+                readers[ObjectIdentifier(handle)] = source
+                source.activate()
+            }
+        }
+    }
+
+    private func runProcess(_ process: Process) throws {
+        collected.enter()
+        do {
+            process.terminationHandler = { [weak self, collected] process in
                 #if os(Linux)
                     EmbeddedProcess.releaseRunLoop(of: process)
                 #endif
@@ -105,13 +133,6 @@ final class RPCConnection: @unchecked Sendable {
             } catch {
                 collected.leave()
                 throw error
-            }
-            for handle in [child.channel, child.diagnostics] {
-                let source = DispatchSource.makeReadSource(fileDescriptor: handle.fileDescriptor, queue: queue)
-                source.setEventHandler { [weak self] in self?.read(handle) }
-                source.setCancelHandler { try? handle.close() }
-                readers[ObjectIdentifier(handle)] = source
-                source.activate()
             }
         }
     }
@@ -147,8 +168,7 @@ final class RPCConnection: @unchecked Sendable {
                     // Only the disposable test/probe path can escalate a
                     // failed :qall!. Never use this on an application close.
                     queue.sync {
-                        let process = child.process
-                        if process.isRunning && process.processIdentifier > 1 {
+                        if let process = child.process, process.isRunning && process.processIdentifier > 1 {
                             _ = kill(process.processIdentifier, SIGKILL)
                         }
                     }
@@ -192,14 +212,14 @@ final class RPCConnection: @unchecked Sendable {
     private func expireRequests() {
         guard terminal == nil else { return }
         if channel != .open {
-            if !child.process.isRunning {
-                didExit()
+            if !(child.process?.isRunning ?? false) {
+                child.process == nil ? finish(nil) : didExit()
             } else if channel == .awaitingExit {
                 // Foundation can still report a child as running while it is
                 // awaiting collection. Preserve the eventual status and bound
                 // cleanup if the disconnected peer ignores termination.
                 channel = .terminating
-                child.process.terminate()
+                child.process?.terminate()
                 timer.schedule(deadline: .now() + timeout)
             } else {
                 finish(Self.disconnect)
@@ -251,6 +271,11 @@ final class RPCConnection: @unchecked Sendable {
     // when there was no outstanding RPC to arm the deadline timer.
     private func awaitExit() {
         guard channel == .open else { return }
+        // A server closing the connection is the end; there is no exit status.
+        if child.process == nil {
+            finish(nil)
+            return
+        }
         channel = .awaitingExit
         writer?.cancel()
         writer = nil
@@ -330,8 +355,9 @@ final class RPCConnection: @unchecked Sendable {
         for handle in [child.channel, child.diagnostics] {
             read(handle, draining: true)
         }
-        let status = child.process.terminationStatus
-        let signaled = child.process.terminationReason == .uncaughtSignal
+        guard let process = child.process else { return }
+        let status = process.terminationStatus
+        let signaled = process.terminationReason == .uncaughtSignal
         if channel == .terminating && signaled && status == SIGTERM {
             finish(Self.disconnect)
         } else if status != 0 || signaled {
@@ -370,6 +396,6 @@ final class RPCConnection: @unchecked Sendable {
         workspaceSink.finish()
         titleSink.finish()
         noticeSink.finish()
-        if channel != .terminating && child.process.isRunning { child.process.terminate() }
+        if channel != .terminating, let process = child.process, process.isRunning { process.terminate() }
     }
 }

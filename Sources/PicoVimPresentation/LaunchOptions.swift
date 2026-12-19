@@ -44,6 +44,8 @@ package struct LaunchOptions: Equatable, Sendable {
     /// The configuration Neovim loads, as `NVIM_APPNAME`: `~/.config/<profile>`.
     /// nil keeps the environment's own.
     package var profile: String?
+    /// Attach to a Neovim already listening here instead of starting one.
+    package var server: String?
 
     package init() {}
 
@@ -65,6 +67,8 @@ package struct LaunchOptions: Equatable, Sendable {
           -f, --wait            Wait until the window closes (for git and other tools)
           --cwd DIR             Start Neovim in DIR
           --profile NAME        Load the configuration in ~/.config/NAME (NVIM_APPNAME)
+          --server ADDRESS      Attach to a running Neovim (nvim --listen ADDRESS): a socket or host:port.
+                                Closing the window leaves it running
           --tabs                Native workspace bar and file strips
           --workspaces          Native workspace bar only
           --no-tabs             Neovim's own tabline
@@ -114,6 +118,11 @@ package struct LaunchOptions: Equatable, Sendable {
             case "--launcher": options.launcher = true
             case "--service": options.service = true
             case "-h", "--help": options.help = true
+            case "--server":
+                let value = try next(argument)
+                guard !value.isEmpty, !value.contains("\0") else { throw Failure("--server needs an address") }
+                options.server =
+                    value.hasPrefix("~") || value.contains(":") ? value : absolute(value, in: workingDirectory)
             case "--profile":
                 let value = try next(argument)
                 guard validProfile(value) else { throw Failure("--profile needs a folder name, such as nvim-minimal") }
@@ -139,6 +148,12 @@ package struct LaunchOptions: Equatable, Sendable {
         }
         // Neovim accepts at most ten +cmd and -c arguments together.
         guard commands <= 10 else { throw Failure("Neovim accepts at most 10 startup commands") }
+        if options.server != nil,
+            !options.files.isEmpty || !options.editorOptions.isEmpty || options.profile != nil
+                || options.mode != .normal
+        {
+            throw Failure("--server attaches to a Neovim as it is: open files and set options inside it")
+        }
         if options.mode != .normal && !(options.files.isEmpty && options.editorOptions.isEmpty) {
             throw Failure("--demo and --smoke use their own disposable files")
         }
@@ -184,8 +199,10 @@ package struct LaunchOptions: Equatable, Sendable {
     /// A command line with the same meaning in any working directory.
     package var forwarded: [String] {
         var result: [String] = []
-        if let directory { result += ["--cwd", directory] }
+        // An attached Neovim keeps its own directory.
+        if let directory, server == nil { result += ["--cwd", directory] }
         if let profile { result += ["--profile", profile] }
+        if let server { result += ["--server", server] }
         switch tabs {
         case .tabs?: result.append("--tabs")
         case .workspaces?: result.append("--workspaces")
@@ -209,7 +226,8 @@ package struct LaunchOptions: Equatable, Sendable {
     /// folder (an argument or the terminal's working directory) with no files
     /// and no options for Neovim, such as -c or +cmd. nil otherwise.
     package var sessionFolder: String? {
-        guard mode == .normal, profile == nil, editorOptions.isEmpty, let directory, Self.directoryExists(directory)
+        guard mode == .normal, profile == nil, server == nil, editorOptions.isEmpty, let directory,
+            Self.directoryExists(directory)
         else { return nil }
         let folder = (directory as NSString).standardizingPath
         let only = files.map { ($0 as NSString).standardizingPath }

@@ -78,6 +78,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     private var pendingOpens: [String] = []
     private var pendingLinks: [OpenURL] = []
     private let profilesMenu = NSMenu(title: "New Window With Profile")
+    private let serversMenu = NSMenu(title: "Connect to Neovim")
     private let services = ServicesProvider()
     private var handledRequests = Set<String>()
     private var requestObserver: NSObjectProtocol?
@@ -132,6 +133,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     func menuNeedsUpdate(_ menu: NSMenu) {
         if menu === profilesMenu {
             listProfiles(in: menu)
+            return
+        }
+        if menu === serversMenu {
+            listServers(in: menu)
             return
         }
         menu.removeAllItems()
@@ -584,6 +589,56 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         note.isEnabled = false
     }
 
+    /// File ▸ Connect to Neovim: Neovims running on this Mac, then an address.
+    private func listServers(in menu: NSMenu) {
+        menu.removeAllItems()
+        let servers = runningServers()
+        if servers.isEmpty {
+            menu.addItem(withTitle: "No Neovim Running on This Mac", action: nil, keyEquivalent: "").isEnabled = false
+        }
+        for server in servers {
+            let place = server.directory.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? "nvim"
+            let item = menu.addItem(
+                withTitle: "\(place) — process \(server.pid)", action: #selector(connectServer(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = server.address
+            item.toolTip = server.address
+        }
+        menu.addItem(.separator())
+        let other = menu.addItem(withTitle: "Address…", action: #selector(connectServer(_:)), keyEquivalent: "")
+        other.target = self
+    }
+
+    @objc func connectServer(_ sender: NSMenuItem) {
+        guard let address = (sender.representedObject as? String) ?? askServerAddress() else { return }
+        var options = LaunchOptions()
+        options.server = address
+        openWindow(configuration(options))
+    }
+
+    private static let lastServer = "LastServerAddress"
+
+    private func askServerAddress() -> String? {
+        let alert = NSAlert()
+        alert.messageText = "Connect to Neovim"
+        alert.informativeText =
+            "Start Neovim with nvim --listen ADDRESS, then enter the same address: a socket path, or host:port. "
+            + "For another computer, forward a port with ssh -L rather than listening on a public address. "
+            + "Closing the window leaves Neovim running."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
+        field.placeholderString = "~/.cache/nvim/server.sock or localhost:6666"
+        field.stringValue = UserDefaults.standard.string(forKey: Self.lastServer) ?? ""
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Connect")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        let address = field.stringValue.trimmingCharacters(in: .whitespaces)
+        guard !address.isEmpty else { return nil }
+        UserDefaults.standard.set(address, forKey: Self.lastServer)
+        return address
+    }
+
     @objc func newProfileWindow(_ sender: NSMenuItem) {
         var options = LaunchOptions()
         options.profile = sender.representedObject as? String
@@ -754,7 +809,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(newWindow(_:)), #selector(newProfileWindow(_:)): !isolated && launched
+        case #selector(newWindow(_:)), #selector(newProfileWindow(_:)), #selector(connectServer(_:)):
+            !isolated && launched
         case #selector(zoomIn(_:)), #selector(zoomOut(_:)), #selector(actualSize(_:)): frontEditor != nil
         case #selector(clearRecent(_:)): !NSDocumentController.shared.recentDocumentURLs.isEmpty
         case #selector(toggleFrameTimes(_:)):
@@ -836,6 +892,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         item(file, "New Window", #selector(newWindow(_:)), "n", [.command, .shift], target: self)
         profilesMenu.delegate = self
         file.addItem(withTitle: "New Window With Profile", action: nil, keyEquivalent: "").submenu = profilesMenu
+        serversMenu.delegate = self
+        file.addItem(withTitle: "Connect to Neovim", action: nil, keyEquivalent: "").submenu = serversMenu
         command(file, "New Buffer", .new)
         command(file, "Open…", .open)
         if preferences.nativeSurfaces.contains(.goToFile) {

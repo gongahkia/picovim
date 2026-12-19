@@ -146,6 +146,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             let files = configuration.options.files
             window.title = files.count == 1 ? (files[0] as NSString).lastPathComponent : "PicoVim"
             window.subtitle = Self.abbreviate(launchDirectory.path)
+            if let server = configuration.options.server { window.subtitle = "Attached · \(Self.abbreviate(server))" }
             if let profile = configuration.options.profile { window.subtitle = "\(profile) · \(window.subtitle)" }
         }
         window.titlebarAppearsTransparent = true
@@ -304,6 +305,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         window.title = neovimTitle.isEmpty ? name : neovimTitle
         if let profile = configuration.options.profile { window.subtitle = "\(profile) · \(window.subtitle)" }
+        if configuration.options.server != nil { window.subtitle = "Attached · \(window.subtitle)" }
     }
 
     static func abbreviate(_ path: String) -> String {
@@ -333,6 +335,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             // Start Neovim now, off the main thread, so it boots while the
             // window draws its first frame instead of after it.
             let pending = Task.detached(priority: .userInitiated) {
+                if let server = configuration.options.server {
+                    return try await NeovimSession.connect(
+                        address: server, width: size.columns, height: size.rows)
+                }
                 var environment = await configuration.environment()
                 if let profile = configuration.options.profile { environment["NVIM_APPNAME"] = profile }
                 LaunchTrace.mark("environment ready")

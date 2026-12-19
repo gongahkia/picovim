@@ -8,9 +8,13 @@ public final class NeovimSession: Sendable {
     public var bufferEvents: AsyncThrowingStream<BufferEvent, Error> { rpc.bufferEvents }
     let rpc: RPCConnection
 
-    private init(rpc: RPCConnection, capabilities: Capabilities) {
+    /// Attached to a Neovim it did not start (`connect`).
+    public let remote: Bool
+
+    private init(rpc: RPCConnection, capabilities: Capabilities, remote: Bool = false) {
         self.rpc = rpc
         self.capabilities = capabilities
+        self.remote = remote
     }
 
     /// Returns after UI attachment, so even a blocking startup prompt can receive input.
@@ -47,6 +51,32 @@ public final class NeovimSession: Sendable {
             await rpc.abortAndCollect(disposable: false)
             throw error
         }
+    }
+
+    /// Attaches to a Neovim that is already running with `--listen ADDRESS`
+    /// (or the address in its `v:servername`): a Unix socket path, or
+    /// `host:port` such as an SSH tunnel's local end. The window detaches
+    /// rather than quitting it; `:qa` in the window still quits the server.
+    public static func connect(
+        address: String, width: Int = 80, height: Int = 24, requestTimeout: TimeInterval = 5
+    ) async throws -> NeovimSession {
+        try LineGrid.validateSize(width: width, height: height)
+        guard !address.isEmpty, !address.contains("\0") else { throw NeovimError.transport("No server address") }
+        let rpc = try await RPCConnection.connect(address: address, timeout: requestTimeout)
+        do {
+            let capabilities = try await Capabilities(rpc.call("nvim_get_api_info"))
+            try await rpc.attach(capabilities, width: width, height: height)
+            return NeovimSession(rpc: rpc, capabilities: capabilities, remote: true)
+        } catch {
+            rpc.abort()
+            throw error
+        }
+    }
+
+    /// Leaves a connected Neovim running: detaches this UI and closes the socket.
+    public func detach() async throws {
+        _ = try? await rpc.call("nvim_ui_detach")
+        rpc.abort()
     }
 
     static func resolveExecutable(_ executable: URL?, environment: [String: String]) throws -> URL {
