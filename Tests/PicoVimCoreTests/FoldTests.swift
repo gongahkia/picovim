@@ -53,9 +53,18 @@ struct FoldTests {
             try await editor.toggleFold(window: window, line: 4, recursive: false)
             snapshot = try await nextFolds(&notices, "opened") { folds($0).count == 3 }
 
-            // Recursive close and open, as zC and zO.
+            // Recursive close reaches the inner fold too, which starts on a
+            // later line, so a plain open leaves the inner one closed.
             try await editor.toggleFold(window: window, line: 4, recursive: true)
             _ = try await nextFolds(&notices, "closed all") { folds($0).contains { $0.line == 4 && $0.closed } }
+            try await editor.toggleFold(window: window, line: 4, recursive: false)
+            snapshot = try await nextFolds(&notices, "inner still closed") {
+                folds($0).contains { $0.line == 5 && $0.closed }
+            }
+            #expect(folds(snapshot).first { $0.line == 4 }?.closed == false)
+            // Recursive open from a closed outer fold opens the inner one too.
+            try await editor.toggleFold(window: window, line: 4, recursive: false)
+            _ = try await nextFolds(&notices, "outer closed") { folds($0).contains { $0.line == 4 && $0.closed } }
             try await editor.toggleFold(window: window, line: 4, recursive: true)
             _ = try await nextFolds(&notices, "opened all") { folds($0).count == 3 }
             #expect(try await editor.lua("return vim.fn.foldclosed(5)") == .int(-1))

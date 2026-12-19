@@ -95,11 +95,18 @@ extension NeovimSession {
                     if not vim.api.nvim_win_is_valid(window) then return end
                     vim.api.nvim_win_call(window, function()
                       if line < 1 or line > vim.fn.line('$') then return end
-                      local bang = recursive and '!' or ''
+                      -- Recursive acts on every fold in the clicked fold's lines,
+                      -- not only those containing the line as zC and zO do.
                       if vim.fn.foldclosed(line) ~= -1 then
-                        vim.cmd(line .. 'foldopen' .. bang)
-                      else
-                        pcall(vim.cmd, line .. 'foldclose' .. bang)
+                        if recursive then
+                          vim.cmd(line .. ',' .. vim.fn.foldclosedend(line) .. 'foldopen!')
+                        else
+                          vim.cmd(line .. 'foldopen')
+                        end
+                      elseif pcall(vim.cmd, line .. 'foldclose') and recursive then
+                        local last = vim.fn.foldclosedend(line)
+                        vim.cmd(line .. 'foldopen')
+                        vim.cmd(line .. ',' .. last .. 'foldclose!')
                       end
                     end)
                     """), .array([.int(window), .int(line), .bool(recursive)]),
