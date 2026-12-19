@@ -103,6 +103,15 @@ The Mac renderer handles common `guifont` names and point sizes. Full option esc
 
 - **17 December 2026: the command line and messages may be taken, by choice.** The owner relaxed the rule against protocol takeover for `ext_cmdline` and `ext_messages` ([running to-do](native-ui.md#running-to-do-17-december-2026) items 21–23), on condition that PicoVim stands aside for noice. Three switches start off, because they change how every command, message and prompt looks. PicoVim also stands aside for Neovim's own ui2, which takes the same events. Answers to dialogs go to Neovim as the typed key, so Neovim keeps the prompt logic.
 
+## Features from other Neovim apps (19 December 2026)
+
+The owner asked for PicoVim to cover what Neovide, VimR, Veil and Nvmm offer, on top of its native plugin panels. Batches 1 and 2 were built. For batch 3 the owner decided:
+
+- **Multigrid: start now.** Window animations, float shadows and blur and a scrollbar per window need `ext_multigrid`, which this log deferred at M0 and M4 because it moves window positioning, float anchors, z-order, message placement and input routing into PicoVim. The owner accepted that cost. It is built behind a switch, keeping the single composed grid as the default and as the compatibility path (as Neovide keeps `--no-multigrid`), until the native panels that read grid 1 geometry (file strips, scrollbars, folds, which-key and picker placement) are checked against it.
+- **Automatic updates: not until releases are published.** Sparkle needs a signed, notarized build and a hosted feed; while PicoVim is built from source, updating stays `git pull` and rebuild.
+- **Native macOS window tabs: as an option.** PicoVim's own tab bar and file strips stay the default.
+- **Cursor particle effects: opt-in**, off by default.
+
 ## Design research
 
 - [Nvmm](https://github.com/sfsam/Nvmm) illustrates native presentation, a helper CLI and buffer-oriented workflows. Preserve distinct workspace and file controls in PicoVim.
