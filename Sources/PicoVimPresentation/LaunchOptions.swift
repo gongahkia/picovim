@@ -319,6 +319,8 @@ package struct Preferences: Equatable, Sendable {
     package var multigrid = false
     /// Shadows under floating windows; they need `multigrid`.
     package var floatShadows = true
+    /// Blur behind see-through floats; it needs `multigrid`.
+    package var floatBlur = true
     /// Window animations; they need `multigrid`.
     package var windowAnimations = true
     package var cursorDuration = 0.12
@@ -425,6 +427,7 @@ package struct Preferences: Equatable, Sendable {
         multigrid = flag(Stored.multigrid) ?? multigrid
         floatShadows = flag(Stored.floatShadows) ?? floatShadows
         windowAnimations = flag(Stored.windowAnimations) ?? windowAnimations
+        floatBlur = flag(Stored.floatBlur) ?? floatBlur
         if let value = defaults.string(forKey: Stored.cursorParticles).flatMap(ParticleMode.init) {
             cursorParticles = value
         }
@@ -466,6 +469,7 @@ package struct Preferences: Equatable, Sendable {
         defaults.set(multigrid, forKey: Stored.multigrid)
         defaults.set(floatShadows, forKey: Stored.floatShadows)
         defaults.set(windowAnimations, forKey: Stored.windowAnimations)
+        defaults.set(floatBlur, forKey: Stored.floatBlur)
         defaults.set(cursorParticles.rawValue, forKey: Stored.cursorParticles)
         defaults.set(cursorDuration, forKey: Stored.cursorDuration)
         defaults.set(cursorTrail, forKey: Stored.cursorTrail)
@@ -512,6 +516,7 @@ package struct Preferences: Equatable, Sendable {
         static let multigrid = "Multigrid"
         static let floatShadows = "FloatShadows"
         static let windowAnimations = "WindowAnimations"
+        static let floatBlur = "FloatBlur"
         static let cursorParticles = "CursorParticles"
         static let cursorDuration = "CursorDuration"
         static let cursorTrail = "CursorTrail"

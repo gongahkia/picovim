@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import CoreText
 import PicoVimCore
 import PicoVimPresentation
@@ -252,6 +253,77 @@ package final class EditorView: NSView {
     /// multigrid says they are.
     package var floatShadows = false {
         didSet { if floatShadows != oldValue { needsDisplay = true } }
+    }
+
+    /// Settings ▸ Blur behind see-through floats: under multigrid, a float
+    /// with 'winblend' or 'pumblend' shows what is beneath it blurred, under
+    /// its tinted background and crisp text, as Neovide's floating blur.
+    package var floatBlur = false {
+        didSet { if floatBlur != oldValue { needsDisplay = true } }
+    }
+    private lazy var blurContext = CIContext(options: [.cacheIntermediates: false])
+
+    private func drawFloatBlur(_ screen: Screen, context: CGContext, focused: Bool) {
+        guard floatBlur, !screen.frame.underlays.isEmpty else { return }
+        let geometry = renderer.geometry
+        let frame = screen.frame
+        let radius = geometry.cell.height * 0.22
+        let floats = frame.layers.reversed().filter(\.floating)
+        for underlay in frame.underlays {
+            let rect = cellsRect(row: underlay.row, column: underlay.column, width: underlay.width)
+                .union(
+                    cellsRect(row: underlay.row + underlay.height - 1, column: underlay.column, width: underlay.width)
+                ).intersection(bounds)
+            guard !rect.isEmpty, rect.intersects(context.boundingBoxOfClipPath) else { continue }
+            let under = Screen(
+                frame.replacing(underlay.beneath, row: underlay.row, column: underlay.column), palette: screen.palette)
+            guard let image = blurredImage(under, rect: rect.insetBy(dx: -radius * 2, dy: -radius * 2), radius: radius)
+            else { continue }
+            context.saveGState()
+            context.clip(to: rect)
+            // The view is flipped; images draw bottom-up.
+            let padded = rect.insetBy(dx: -radius * 2, dy: -radius * 2)
+            context.translateBy(x: 0, y: padded.minY + padded.maxY)
+            context.scaleBy(x: 1, y: -1)
+            context.draw(image, in: padded)
+            context.restoreGState()
+            let own = Screen(
+                frame.replacing(underlay.own, row: underlay.row, column: underlay.column), palette: screen.palette)
+            renderer.draw(
+                own, in: context, bounds: rect, focused: focused, layout: fileLayout, cursor: false,
+                tint: CGFloat(100 - underlay.blend) / 100)
+            // Floats stacked above this one go back on top.
+            guard let index = floats.firstIndex(where: { $0.grid == underlay.grid }) else { continue }
+            for above in floats[(index + 1)...] {
+                let top = cellsRect(row: above.row, column: above.column, width: above.width)
+                    .union(cellsRect(row: above.row + above.height - 1, column: above.column, width: above.width))
+                    .intersection(rect)
+                guard !top.isEmpty else { continue }
+                renderer.draw(screen, in: context, bounds: top, focused: focused, layout: fileLayout, cursor: false)
+            }
+        }
+    }
+
+    /// `screen` drawn over `rect` offscreen and blurred, for drawing at `rect`.
+    private func blurredImage(_ screen: Screen, rect: CGRect, radius: CGFloat) -> CGImage? {
+        let scale = renderer.geometry.scale
+        let width = Int((rect.width * scale).rounded(.up))
+        let height = Int((rect.height * scale).rounded(.up))
+        guard width > 0, height > 0,
+            let offscreen = CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        offscreen.translateBy(x: 0, y: CGFloat(height))
+        offscreen.scaleBy(x: scale, y: -scale)
+        offscreen.translateBy(x: -rect.minX, y: -rect.minY)
+        renderer.draw(screen, in: offscreen, bounds: rect, focused: false, layout: fileLayout, cursor: false)
+        guard let sharp = offscreen.makeImage() else { return nil }
+        let input = CIImage(cgImage: sharp)
+        let blurred = input.clampedToExtent().applyingGaussianBlur(sigma: Double(radius * scale)).cropped(
+            to: input.extent)
+        return blurContext.createCGImage(blurred, from: input.extent)
     }
 
     private func drawFloatShadows(_ screen: Screen, context: CGContext) {
@@ -1115,6 +1187,7 @@ package final class EditorView: NSView {
             renderer.draw(screen, in: context, bounds: bounds, focused: focused, layout: fileLayout, cursor: false)
             drawScrollAnimation(screen, context: context, focused: focused)
             drawWindowMotion(screen, context: context, focused: focused)
+            drawFloatBlur(screen, context: context, focused: focused)
             drawFloatShadows(screen, context: context)
             drawnCursor = .null
             if cursorVisible || !focused, screen.cursor != nil {

@@ -53,8 +53,10 @@ package final class GridRenderer {
     /// edges vacated by an old grid during a live resize.
     package func draw(
         _ screen: Screen, in context: CGContext, bounds: CGRect, focused: Bool, layout: FileStripLayout? = nil,
-        cursor drawsCursor: Bool = true
+        cursor drawsCursor: Bool = true, tint: CGFloat = 1
     ) {
+        backgroundTint = tint
+        defer { backgroundTint = 1 }
         let matrix = context.textMatrix
         let position = context.textPosition
         context.saveGState()
@@ -65,7 +67,10 @@ package final class GridRenderer {
         }
         context.clip(to: bounds)
         let background = screen.palette.normal.background
-        if let clear = clearBackground {
+        if tint < 1 {
+            // Over something already drawn: each cell tints it once, below.
+            context.setFillColor(CGColor(gray: 0, alpha: 0))
+        } else if let clear = clearBackground {
             // A translucent window: the Normal colour only where Neovim set none.
             context.clear(bounds)
             context.setFillColor(clear)
@@ -89,6 +94,9 @@ package final class GridRenderer {
         }
     }
 
+    /// Below 1 while drawing over a blur: cell backgrounds at that opacity.
+    private var backgroundTint: CGFloat = 1
+
     /// Set for a translucent window: the colour drawn where a cell uses the
     /// default background. Cells with their own colour stay opaque.
     package var clearBackground: CGColor?
@@ -105,8 +113,9 @@ package final class GridRenderer {
             let strip = geometry.rect(row: row, column: 0, width: frame.width)
             guard strip.intersects(clip) else { continue }
             screen.forEachRun(in: row) { columns, style in
-                guard style.background != background else { return }
-                context.setFillColor(color(style.background))
+                guard style.background != background || backgroundTint < 1 else { return }
+                let fill = color(style.background)
+                context.setFillColor(backgroundTint < 1 ? fill.copy(alpha: backgroundTint) ?? fill : fill)
                 context.fill(geometry.rect(row: row, column: columns.lowerBound, width: columns.count))
             }
             let hidden = hiddenText[row]

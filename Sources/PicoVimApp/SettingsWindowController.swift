@@ -47,6 +47,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let particles = NSPopUpButton()
     private let floatShadows = NSButton(
         checkboxWithTitle: "Shadows under floating windows (with separate windows)", target: nil, action: nil)
+    private let floatBlur = NSButton(
+        checkboxWithTitle: "Blur behind see-through floats (with separate windows)", target: nil, action: nil)
     private let windowAnimations = NSButton(
         checkboxWithTitle: "Animate splits opening, closing and resizing (with separate windows)", target: nil,
         action: nil)
@@ -125,6 +127,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         multigrid.state = preferences.multigrid ? .on : .off
         floatShadows.state = preferences.floatShadows ? .on : .off
         windowAnimations.state = preferences.windowAnimations ? .on : .off
+        floatBlur.state = preferences.floatBlur ? .on : .off
         particles.selectItem(withTitle: preferences.cursorParticles.title)
         speed.doubleValue = preferences.cursorDuration
         trail.doubleValue = preferences.cursorTrail
@@ -189,7 +192,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             ligatures,
             padding,
             paddingStepper, opacity, blur, useBackground, backgroundWell, animate, smoothScroll, multigrid,
-            floatShadows, windowAnimations, particles,
+            floatShadows, floatBlur, windowAnimations, particles,
             speed,
             trail,
         ] as [NSControl] {
@@ -278,6 +281,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             [label("Scrolling:"), smoothScroll],
             [label("Windows:"), multigrid],
             [empty, floatShadows],
+            [empty, floatBlur],
             [empty, windowAnimations],
             [empty, note("Follows guicursor shapes and blinking. Reduce Motion turns movement off.")],
         ])
@@ -360,6 +364,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         next.multigrid = multigrid.state == .on
         next.floatShadows = floatShadows.state == .on
         next.windowAnimations = windowAnimations.state == .on
+        next.floatBlur = floatBlur.state == .on
         next.cursorParticles =
             ParticleMode.allCases.first { $0.title == particles.titleOfSelectedItem } ?? next.cursorParticles
         next.cursorDuration = (speed.doubleValue * 1000).rounded() / 1000

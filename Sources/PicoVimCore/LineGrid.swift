@@ -102,6 +102,35 @@ public struct Frame: Sendable, Equatable {
 
     public fileprivate(set) var layers: [GridPlacement] = []
 
+    /// Under multigrid, each float drawn see-through ('winblend',
+    /// 'pumblend'), bottom first: what lies beneath it and its own cells,
+    /// for drawing it over a blur instead.
+    public struct Underlay: Sendable, Equatable {
+        public let grid: Int
+        public let row: Int
+        public let column: Int
+        public let width: Int
+        public let height: Int
+        /// The highest blend of its cells, 0–100.
+        public let blend: Int
+        public let beneath: [[Cell]]
+        public let own: [[Cell]]
+    }
+
+    public fileprivate(set) var underlays: [Underlay] = []
+
+    /// This frame with the cells of a rectangle replaced, for drawing parts
+    /// of it differently.
+    package func replacing(_ cells: [[Cell]], row: Int, column: Int) -> Frame {
+        var copy = self
+        for (offset, line) in cells.enumerated() where copy.rows.indices.contains(row + offset) {
+            let range = column..<min(copy.width, column + line.count)
+            guard !range.isEmpty else { continue }
+            copy.rows[row + offset].replaceSubrange(range, with: line.prefix(range.count))
+        }
+        return copy
+    }
+
     /// The grid and grid-relative cell for a screen cell, for mouse input.
     /// Grid 0 (the whole screen) with the single composed grid.
     public func target(row: Int, column: Int) -> (grid: Int, row: Int, column: Int) {
@@ -116,6 +145,8 @@ public struct Frame: Sendable, Equatable {
 
     /// Adds a highlight PicoVim made by blending two of Neovim's.
     mutating func define(_ id: Int, _ highlight: Highlight) { highlights[id] = highlight }
+
+    mutating func setUnderlays(_ underlays: [Underlay]) { self.underlays = underlays }
 
     mutating func setComposed(rows: [[Cell]], layers: [GridPlacement]) {
         self.rows = rows

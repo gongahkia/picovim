@@ -177,6 +177,7 @@ struct GridSet {
         let height = rows.count
         let width = rows.first?.count ?? 0
         var layers: [Frame.GridPlacement] = []
+        var underlays: [Frame.Underlay] = []
         for (grid, place) in stacked() {
             guard let cells = grids[grid] else { continue }
             let gridHeight = cells.count
@@ -190,6 +191,25 @@ struct GridSet {
             let rowRange = max(0, place.row)..<min(height, place.row + gridHeight)
             let columnRange = max(0, place.column)..<min(width, place.column + gridWidth)
             guard !rowRange.isEmpty, !columnRange.isEmpty else { continue }
+            if place.layer == 1, !place.message {
+                var strongest = 0
+                for row in rowRange {
+                    for column in columnRange {
+                        let id = cells[row - place.row][column - place.column].highlight
+                        strongest = max(strongest, frame.highlights[id]?.blend ?? 0)
+                    }
+                }
+                if strongest > 0 {
+                    underlays.append(
+                        Frame.Underlay(
+                            grid: grid, row: rowRange.lowerBound, column: columnRange.lowerBound,
+                            width: columnRange.count, height: rowRange.count, blend: min(100, strongest),
+                            beneath: rowRange.map { Array(rows[$0][columnRange]) },
+                            own: rowRange.map { row in
+                                columnRange.map { cells[row - place.row][$0 - place.column] }
+                            }))
+                }
+            }
             for row in rowRange {
                 let source = cells[row - place.row]
                 let from = columnRange.lowerBound - place.column
@@ -207,6 +227,7 @@ struct GridSet {
             }
         }
         frame.setComposed(rows: rows, layers: layers.reversed())
+        frame.setUnderlays(underlays)
         if let cursor, let screen = screenPosition(cursor), (0..<height).contains(screen.row),
             (0..<width).contains(screen.column)
         {

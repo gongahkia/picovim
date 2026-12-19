@@ -103,6 +103,7 @@ struct PreferencesTests {
         custom.multigrid = true
         custom.windowAnimations = false
         custom.floatShadows = false
+        custom.floatBlur = false
         custom.save(to: defaults)
         #expect(Preferences(defaults) == custom)
         defaults.set(400.0, forKey: "FontSize")
