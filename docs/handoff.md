@@ -2,7 +2,7 @@
 
 ## Start here
 
-**State on 19 December 2026.** Work is on local `main`, ahead of `origin/main` and not pushed. Sessions ran on an Apple silicon MacBook (macOS 26.5, Xcode 26.6, Swift 6.3.3, Neovim 0.13.0). Since 17 December they built to-do items 21–23 and 25–27, then looked at everything left unseen and fixed what that found. The [session record](#session-record) lists evidence, untested items and the next action, and [Left to do](#left-to-do-19-december-2026) lists what remains. What the owner still has to try by hand is gathered in [manual checks](manual-checks.md); read its Findings first and fix what is listed there. Further publication and releases need the owner's fresh authorization.
+**State on 19 December 2026.** Work is on local `main`, ahead of `origin/main` and not pushed. Sessions ran on an Apple silicon MacBook (macOS 26.5, Xcode 26.6, Swift 6.3.3, Neovim 0.13.0). Since 17 December they built the whole running to-do, features from other Neovim apps in three batches with multigrid, and on 19 December four more panels at the owner's request: diagnostic callouts, a minimap, a Tests panel for neotest and a terminal drawer. None of the 19 December work has been seen in the app yet. The [session record](#session-record) lists evidence, untested items and the next action, and [Left to do](#left-to-do-19-december-2026) lists what remains. What the owner still has to try by hand is gathered in [manual checks](manual-checks.md); read its Findings first and fix what is listed there. Further publication and releases need the owner's fresh authorization.
 
 Pick the section for the device you are on.
 
@@ -42,6 +42,19 @@ PicoVim should earn daily use over terminal Neovim in Ghostty on an 8 GB MacBook
 The historical M2B checkpoint predates M3–M5 and passed 58 portable tests. Its recovery archive had SHA-256 `04676a62cefb422a1c8d90d7ad134af7a01370424cbaaae6818b3c69aa55987b`. Use Git history for current work.
 
 ## Session record
+
+### 19 December 2026 · four more panels and the plugin page
+
+The owner asked for the panels the native-UI survey had left out, plus items 3 and 4, with in-app checks and the memory soak left for the next day. Nothing here has been seen in the app. Each surface has a switch in Settings ▸ Native UI and was checked in a rendered image, except the Tests panel, which lives in the app target and has no view test.
+
+- **4, stand-asides proved** (`d1f6c47`): nvim-treesitter-context, nvim-colorizer.lua, mini.hipatterns and nvim-lightbulb pinned and loaded late; indent-blankline checked against the indent guides.
+- **33, diagnostic callouts** (`2cca04f`; `DiagnosticCalloutTests`, `DiagnosticCalloutViewTests`, pinned `tinyinline`). Off by default. The first full run found that a blame line or `vim.diagnostic.config` change shows only as a redraw, so the watcher now gathers on every redraw (cheap; unchanged results are not sent).
+- **34, minimap** (`a4da0dd`; `MinimapTests`, `MinimapViewTests`, pinned `neominimap` and `minimap`). Off by default. The pinned test found that neominimap has no `neominimap` module, so the check would never have seen it; its `:Neominimap` command is used instead.
+- **35, Tests panel** (`5faa580`; `TestRunnerTests`, pinned `neotest` with a fake adapter). neotest's first run sometimes skips its running marks (the run starts before its state tracker knows the adapter), and its signs keep the last result during a rerun, so the running count comes from `status_counts`. The scenario passed five runs in a row after that.
+- **36, terminal drawer** (`d5ed286`; `TerminalDrawerTests`, `TerminalBarTests`, the pinned `toggleterm` scenario extended). A test found that the drawer script dropped its own refusals; fixed. Tabs showed Neovim's `term://…` names until the program's name replaced them.
+- **3, plugin page** refreshed: [plugin support](plugin-support.md) now lists every surface built since 17 December and every proven stand-aside.
+
+The full suite (368) passed in both modes after each commit, and the whole pinned-plugin suite passed after the last. Lint passed. Empty folders left by an earlier failed fetch in `.toolchain/plugins` were removed (each held only a commit-less `.git`).
 
 ### 19 December 2026 · the rest of the native-UI to-do
 
@@ -229,13 +242,13 @@ The owner asked for M7 implementation before desktop acceptance. Desktop accepta
 
 ## Left to do · 19 December 2026
 
-Built: to-do items 3 to 32 of the [running to-do](native-ui.md#running-to-do-17-december-2026). Item 12 covers Telescope and Snacks; fzf-lua keeps its results inside the fzf process, so it stays terminal-drawn.
+Built: to-do items 3 to 36 of the [running to-do](native-ui.md#running-to-do-17-december-2026). Item 12 covers Telescope and Snacks; fzf-lua keeps its results inside the fzf process, so it stays terminal-drawn.
 
 **Next, in order.**
 
 1. **With the owner away from the Mac:** look at batches 1 to 3 in the app (see those session records), run the pinned-plugin suite, and attribute Neovim's growth in the soak (the app's run opens a window). For the soak, run both for 30 minutes at once and compare the "MiB per 100 cycles" lines: `Scripts/soak-macos --plugins .toolchain/plugins --minutes 30` and the same with `--terminal`. Similar growth means Neovim and its plugins; faster growth in the app means PicoVim's observers.
 2. **Multigrid:** look at it in the app with a real config (manual checks), then decide whether it can become the default. Automatic updates wait for published releases.
-3. **The surfaces built on the last day of the to-do** (24's lightbulb, 28 and 30–32): look at each in the app with a real configuration. They are listed in manual checks.
+3. **The surfaces built on 19 December** (24's lightbulb, 28, 30–32, and 33–36: callouts, minimap, Tests panel, terminal drawer): look at each in the app with a real configuration, the Tests panel first since it has no view test. They are listed in manual checks.
 4. **The owner's own checks** in [manual checks](manual-checks.md), with their real configuration.
 
 **Each item ends with the same steps:**
@@ -252,4 +265,4 @@ Built: to-do items 3 to 32 of the [running to-do](native-ui.md#running-to-do-17-
 - The distribution channel.
 - A week of real editing before calling V1 ready.
 
-**Next action.** When the owner is away from the Mac: step 1, starting with Quick Info in the app, in front. Otherwise, with the to-do built, ask the owner what comes next. Nothing from this session is pushed; publication requires fresh authorization.
+**Next action.** When the owner is away from the Mac: step 1, starting with Quick Info in the app, in front, then step 3. Otherwise, with the to-do built, ask the owner what comes next; the frame-time overlay's numbers from step 1 decide whether a Metal renderer is worth building. Nothing from this session is pushed; publication requires fresh authorization.

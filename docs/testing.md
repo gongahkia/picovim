@@ -123,6 +123,22 @@ The pinned gitsigns scenario finds the changed hunk through the popover's query 
 
 `FormattingTests` attaches the stdio test server, which now formats by collapsing runs of spaces, and checks that Format Document goes through it; an unnamed buffer with no server gives the reason. The pinned conform scenario checks that Format Document goes through conform.nvim when it is loaded.
 
+## Diagnostic callouts
+
+`DiagnosticCalloutTests` sets diagnostics by hand and checks each line's place after its text and the sign column, the order (most severe first), source and code, the colour scheme's colour, room taken by another plugin's end-of-line virtual text, none in Insert mode or on closed folds or on lines too long to leave room, and stepping aside for Neovim's own virtual text and for lsp_lines. `DiagnosticCalloutViewTests` places the notes over real text and hides one under a float. The pinned `tinyinline` scenario loads tiny-inline-diagnostic after the callouts show and checks that they clear.
+
+## Minimap
+
+`MinimapTests` checks where the minimap goes, each line's indent and length (tabs counted by `'tabstop'`), that a scroll sends the view but not the shape again while an edit sends both, that a long line in view hides it until scrolled past, and that mini.map takes over. `MinimapViewTests` checks its frame beside the scrollbar, the line under a point, that a later snapshot keeps the shape, and that a float hides it. The pinned `neominimap` and `minimap` scenarios load each plugin late and check the minimap clears.
+
+## Tests panel
+
+`TestRunnerTests` checks the answers without neotest and with neotest installed but not set up, and how files and folders take the most telling status below them. The pinned `neotest` scenario drives the real neotest with a fake adapter (files named `*_spec.txt`, each `test NAME` line a test, run with `sleep`): nothing listed before neotest is asked, then a file's run lists the tree with a pass and a failure rolled up to the file, a rerun shows in the running count and clears, and run last, stop, output and going to a test all go through.
+
+## Terminal drawer
+
+`TerminalDrawerTests` runs `/bin/sh` in the drawer: ⌃\` opens a terminal a third of the screen tall in Terminal mode with its bar's row just below, hides it with the shell running and brings the same one back; a second terminal is named `sh 2`; selecting and closing switch the drawer; `exit` closes the terminal and the drawer; `laststatus=3` leaves no row for the bar; a plain `:terminal` is not the drawer's. `TerminalBarTests` places the bar over the status line and checks what each tab and button chooses. The pinned `toggleterm` scenario checks that ⌃\` brings back toggleterm's own float and no drawer bar appears.
+
 ## Undo history
 
 `UndoHistoryTests` builds a branch live (a change, a write, a change undone and replaced) and checks the flattened states, which are on the path to the current one, the write number, and that jumping to the undone branch and to the original goes through `:undo`. A jump refuses once another buffer is current. `UndoTextTests` checks the row wording.

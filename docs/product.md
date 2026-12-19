@@ -145,6 +145,22 @@ Off by default. With **Colour previews** on, a bar in the colour runs under ever
 
 Off by default, and only with lualine. With **Native status bar** on, each status line is drawn natively over its own row. lualine's coloured sections become rounded segments in its colours, and the rest is plain text in the system font. Click the encoding, line endings or language for the same menus as the file strip. Other clicks go through to Neovim, so you can still drag a status line. PicoVim reads back the line lualine already drew and changes no option, so the row stays a status line rather than becoming text.
 
+
+## Diagnostic callouts
+
+Off by default. With **Diagnostic callouts** on, each line with diagnostics gets a rounded note after its text, as Xcode shows them: the symbol and first line of its most severe message, how many more there are, in your colour scheme's colour for that severity. Click a note for every message on the line with its source and code. Notes keep clear of text, other plugins' end-of-line text, floats and the completion menu, and hide while you type in Insert mode. If you turn on Neovim's own virtual text or virtual lines, or load lsp_lines or tiny-inline-diagnostic, PicoVim draws nothing.
+
+## Minimap
+
+Off by default. With **Minimap** on, each file window wide and tall enough shows the shape of its whole file beside the scrollbar, with the part in view and the cursor's line marked. Click or drag on it to scroll there. It appears only where the lines in view leave room, so it never covers text. With neominimap or mini.map loaded, PicoVim draws nothing.
+
+## Tests
+
+With neotest set up, **View ▸ Tests…** (⌃⌘T) lists your tests by folder, file and group, each with its result. Return runs the selection, ⌘R runs them all, ⌘. stops, ⌘O shows a test's output, and a double-click goes to the test. The header counts passed, failed, skipped and running tests. neotest finds and runs everything, so its adapters and settings apply; a test shows its result once its file is open.
+
+## Terminal drawer
+
+**View ▸ Terminal** (⌃\`) opens a terminal along the bottom of the window and hides it again, with the shell still running; **New Terminal** (⌃⇧\`) starts another. The terminals are Neovim's own, so your shell, keys and colours work as usual. A bar over the drawer's status line has a tab for each terminal and buttons to start, close or hide one. With toggleterm installed, ⌃\` is toggleterm's own toggle.
 ## Reopening a folder
 
 Open a folder with no files (`picovim ~/Code/app`, `picovim --cwd ~/Code/app`, a folder from Finder, or `picovim` in a terminal inside it) and PicoVim reopens the files, splits and tabs you had there last time, then says how many files it reopened. It saves them as Neovim quits, one session per folder, in `~/Library/Application Support/PicoVim/Sessions`; quitting with no files open removes it. Opening files, or passing `-c` or `+cmd`, never reopens anything, and neither does a window where you already opened or changed something. Sessions keep files, windows, tabs, folds and the folder, never options or variables, so your configuration always wins. A start-up dashboard (alpha, dashboard-nvim, Snacks) gives way to the session.
