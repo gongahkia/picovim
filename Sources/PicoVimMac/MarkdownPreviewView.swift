@@ -1,12 +1,14 @@
 import AppKit
 import PicoVimCore
 import PicoVimPresentation
+import WebKit
 
 /// The Markdown preview at the right of the window. It shows the last
 /// Markdown buffer Neovim reported, rendered natively, and keeps the block
-/// at the editor's first visible line at its top.
+/// at the editor's first visible line at its top. An HTML buffer shows as a
+/// web page instead, with the page's own scripts off.
 @MainActor
-package final class MarkdownPreviewView: NSView, NSTextViewDelegate {
+package final class MarkdownPreviewView: NSView, NSTextViewDelegate, WKNavigationDelegate {
     package var close: () -> Void = {}
     package var resized: (CGFloat) -> Void = { _ in }
     /// A link was clicked that is not a heading in this document.
@@ -19,7 +21,12 @@ package final class MarkdownPreviewView: NSView, NSTextViewDelegate {
     private let divider = PreviewDivider()
     private let scroll = NSScrollView()
     private let text = NSTextView(usingTextLayoutManager: false)
-    private let placeholder = NSTextField(labelWithString: "Open a Markdown file to preview it.")
+    private let placeholder = NSTextField(labelWithString: "Open a Markdown or HTML file to preview it.")
+    /// Created for the first HTML buffer.
+    private var web: WKWebView?
+    /// The page's URL: the file, so relative links, images and styles resolve.
+    private var page: URL?
+    private var pageScroll: Double = 0
 
     private var document: MarkdownDocument?
     private var buffer: Int?
@@ -104,6 +111,7 @@ package final class MarkdownPreviewView: NSView, NSTextViewDelegate {
         closeButton.frame = CGRect(x: bounds.width - 28, y: 6, width: 18, height: 18)
         title.frame = CGRect(x: 14, y: 8, width: max(0, bounds.width - 50), height: 16)
         scroll.frame = CGRect(x: 0, y: 30, width: bounds.width, height: max(0, bounds.height - 30))
+        web?.frame = scroll.frame
         placeholder.frame = CGRect(x: 10, y: bounds.height / 2 - 10, width: max(0, bounds.width - 20), height: 20)
         divider.frame = CGRect(x: 0, y: 0, width: 5, height: bounds.height)
         if text.frame.width != scroll.contentSize.width {
@@ -117,7 +125,19 @@ package final class MarkdownPreviewView: NSView, NSTextViewDelegate {
     /// Takes a snapshot from Neovim: new text renders; a new view scrolls.
     package func show(_ snapshot: MarkdownSnapshot) {
         var changed = false
+        if let source = snapshot.text, snapshot.html {
+            buffer = snapshot.buffer
+            path = snapshot.name
+            showPage(source)
+            return
+        } else if snapshot.html {
+            return
+        }
         if let source = snapshot.text {
+            if let web, !web.isHidden {
+                web.isHidden = true
+                scroll.isHidden = false
+            }
             document = MarkdownDocument(source)
             buffer = snapshot.buffer
             path = snapshot.name
@@ -181,6 +201,72 @@ package final class MarkdownPreviewView: NSView, NSTextViewDelegate {
         }
         scroll.reflectScrolledClipView(scroll.contentView)
     }
+
+    /// Shows an HTML buffer, keeping the reader's place across edits.
+    private func showPage(_ source: String) {
+        let web = self.web ?? makeWeb()
+        scroll.isHidden = true
+        placeholder.isHidden = true
+        web.isHidden = false
+        let name = path.isEmpty ? "Untitled" : (path as NSString).lastPathComponent
+        title.stringValue = "Preview · \(name)"
+        page = path.isEmpty ? nil : URL(fileURLWithPath: path)
+        web.evaluateJavaScript("window.scrollY") { [weak self, weak web] value, _ in
+            MainActor.assumeIsolated {
+                if let y = value as? Double { self?.pageScroll = y }
+                web?.loadHTMLString(source, baseURL: self?.page)
+            }
+        }
+    }
+
+    private func makeWeb() -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        // A preview never runs the page's own scripts.
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        configuration.websiteDataStore = .nonPersistent()
+        let web = WKWebView(frame: scroll.frame, configuration: configuration)
+        web.navigationDelegate = self
+        web.setAccessibilityLabel("HTML Preview")
+        addSubview(web, positioned: .below, relativeTo: divider)
+        self.web = web
+        return web
+    }
+
+    package func webView(
+        _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+        decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
+    ) {
+        let policy = Self.policy(
+            for: action.navigationType, url: action.request.url, page: page,
+            main: action.targetFrame?.isMainFrame ?? false)
+        decisionHandler(policy)
+        if policy == .cancel, action.navigationType == .linkActivated, let url = action.request.url { openLink(url) }
+    }
+
+    /// The preview loads its own page and anchors within it. Links leave
+    /// through `openLink`; forms and page-driven navigation are refused.
+    package static func policy(
+        for type: WKNavigationType, url: URL?, page: URL?, main: Bool
+    ) -> WKNavigationActionPolicy {
+        switch type {
+        case .other where !main: return .allow
+        case .other: return url == page || url?.absoluteString == "about:blank" || page == nil ? .allow : .cancel
+        case .linkActivated:
+            guard let url, url.fragment != nil, let page else { return .cancel }
+            var bare = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            bare?.fragment = nil
+            return bare?.url == page ? .allow : .cancel
+        default: return .cancel
+        }
+    }
+
+    package func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if pageScroll > 0 { webView.evaluateJavaScript("window.scrollTo(0, \(pageScroll))") }
+    }
+
+    /// Whether an HTML page is showing, for tests.
+    package var showsPage: Bool { web.map { !$0.isHidden } ?? false }
+    package var pageTitle: String? { web?.title }
 
     package func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
         let url: URL? = (link as? URL) ?? (link as? String).flatMap(URL.init(string:))

@@ -2,6 +2,7 @@ import AppKit
 import PicoVimCore
 import PicoVimPresentation
 import Testing
+import WebKit
 
 @testable import PicoVimMac
 
@@ -107,5 +108,39 @@ struct MarkdownPreviewTests {
         _ = view.textView(NSTextView(), clickedOnLink: try #require(URL(string: "https://example.com")), at: 0)
         #expect(opened.map(\.absoluteString) == ["https://example.com"])
         #expect(MarkdownPreviewView.slug("Hello, World: 2!") == "hello-world-2")
+    }
+}
+
+@MainActor
+struct HTMLPreviewTests {
+    @Test func anHTMLBufferShowsAsAPageAndMarkdownReplacesIt() async throws {
+        let preview = MarkdownPreviewView()
+        preview.frame = CGRect(x: 0, y: 0, width: 400, height: 500)
+        preview.layoutSubtreeIfNeeded()
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("page-\(UUID()).html").path
+        preview.show(
+            MarkdownSnapshot(buffer: 1, name: path, tick: 1, text: "<title>Hi</title><p>page</p>", html: true))
+        #expect(preview.showsPage && preview.heading.contains("page-"))
+        let deadline = Date().addingTimeInterval(10)
+        while preview.pageTitle != "Hi", Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(preview.pageTitle == "Hi")
+        preview.show(MarkdownSnapshot(buffer: 2, name: "", tick: 1, text: "# Back"))
+        #expect(!preview.showsPage && preview.renderedText.string.contains("Back"))
+    }
+
+    @Test func onlyThePageAndItsAnchorsLoadInThePanel() {
+        let page = URL(fileURLWithPath: "/w/index.html")
+        let policy = { (type: WKNavigationType, url: String) in
+            MarkdownPreviewView.policy(for: type, url: URL(string: url), page: page, main: true)
+        }
+        #expect(policy(.other, "file:///w/index.html") == .allow)
+        #expect(policy(.linkActivated, "file:///w/index.html#usage") == .allow)
+        #expect(policy(.linkActivated, "https://example.com") == .cancel)
+        #expect(policy(.linkActivated, "file:///w/other.html") == .cancel)
+        #expect(policy(.formSubmitted, "file:///w/index.html") == .cancel)
+        #expect(policy(.other, "https://tracker.example") == .cancel)
+        // Frames inside the page load as the page asks.
+        #expect(
+            MarkdownPreviewView.policy(for: .other, url: URL(string: "https://x"), page: page, main: false) == .allow)
     }
 }

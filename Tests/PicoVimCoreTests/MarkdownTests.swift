@@ -135,6 +135,16 @@ struct MarkdownTests {
             guard let again = await next("again", until: { $0.buffer == first.buffer }) else { return }
             #expect(again.text == "# Hello\n\nthere")
 
+            #expect(!again.html)
+            // HTML buffers are previewed too, marked as HTML.
+            _ = try await editor.lua(
+                """
+                vim.cmd('enew') vim.bo.filetype = 'html'
+                vim.api.nvim_buf_set_lines(0, 0, -1, false, { '<h1>Hi</h1>' })
+                """)
+            guard let page = await next("html", until: { $0.text == "<h1>Hi</h1>" }) else { return }
+            #expect(page.html)
+
             try await editor.watchMarkdown(enabled: false)
             #expect(
                 try await editor.lua(
