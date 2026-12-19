@@ -504,8 +504,12 @@ package final class EditorView: NSView {
             showDrop(nil)
             return []
         }
-        // Files light up the split they will open in; folders the window.
+        // Files light up the split they will open in; folders, and paths to insert, the window.
         let point = convert(sender.draggingLocation, from: nil)
+        if NSEvent.modifierFlags.contains(.shift) {
+            showDrop(bounds)
+            return .copy
+        }
         let files = paths.contains { !Self.isFolder($0) }
         showDrop(files ? dropTarget(at: point)?.rect ?? bounds : bounds)
         return .copy
@@ -520,6 +524,10 @@ package final class EditorView: NSView {
         guard acceptsDrops, !paths.isEmpty else { return false }
         if #available(macOS 14.0, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
         window?.makeKeyAndOrderFront(nil)
+        // Shift inserts the paths at the cursor instead, as a terminal does.
+        if NSEvent.modifierFlags.contains(.shift) {
+            return sendAction(.edit(.paste(insertedPaths(paths))))
+        }
         let folders = paths.filter(Self.isFolder)
         let files = paths.filter { !Self.isFolder($0) }
         if !files.isEmpty {
