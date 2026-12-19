@@ -192,6 +192,55 @@ struct PinnedPluginTests {
         Issue.record("\(label) set no winbar on the current window")
     }
 
+    /// Item 27: which-key's popup opens hidden and its list arrives as a
+    /// notice; keys still go to which-key. Switching off gives its popup back.
+    private func whichKeyHints(_ editor: NeovimSession) async throws {
+        var notices = editor.notices.makeAsyncIterator()
+        func next(_ description: String, _ matches: (KeyHints) -> Bool) async throws -> KeyHints {
+            let deadline = Date().addingTimeInterval(5)
+            while Date() < deadline {
+                guard let notice = await notices.next() else { break }
+                if case .keyHints(let hints) = notice, matches(hints) { return hints }
+            }
+            throw NeovimError.timeout(description)
+        }
+        // which-key loads its view on the first trigger, so this wraps it
+        // through package.preload; a second watch wraps the loaded module.
+        #expect(try await editor.lua("return package.loaded['which-key.view'] == nil") == .bool(true))
+        try await editor.watchKeyHints(enabled: true)
+        #expect(try await editor.lua("return type(package.preload['which-key.view'])") == .string("function"))
+        try await editor.input(" ")
+        let hints = try await next("which-key list") { !$0.items.isEmpty }
+        #expect(hints.prefix == "<Space>" && hints.mode == "n")
+        let item = try #require(hints.items.first { $0.input == "k" })
+        #expect(item.description == "Open fixture" && !item.group)
+        // which-key is still waiting for a key, with its float open but hidden.
+        #expect(
+            try await editor.lua(
+                """
+                local view = require('which-key.view').view
+                return require('which-key.state').state ~= nil and view ~= nil
+                  and vim.api.nvim_win_get_config(view.win).hide == true
+                """) == .bool(true))
+        // Choosing the item sends its keys; which-key runs it and closes.
+        try await editor.input(item.input)
+        _ = try await next("which-key closed") { $0.items.isEmpty }
+        _ = try await nextMatch(in: editor.frames, "fixture opened") { $0.contains("zeta.lua") }
+        // Watching again, with the view loaded, wraps it in place.
+        try await editor.watchKeyHints(enabled: true)
+        try await editor.input(" ")
+        _ = try await next("which-key list, loaded view") { $0.items.contains { $0.input == "k" } }
+        try await editor.input("<Esc>")
+        _ = try await next("which-key closed by Escape") { $0.items.isEmpty }
+        // Off: which-key draws its own popup again.
+        try await editor.watchKeyHints(enabled: false)
+        try await editor.input(" ")
+        _ = try await nextMatch(in: editor.frames, "which-key's own popup") { $0.contains("Open fixture") }
+        try await editor.input("<Esc>")
+        _ = try await nextMatch(in: editor.frames, "popup closed") { !$0.contains("Open fixture") }
+        try await editor.input("<Space>k")
+    }
+
     private func exercise(_ scenario: Scenario, in editor: NeovimSession) async throws {
         switch scenario {
         case .satellite:
@@ -283,43 +332,7 @@ struct PinnedPluginTests {
                 return ready
                 """)
             try #require(attached == .bool(true))
-            // Feasibility for a native which-key panel (to-do item 27): which-key's
-            // own View.show hands the items it draws to Layout.new, so wrapping
-            // both captures exactly its list, and Neovim still answers RPC while
-            // which-key waits in getcharstr().
-            _ = try await editor.lua(
-                """
-                local View, Layout = require('which-key.view'), require('which-key.layout')
-                local show = View.show
-                View.show = function(...)
-                  local new = Layout.new
-                  Layout.new = function(opts)
-                    local items = {}
-                    for _, item in ipairs(opts.rows) do
-                      items[#items + 1] = { key = item.key, desc = item.desc, group = item.group == true }
-                    end
-                    _G.__picovim_whichkey = { items = items, keys = require('which-key.state').state.node.keys }
-                    return new(opts)
-                  end
-                  local ok, err = pcall(show, ...)
-                  Layout.new = new
-                  if not ok then error(err) end
-                end
-                """)
-            try await editor.input(" ")
-            _ = try await nextMatch(in: editor.frames, "which-key mapping") { $0.contains("Open fixture") }
-            let captured = try await editor.lua(
-                """
-                local c = _G.__picovim_whichkey
-                if not c then return 'nothing' end
-                for _, item in ipairs(c.items) do
-                  if item.key == 'k' then return c.keys .. '|' .. item.desc .. '|' .. tostring(item.group) end
-                end
-                return 'no k'
-                """)
-            #expect(captured == .string("<Space>|Open fixture|false"))
-            #expect(try await editor.lua("return require('which-key.state').state ~= nil") == .bool(true))
-            try await editor.input("k")
+            try await whichKeyHints(editor)
         case .bufferline:
             #expect(try await editor.state().customTabline)
             #expect(try await editor.lua("return vim.api.nvim_list_uis()[1].ext_tabline") == .bool(false))

@@ -65,7 +65,7 @@ The same [Lua demo](../Sources/IsolatedNeovim/Demo.lua) drives the window and th
 
 ## Which-key feasibility
 
-The pinned `whichkey` scenario wraps which-key's `View.show` and `Layout.new`, presses Space, and while which-key is still waiting for the next key reads the captured list over RPC: prefix `<Space>`, key `k`, description `Open fixture`, not a group. Then `k` runs the mapping as before.
+The pinned `whichkey` scenario turns on `watchKeyHints` before which-key has loaded its view, so the wrap waits in `package.preload`. Space sends a `picovim_whichkey` notice with prefix `<Space>`, mode `n` and the item `k` (`Open fixture`, not a group), while which-key is still waiting for a key with its float open but hidden (`hide = true`). Sending the item's keys runs the mapping and an empty list follows. Watching again wraps the loaded module in place, and Escape sends the empty list. Switched off, which-key draws its own popup again. It runs in both UI modes.
 
 ## Prompts
 

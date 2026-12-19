@@ -24,6 +24,8 @@ package enum EditorNotice: Equatable, Sendable {
     case picker(PickerSnapshot)
     /// Folds starting in each window's visible lines.
     case folds(FoldSnapshot)
+    /// which-key's list while its popup is open; empty items when it closes.
+    case keyHints(KeyHints)
     /// noice or Neovim's ui2 took the command line and messages.
     case messagesTaken
 
@@ -90,6 +92,8 @@ package enum EditorNotice: Equatable, Sendable {
             self = .scroll(ScrollSnapshot(info))
         case "picovim_folds":
             self = .folds(FoldSnapshot(info))
+        case "picovim_whichkey":
+            self = .keyHints(KeyHints(info))
         case "picovim_extui":
             guard info["taken"] == .bool(true) else { return nil }
             self = .messagesTaken

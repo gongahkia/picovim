@@ -41,6 +41,7 @@ struct WindowLook: Equatable {
     var references = true
     var languageCommands = true
     var folding = true
+    var keyHints = true
     /// Each split's encoding, line endings, indent and language; only with file strips.
     var fileStatus = true
     /// Neovim's command line, messages and confirm prompts, drawn natively.
@@ -54,6 +55,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private let backdrop = NSVisualEffectView()
     private var container: WindowContainer?
     private var external: ExternalScreenPresenter?
+    private var keyHintsView: KeyHintsView?
     private var host: EditorHost?
     private var palette: CommandPalette?
     private var packages: PackagesPanel?
@@ -378,6 +380,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         if !look.breadcrumbs { editorView.showBreadcrumbs([], in: nil) }
         session.nativeScrollbars = look.scrollbars
         session.nativeFolds = look.folding
+        session.nativeKeyHints = look.keyHints
+        if !look.keyHints { showKeyHints(nil) }
         if !look.folding { editorView.showFolds([]) }
         editorView.acceptsDrops = look.drops && !configuration.options.mode.isolated
         editorView.contextClick =
@@ -465,6 +469,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             preview?.show(snapshot)
             return
         }
+        if case .keyHints(let hints) = notice {
+            showKeyHints(currentLook.keyHints && !hints.items.isEmpty ? hints : nil)
+            return
+        }
         if case .folds(let snapshot) = notice {
             editorView.showFolds(currentLook.folding ? snapshot.windows : [])
             return
@@ -512,9 +520,30 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    /// which-key's list, or nil to close the panel.
+    private func showKeyHints(_ hints: KeyHints?) {
+        guard let hints, let container else {
+            keyHintsView?.removeFromSuperview()
+            keyHintsView = nil
+            return
+        }
+        let view = keyHintsView ?? KeyHintsView()
+        view.choose = { [weak session] keys in _ = session?.input(keys) }
+        view.show(hints, font: editorView.gridFont)
+        if view.superview == nil { container.addSubview(view) }
+        keyHintsView = view
+        layoutNotices()
+    }
+
     private func layoutNotices() {
         guard let container else { return }
         external?.layout()
+        if let keyHintsView {
+            // Above Neovim's status line and command line, where which-key's
+            // own popup sits.
+            let row = editorView.cellSize.height
+            keyHintsView.place(in: container.bounds, bottom: container.bounds.height - row * 2 - 8)
+        }
         let top = container.titleHeight
         var below = top + 8
         if let findBar {

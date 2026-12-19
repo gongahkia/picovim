@@ -165,6 +165,10 @@ The text is literal by default; **.\*** makes it a Vim regular expression, **ab*
 
 **Replace** changes the match under the cursor and moves on. **All** runs one `:%s` (respecting `gdefault`), so a single `u` undoes it. In literal mode the replacement is inserted as typed; in regex mode `\1` and `&` work as in `:s`. Switch the bar off in **Settings ▸ Native UI** and ⌘F, ⌥⌘F and ⌘G go to your own mappings.
 
+## which-key
+
+With which-key installed, the keys that can follow your leader (or any which-key trigger) appear in a panel at the bottom of the window instead of which-key's own popup: the keys typed so far, then each key and what it does, groups in purple. Keep typing as usual, or click an entry to type its keys; clicking a group opens it. which-key still reads every key, so Escape, Backspace, its delay, presets, filters and your own `wk.add` groups work as before. Long lists are cut to fit the window, where which-key's popup would scroll. Switch the panel off in **Settings ▸ Native UI** and which-key's popup comes back.
+
 ## Pickers
 
 When Telescope or Snacks opens a picker, such as `find_files`, `live_grep` or `Snacks.picker.files()`, PicoVim shows it as a Mac panel: a search field, the results and the plugin's preview beside them. Type to filter, use the arrow keys or click to move, and press Return to open; the plugin still does the searching, sorting and opening, so your settings and mappings, such as Control-V for a split, work as before. Escape goes to the plugin too, so it closes the way your mappings say. Switch **Native pickers** off in Settings ▸ Native UI to see pickers in the grid again. fzf-lua always draws in the grid: its results live in the `fzf` program, which Neovim cannot read.

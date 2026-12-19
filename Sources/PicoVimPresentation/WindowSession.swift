@@ -133,6 +133,15 @@ package final class WindowSession {
         }
     }
 
+    /// Sends `picovim_whichkey` in place of which-key's popup. Live.
+    package var nativeKeyHints = false {
+        didSet {
+            guard nativeKeyHints != oldValue, phase == .running, let editor else { return }
+            let native = nativeKeyHints
+            Task { try? await editor.watchKeyHints(enabled: native) }
+        }
+    }
+
     /// Opens or closes a fold from the gutter.
     package func toggleFold(window: Int, line: Int, recursive: Bool) {
         guard phase == .running, let editor else { return }
@@ -443,6 +452,7 @@ package final class WindowSession {
                 if self?.nativeOutline == true { try await editor.watchOutline(enabled: true) }
                 if self?.nativeScrollbars == true { try await editor.watchScrollbars(enabled: true) }
                 if self?.nativeFolds == true { try await editor.watchFolds(enabled: true) }
+                if self?.nativeKeyHints == true { try await editor.watchKeyHints(enabled: true) }
                 if self?.nativeMarkdown == true { try await editor.watchMarkdown(enabled: true) }
                 if self?.nativeBlame == true { try await editor.watchCursorLine(enabled: true) }
                 if self?.nativePickers == true { try await editor.watchPickers(enabled: true) }
