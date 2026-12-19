@@ -143,6 +143,11 @@ package final class GridRenderer {
     /// The animated cursor, in view coordinates. The glyph under a block
     /// cursor appears once the shape has landed, at the target cell moved by
     /// that cell's file strip `offset`.
+    /// The cursor's colour, for effects drawn around it.
+    package func cursorColor(_ screen: Screen) -> CGColor? {
+        screen.cursor.map { color($0.background) }
+    }
+
     package func drawCursor(
         _ screen: Screen, shape: CursorQuad, landed: Bool, offset: CGFloat, focused: Bool, context: CGContext
     ) {

@@ -313,6 +313,7 @@ package struct Preferences: Equatable, Sendable {
     package var cursorAnimation = true
     /// Ease scrolled text into place instead of jumping. Off by default.
     package var smoothScroll = false
+    package var cursorParticles = ParticleMode.off
     package var cursorDuration = 0.12
     package var cursorTrail = 0.7
     /// Which Option keys send Meta (`<M-x>`) instead of composing special
@@ -405,6 +406,9 @@ package struct Preferences: Equatable, Sendable {
         }
         cursorAnimation = flag(Stored.cursorAnimation) ?? cursorAnimation
         smoothScroll = flag(Stored.smoothScroll) ?? smoothScroll
+        if let value = defaults.string(forKey: Stored.cursorParticles).flatMap(ParticleMode.init) {
+            cursorParticles = value
+        }
         cursorDuration = number(Stored.cursorDuration, in: 0.01...1) ?? cursorDuration
         cursorTrail = number(Stored.cursorTrail, in: 0...1) ?? cursorTrail
         if let raw = defaults.string(forKey: Stored.optionKey), let value = OptionKey(rawValue: raw) {
@@ -440,6 +444,7 @@ package struct Preferences: Equatable, Sendable {
         defaults.set(background, forKey: Stored.background)
         defaults.set(cursorAnimation, forKey: Stored.cursorAnimation)
         defaults.set(smoothScroll, forKey: Stored.smoothScroll)
+        defaults.set(cursorParticles.rawValue, forKey: Stored.cursorParticles)
         defaults.set(cursorDuration, forKey: Stored.cursorDuration)
         defaults.set(cursorTrail, forKey: Stored.cursorTrail)
         defaults.set(optionKey.rawValue, forKey: Stored.optionKey)
@@ -482,6 +487,7 @@ package struct Preferences: Equatable, Sendable {
         static let background = "Background"
         static let cursorAnimation = "CursorAnimation"
         static let smoothScroll = "SmoothScroll"
+        static let cursorParticles = "CursorParticles"
         static let cursorDuration = "CursorDuration"
         static let cursorTrail = "CursorTrail"
         static let optionKey = "OptionKey"

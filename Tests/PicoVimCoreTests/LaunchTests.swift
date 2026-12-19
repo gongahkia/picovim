@@ -99,6 +99,7 @@ struct PreferencesTests {
         custom.windowTabs = true
         custom.ligatures = true
         custom.smoothScroll = true
+        custom.cursorParticles = .pixiedust
         custom.save(to: defaults)
         #expect(Preferences(defaults) == custom)
         defaults.set(400.0, forKey: "FontSize")

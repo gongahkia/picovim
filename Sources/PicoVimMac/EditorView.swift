@@ -33,6 +33,30 @@ package final class EditorView: NSView {
     }
     private var animator = CursorAnimator()
 
+    /// Settings ▸ Cursor ▸ Particles. macOS Reduce Motion turns them off.
+    package var particleMode = ParticleMode.off
+    private var particles = CursorParticles()
+    private var effectiveParticles: ParticleMode {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? .off : particleMode
+    }
+
+    private func drawParticles(_ screen: Screen, context: CGContext) {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard particles.alive(at: now), let color = renderer.cursorColor(screen) else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.setFillColor(color)
+        context.setStrokeColor(color)
+        context.setLineWidth(max(1, renderer.geometry.cell.width / 6))
+        for particle in particles.particles(at: now) {
+            context.setAlpha(particle.alpha)
+            let box = CGRect(
+                x: particle.center.x - particle.radius, y: particle.center.y - particle.radius,
+                width: particle.radius * 2, height: particle.radius * 2)
+            if particle.ring { context.strokeEllipse(in: box) } else { context.fillEllipse(in: box) }
+        }
+    }
+
     /// Settings ▸ Smooth scrolling. macOS Reduce Motion turns it off.
     package var smoothScroll = false {
         didSet { if !smoothScroll { endScrollAnimation() } }
@@ -166,6 +190,9 @@ package final class EditorView: NSView {
         let key = CursorKey(row: cursor.row, column: cursor.column, width: cursor.width, shape: cursor.style)
         let now = ProcessInfo.processInfo.systemUptime
         if key != cursorKey || target.rect != animator.target || jump {
+            if cursorKey != nil, !jump, effectiveParticles != .off, let previous = animator.target {
+                particles.jump(from: previous, to: target.rect, mode: effectiveParticles, at: now)
+            }
             animator.move(to: target.rect, at: now, motion: effectiveMotion, jump: jump || cursorKey == nil)
             cursorKey = key
             cursorOffset = target.offset
@@ -180,7 +207,7 @@ package final class EditorView: NSView {
     private func scheduleCursor() {
         let now = ProcessInfo.processInfo.systemUptime
         var delay = Double.infinity
-        if !animator.settled(at: now) { delay = 1.0 / 120 }
+        if !animator.settled(at: now) || particles.alive(at: now) { delay = 1.0 / 120 }
         if let cursor = screen?.cursor, window?.isKeyWindow == true {
             let blink = CursorBlink(wait: cursor.style.blinkWait, on: cursor.style.blinkOn, off: cursor.style.blinkOff)
             let phase = blink.phase(after: now - cursorMoved)
@@ -811,6 +838,7 @@ package final class EditorView: NSView {
                     context: context)
                 drawnCursor = shape.bounds
             }
+            drawParticles(screen, context: context)
             if hasMarkedText() { drawComposition() }
             didDraw?(screen)
         } else {
