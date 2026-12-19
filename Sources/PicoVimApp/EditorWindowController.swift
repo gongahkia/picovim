@@ -210,6 +210,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             session.onReady = { [weak self] in
                 self?.refreshMappedKeys()
                 self?.reopenSession()
+                let queued = self?.readyActions ?? []
+                self?.readyActions = []
+                for action in queued { _ = self?.session.submit(action) }
             }
             toasts.onDismiss = { [weak self] id in
                 self?.notices.dismiss(id)
@@ -349,6 +352,17 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     // MARK: - Commands from the app
 
     /// Open files in this window's current split, as File ▸ Open does.
+    /// Runs `action` now, or once Neovim is ready in a window still starting.
+    func submitWhenReady(_ action: EditorAction) {
+        guard !configuration.options.mode.isolated else {
+            NSSound.beep()
+            return
+        }
+        if !session.submit(action) { readyActions.append(action) }
+        window?.makeKeyAndOrderFront(nil)
+    }
+    private var readyActions: [EditorAction] = []
+
     func open(_ paths: [String]) {
         guard !configuration.options.mode.isolated else {
             NSSound.beep()

@@ -5,6 +5,10 @@ package enum EditCommand: Sendable {
     case paste(String)
     case selectAll, undo, redo, save, new
     case open(String)
+    /// A file at a 1-based line and column, as a `picovim://` link asks.
+    case openAt(String, line: Int, column: Int)
+    /// A new unnamed buffer holding this text, as the Services menu asks.
+    case newBuffer(String)
 }
 
 package struct VisualSelection: Sendable {
@@ -32,6 +36,26 @@ extension NeovimSession {
             }
             action = "open"
             argument = path
+        case .openAt(let path, let line, let column):
+            guard path.hasPrefix("/"), !path.contains("\0") else {
+                throw NeovimError.incompatible("Open requires an absolute file path")
+            }
+            try await edit(.open(path))
+            try await rpc.call(
+                "nvim_exec_lua",
+                [
+                    .string(
+                        "local l, c = ...; pcall(vim.api.nvim_win_set_cursor, 0, "
+                            + "{ math.min(l, vim.api.nvim_buf_line_count(0)), math.max(0, c - 1) })"),
+                    .array([.int(line), .int(column)]),
+                ])
+            return
+        case .newBuffer(let text):
+            guard text.utf8.count <= 32 * 1024 * 1024 else {
+                throw NeovimError.incompatible("Text exceeds 32 MiB")
+            }
+            action = "newBuffer"
+            argument = text
         case .selectAll: action = "selectAll"
         case .undo: action = "undo"
         case .redo: action = "redo"
@@ -63,6 +87,9 @@ extension NeovimSession {
           api.nvim_feedkeys(string.char(27) .. 'ggVG', 'n', false)
         elseif op == 'open' then
           api.nvim_cmd({cmd='edit', args={arg}, mods={silent=true}, magic={file=false,bar=false}}, {})
+        elseif op == 'newBuffer' then
+          api.nvim_command('silent enew')
+          api.nvim_buf_set_lines(0, 0, -1, false, vim.split(arg, '\n', { plain = true }))
         elseif op == 'enew' then
           api.nvim_command('silent enew')
         else

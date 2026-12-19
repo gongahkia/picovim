@@ -34,6 +34,50 @@
 	<false/>
 	<key>NSSupportsSuddenTermination</key>
 	<false/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>PicoVim file link</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>picovim</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSServices</key>
+	<array>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>New PicoVim Buffer With Selection</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>newBufferWithSelection</string>
+			<key>NSPortName</key>
+			<string>PicoVim</string>
+			<key>NSSendTypes</key>
+			<array>
+				<string>public.utf8-plain-text</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>New PicoVim Window Here</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>openWindowHere</string>
+			<key>NSPortName</key>
+			<string>PicoVim</string>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.folder</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

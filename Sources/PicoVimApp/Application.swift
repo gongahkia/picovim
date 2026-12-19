@@ -76,6 +76,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     private var settings: SettingsWindowController?
     private var launched = false
     private var pendingOpens: [String] = []
+    private var pendingLinks: [OpenURL] = []
+    private let services = ServicesProvider()
     private var handledRequests = Set<String>()
     private var requestObserver: NSObjectProtocol?
     private var pendingQuit = false
@@ -170,8 +172,76 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
 
     func application(_ sender: NSApplication, open urls: [URL]) {
         let paths = urls.filter(\.isFileURL).map(\.path)
-        guard !paths.isEmpty else { return }
-        if launched { open(paths) } else { pendingOpens += paths }
+        if !paths.isEmpty {
+            if launched { open(paths) } else { pendingOpens += paths }
+        }
+        for link in urls.compactMap(OpenURL.init) {
+            if launched { openLink(link) } else { pendingLinks.append(link) }
+        }
+    }
+
+    /// A `picovim://open?url=…&line=…&column=…` link: only an existing file,
+    /// and only after asking when macOS marks it as downloaded.
+    private func openLink(_ link: OpenURL) {
+        guard !isolated else {
+            NSSound.beep()
+            return
+        }
+        var folder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: link.path, isDirectory: &folder), !folder.boolValue else {
+            let alert = NSAlert()
+            alert.messageText = "PicoVim could not open the link"
+            alert.informativeText = "There is no file at \(link.path)."
+            alert.runModal()
+            return
+        }
+        if getxattr(link.path, "com.apple.quarantine", nil, 0, 0, 0) >= 0 {
+            let alert = NSAlert()
+            alert.messageText = "Open a downloaded file?"
+            alert.informativeText =
+                "A link asked PicoVim to open “\((link.path as NSString).lastPathComponent)”, "
+                + "which was downloaded from the internet."
+            alert.addButton(withTitle: "Open")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        let line = link.line ?? 1
+        let column = link.column ?? 1
+        if let editor = paletteEditor, !editor.finished {
+            editor.submitWhenReady(.edit(.openAt(link.path, line: line, column: column)))
+        } else {
+            var options = LaunchOptions.opening([link.path])
+            if link.line != nil { options.editorOptions.append("+call cursor(\(line), \(column))") }
+            openWindow(configuration(options))
+        }
+    }
+
+    /// Services ▸ New PicoVim Buffer With Selection.
+    private func newBuffer(_ text: String) {
+        guard !isolated else {
+            NSSound.beep()
+            return
+        }
+        if #available(macOS 14.0, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
+        if let editor = paletteEditor, !editor.finished {
+            editor.submitWhenReady(.edit(.newBuffer(text)))
+        } else {
+            openWindow(configuration(LaunchOptions()))?.submitWhenReady(.edit(.newBuffer(text)))
+        }
+    }
+
+    /// Services ▸ New PicoVim Window Here, from a folder in Finder.
+    private func windowHere(_ folders: [String]) {
+        guard !isolated else {
+            NSSound.beep()
+            return
+        }
+        if #available(macOS 14.0, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
+        for folder in folders {
+            let options = LaunchOptions.opening([folder])
+            noteFolder(options)
+            openWindow(configuration(options))
+        }
     }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -222,6 +292,13 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             }
         }
         if !opens.isEmpty { open(opens) }
+        let links = pendingLinks
+        pendingLinks = []
+        for link in links { openLink(link) }
+        services.newBuffer = { [weak self] text in self?.newBuffer(text) }
+        services.windowHere = { [weak self] folders in self?.windowHere(folders) }
+        NSApp.servicesProvider = services
+        NSUpdateDynamicServices()
     }
 
     private var needsShellEnvironment: Bool {
