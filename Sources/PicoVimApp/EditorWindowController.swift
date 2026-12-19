@@ -40,6 +40,7 @@ struct WindowLook: Equatable {
     /// Language items the right-click menu may add, when their surfaces are on.
     var references = true
     var languageCommands = true
+    var folding = true
     /// Each split's encoding, line endings, indent and language; only with file strips.
     var fileStatus = true
     /// Neovim's command line, messages and confirm prompts, drawn natively.
@@ -169,6 +170,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         apply(configuration.look)
         view.sendAction = { [weak session] action in session?.submit(action) ?? false }
         view.scrollRequested = { [weak session] window, top in session?.scroll(window: window, toTop: top) }
+        view.foldToggled = { [weak session] window, line, recursive in
+            session?.toggleFold(window: window, line: line, recursive: recursive)
+        }
         view.hunkRequested = { [weak self] window, lines, rect in self?.showHunk(window: window, lines: lines, at: rect)
         }
         view.breadcrumbChosen = { [weak self] index in
@@ -373,6 +377,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         updateOutlineWatch()
         if !look.breadcrumbs { editorView.showBreadcrumbs([], in: nil) }
         session.nativeScrollbars = look.scrollbars
+        session.nativeFolds = look.folding
+        if !look.folding { editorView.showFolds([]) }
         editorView.acceptsDrops = look.drops && !configuration.options.mode.isolated
         editorView.contextClick =
             look.contextMenu && !configuration.options.mode.isolated
@@ -457,6 +463,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         if case .markdown(let snapshot) = notice {
             preview?.show(snapshot)
+            return
+        }
+        if case .folds(let snapshot) = notice {
+            editorView.showFolds(currentLook.folding ? snapshot.windows : [])
             return
         }
         if case .scroll(let snapshot) = notice {

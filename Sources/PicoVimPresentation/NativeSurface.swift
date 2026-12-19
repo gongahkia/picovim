@@ -33,6 +33,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
     case quickInfo
     case languageServers
     case fileStatus
+    case folding
     case commandLine
     case messages
     case dialogs
@@ -73,6 +74,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .quickInfo: "Quick Info"
         case .languageServers: "Language Servers panel"
         case .fileStatus: "File status in file strips"
+        case .folding: "Folding gutter"
         case .commandLine: "Native command line"
         case .messages: "Native messages"
         case .dialogs: "Prompts as dialogs"
@@ -119,6 +121,8 @@ package enum NativeSurface: String, CaseIterable, Sendable {
             "Changes, staging and commits (⌃⌘G), with gitsigns hunks. Off: use fugitive, neogit or :!git."
         case .debugToolbar: "Continue and step buttons while nvim-dap runs. Off: use your dap mappings or nvim-dap-ui."
         case .packages: "lazy.nvim, vim.pack and mason in one panel (⇧⌘X). Off: use :Lazy and :Mason."
+        case .folding:
+            "Triangles beside every fold, from Tree-sitter, LSP, indent, markers or manual folds; click to fold or unfold, Option-click for the folds inside too. PicoVim sets 'foldcolumn' to 1 in windows with folds and draws its triangles there. Off, or where you set 'foldcolumn' or 'statuscolumn' yourself (statuscol.nvim): Neovim's own column."
         case .fileStatus:
             "Encoding, line endings, indent and language at the right of each split's file strip, each a menu that sets that option for the split's file. Off, or without file strips: nothing is added."
         case .commandLine:

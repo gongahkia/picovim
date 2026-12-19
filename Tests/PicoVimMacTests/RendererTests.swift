@@ -95,6 +95,36 @@ struct RendererTests {
         }
     }
 
+    @Test func hiddenTextLeavesTheCellsBackgroundOnly() async throws {
+        let profile = try Profile.demo()
+        defer { withExtendedLifetime(profile) {} }
+        let editor = try await profile.launch(width: 112, height: 32)
+        do {
+            let renderer = GridRenderer(scale: 1)
+            let first = try await demoFrame(1, in: editor)
+            let screen = try #require(Screen(first))
+            renderer.configure(frame: first, scale: 1)
+            let geometry = renderer.geometry
+            let size = geometry.viewport(for: GridSize(columns: first.width, rows: first.height))
+            let text = geometry.rect(row: 0, column: 0, width: 12)
+            let rest = geometry.rect(row: 0, column: 12, width: 40)
+            let plain = try Bitmap(size: size, scale: 1)
+            renderer.draw(screen, in: plain.context, bounds: plain.bounds, focused: false)
+            let full = Int(text.width * text.height)
+            #expect(try plain.count(0x17202a, in: text) < full)
+            // The fold gutter hides a column's text; here, a row's first twelve cells.
+            renderer.hiddenText = [0: Array(0..<12)]
+            let masked = try Bitmap(size: size, scale: 1)
+            renderer.draw(screen, in: masked.context, bounds: masked.bounds, focused: false)
+            #expect(try masked.count(0x17202a, in: text) == full)
+            #expect(try masked.count(0x17202a, in: rest) == plain.count(0x17202a, in: rest))
+            try await editor.shutdown()
+        } catch {
+            try? await editor.discardFixture()
+            throw error
+        }
+    }
+
     @Test func liveNeovimBitmapSmoke() async throws {
         let profile = try Profile.demo()
         defer { withExtendedLifetime(profile) {} }

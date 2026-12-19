@@ -48,7 +48,8 @@ def main():
         if method == "initialize":
             result = {"capabilities": {"textDocumentSync": 1, "hoverProvider": True,
                                        "signatureHelpProvider": {"triggerCharacters": ["("]},
-                                       "documentFormattingProvider": True}}
+                                       "documentFormattingProvider": True,
+                                       "foldingRangeProvider": True}}
         elif method == "textDocument/hover" and opened:
             params = message["params"]
             if params["textDocument"]["uri"] == opened["uri"] and "greeting" in opened["text"]:
@@ -60,6 +61,14 @@ def main():
                                           "documentation": "Joins two values.",
                                           "parameters": [{"label": "first"}, {"label": "second"}]}],
                           "activeSignature": 0, "activeParameter": 1}
+        elif method == "textDocument/foldingRange" and opened:
+            # Each line containing "begin" folds through the next "finish".
+            result, starts = [], []
+            for row, line in enumerate(opened["text"].split("\n")):
+                if "begin" in line:
+                    starts.append(row)
+                elif "finish" in line and starts:
+                    result.append({"startLine": starts.pop(), "endLine": row})
         elif method == "textDocument/formatting" and opened:
             # Formatting collapses runs of spaces, as one whole-document edit.
             text = opened["text"]

@@ -124,6 +124,21 @@ package final class WindowSession {
         }
     }
 
+    /// Sends `picovim_folds` for the fold gutter. Live.
+    package var nativeFolds = false {
+        didSet {
+            guard nativeFolds != oldValue, phase == .running, let editor else { return }
+            let native = nativeFolds
+            Task { try? await editor.watchFolds(enabled: native) }
+        }
+    }
+
+    /// Opens or closes a fold from the gutter.
+    package func toggleFold(window: Int, line: Int, recursive: Bool) {
+        guard phase == .running, let editor else { return }
+        Task { try? await editor.toggleFold(window: window, line: line, recursive: recursive) }
+    }
+
     /// Sends `picovim_markdown` for the Markdown preview. Live.
     package var nativeMarkdown = false {
         didSet {
@@ -427,6 +442,7 @@ package final class WindowSession {
                 // Read now, so a sidebar opened during startup is not missed.
                 if self?.nativeOutline == true { try await editor.watchOutline(enabled: true) }
                 if self?.nativeScrollbars == true { try await editor.watchScrollbars(enabled: true) }
+                if self?.nativeFolds == true { try await editor.watchFolds(enabled: true) }
                 if self?.nativeMarkdown == true { try await editor.watchMarkdown(enabled: true) }
                 if self?.nativeBlame == true { try await editor.watchCursorLine(enabled: true) }
                 if self?.nativePickers == true { try await editor.watchPickers(enabled: true) }

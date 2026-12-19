@@ -282,6 +282,59 @@ package final class EditorView: NSView {
         }
     }
 
+    private var foldGutters: [Int: FoldGutter] = [:]
+    private var foldStates: [FoldWindow] = []
+
+    /// A fold triangle was clicked: the window, the fold's line, and whether
+    /// Option asked for the folds inside it too.
+    package var foldToggled: (_ window: Int, _ line: Int, _ recursive: Bool) -> Void = { _, _, _ in }
+
+    /// Shows fold triangles over each window's fold column; an empty list clears them.
+    package func showFolds(_ windows: [FoldWindow]) {
+        foldStates = windows
+        placeFolds()
+    }
+
+    private func placeFolds() {
+        let wanted = Set(foldStates.map(\.window))
+        for (id, view) in foldGutters where !wanted.contains(id) {
+            view.removeFromSuperview()
+            foldGutters[id] = nil
+        }
+        var hidden: [Int: [Int]] = [:]
+        defer {
+            if renderer.hiddenText != hidden {
+                renderer.hiddenText = hidden
+                needsDisplay = true
+            }
+        }
+        guard let screen else { return }
+        let frame = screen.frame
+        for state in foldStates {
+            guard state.height > 0, state.row >= 0, state.row + state.height <= frame.height,
+                (0..<frame.width).contains(state.column)
+            else {
+                foldGutters.removeValue(forKey: state.window)?.removeFromSuperview()
+                continue
+            }
+            for row in state.row..<(state.row + state.height) { hidden[row, default: []].append(state.column) }
+            let view = foldGutters[state.window] ?? FoldGutter()
+            if view.superview == nil {
+                addSubview(view)
+                foldGutters[state.window] = view
+            }
+            view.toggle = { [weak self] line, recursive in self?.foldToggled(state.window, line, recursive) }
+            let rects = (state.row..<(state.row + state.height)).map {
+                cellsRect(row: $0, column: state.column, width: 1)
+            }
+            let bounds = rects.reduce(rects[0]) { $0.union($1) }
+            view.frame = bounds
+            let rows = rects.map { $0.offsetBy(dx: -bounds.minX, dy: -bounds.minY) }
+            view.show(state, rows: rows)
+            window?.invalidateCursorRects(for: view)
+        }
+    }
+
     private let breadcrumbs = BreadcrumbBar()
     private var breadcrumbWindow: WindowID?
 
@@ -356,6 +409,7 @@ package final class EditorView: NSView {
         }
         attachBreadcrumbs()
         placeScrollbars()
+        placeFolds()
         if old != fileLayout.reserved { viewportChanged(gridSize) }
         if hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
         updateCursor(jump: false)
@@ -537,6 +591,7 @@ package final class EditorView: NSView {
         }
         updateMetrics()
         if reflow && workspace != nil { layoutFiles() }
+        if !foldStates.isEmpty { placeFolds() }
         if moved && hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
         updateCursor(jump: reflow)
         needsDisplay = true

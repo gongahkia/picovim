@@ -93,6 +93,10 @@ package final class GridRenderer {
     /// default background. Cells with their own colour stay opaque.
     package var clearBackground: CGColor?
 
+    /// Cells whose text is not drawn, by row: the fold columns the native
+    /// gutter draws over. Their backgrounds still are.
+    package var hiddenText: [Int: [Int]] = [:]
+
     private func drawGrid(_ screen: Screen, in context: CGContext, focused: Bool, cursor drawsCursor: Bool) {
         let background = screen.palette.normal.background
         let frame = screen.frame
@@ -105,6 +109,14 @@ package final class GridRenderer {
                 context.setFillColor(color(style.background))
                 context.fill(geometry.rect(row: row, column: columns.lowerBound, width: columns.count))
             }
+            let hidden = hiddenText[row]
+            if let hidden {
+                context.saveGState()
+                context.addRect(strip)
+                for column in hidden { context.addRect(geometry.rect(row: row, column: column, width: 1)) }
+                context.clip(using: .evenOdd)
+            }
+            defer { if hidden != nil { context.restoreGState() } }
             screen.forEachText(in: row) { run in
                 let box = geometry.rect(row: row, column: run.columns.lowerBound, width: run.columns.count)
                 guard box.intersects(clip) else { return }
