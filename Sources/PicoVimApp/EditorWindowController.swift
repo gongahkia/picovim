@@ -828,6 +828,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         switcher?.close()
         spellingPanel?.close()
         harpoonPanel?.close()
+        testsPanel?.close()
         debugPanel?.close()
         languageServersPanel?.close()
     }
@@ -954,6 +955,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private var switcher: SwitcherPanel?
     private var spellingPanel: SpellingPanel?
     private var harpoonPanel: HarpoonPanel?
+    private var testsPanel: TestsPanel?
     private var debugPanel: DebugPanel?
     private var languageServersPanel: LanguageServersPanel?
 
@@ -992,6 +994,26 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         panel.children = { reference in await session.debugVariables(reference) }
         panel.selectFrame = { id in await session.selectDebugFrame(id) }
         panel.dismissed = { [weak self] in self?.debugPanel = nil }
+        panel.present(in: container) { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self.editorView)
+        }
+    }
+
+    /// ⌃⌘T: neotest's tests.
+    func toggleTests() {
+        if let testsPanel {
+            testsPanel.close()
+            return
+        }
+        closePanels()
+        guard let container else { return }
+        let panel = TestsPanel()
+        testsPanel = panel
+        let session = session
+        panel.load = { await session.testTree() }
+        panel.run = { action in await session.test(action) }
+        panel.dismissed = { [weak self] in self?.testsPanel = nil }
         panel.present(in: container) { [weak self] in
             guard let self else { return }
             self.window?.makeFirstResponder(self.editorView)

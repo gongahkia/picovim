@@ -29,6 +29,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
     case switcher
     case spelling
     case harpoon
+    case tests
     case debugPanels
     case quickInfo
     case languageServers
@@ -81,6 +82,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .switcher: "Recent files and jumps switcher"
         case .spelling: "Spelling panel"
         case .harpoon: "Harpoon panel"
+        case .tests: "Tests panel"
         case .debugPanels: "Debug variables and call stack"
         case .quickInfo: "Quick Info"
         case .languageServers: "Language Servers panel"
@@ -172,6 +174,8 @@ package enum NativeSurface: String, CaseIterable, Sendable {
             "⌃⌘I shows the diagnostics, signature help and LSP hover at the cursor in a popover. It never opens by itself, so K, noice and signature plugins keep working."
         case .debugPanels:
             "A paused nvim-dap session's variables and frames (⇧⌘Y), read from nvim-dap. Off, or while nvim-dap-ui's panels are open: use dap-ui or dap.ui.widgets."
+        case .tests:
+            "neotest's tests in a list (⌃⌘T), with each one's result: Return runs the selection, ⌘R runs them all, ⌘. stops, ⌘O shows a test's output, double-click goes to it. neotest finds and runs them. Off: ⌃⌘T goes to your mappings."
         case .harpoon:
             "Harpoon 2's pinned files in a list (⌥⌘P): 1–9 opens, drag reorders, Delete unpins, ⌘D pins this file. Harpoon keeps the list. Off: ⌥⌘P goes to your mappings."
         case .spelling:

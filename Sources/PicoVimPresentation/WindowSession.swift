@@ -304,6 +304,18 @@ package final class WindowSession {
         return try? await editor.harpoonList()
     }
 
+    /// neotest's tests, or nil when Neovim did not answer.
+    package func testTree() async -> TestTree? {
+        guard phase == .running, let editor else { return nil }
+        return try? await editor.testTree()
+    }
+
+    /// Runs a neotest action; an error to show, or nil.
+    package func test(_ action: TestAction) async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not running" }
+        do { return try await editor.test(action) } catch { return "Neovim did not answer" }
+    }
+
     /// Runs a Harpoon action; an error to show, or nil.
     package func harpoon(_ action: HarpoonAction) async -> String? {
         guard phase == .running, let editor else { return "Neovim is not ready" }

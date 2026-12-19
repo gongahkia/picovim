@@ -707,6 +707,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     @objc func showMarks(_ sender: Any?) { keyEditor { $0.toggleMarks() } }
     @objc func showSwitcher(_ sender: Any?) { keyEditor { $0.showSwitcher() } }
     @objc func showHarpoon(_ sender: Any?) { keyEditor { $0.toggleHarpoon() } }
+    @objc func showTests(_ sender: Any?) { keyEditor { $0.toggleTests() } }
     @objc func showDebugPanel(_ sender: Any?) { keyEditor { $0.toggleDebugPanel() } }
     @objc func showQuickInfo(_ sender: Any?) { keyEditor { $0.showQuickInfo() } }
     @objc func showMessages(_ sender: Any?) { keyEditor { $0.showMessages() } }
@@ -1004,6 +1005,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         }
         if surfaces.contains(.harpoon) {
             item(view, "Harpoon…", #selector(showHarpoon(_:)), "p", [.command, .option], target: self)
+        }
+        if surfaces.contains(.tests) {
+            item(view, "Tests…", #selector(showTests(_:)), "t", [.command, .control], target: self)
         }
         if surfaces.contains(.languageServers) {
             item(

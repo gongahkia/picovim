@@ -419,6 +419,54 @@ function setup.lightbulbplugin()
     vim.lsp.start({name='picovim-test-peer', root_dir=fn.getcwd(), cmd={'python3', peer}}, {bufnr=event.buf})
   end})
 end
+-- A neotest adapter for files named *_spec.txt, where each line
+-- "test NAME" is a test; a test whose name holds "fail" fails, one whose
+-- name holds "slow" takes two seconds. It runs `sleep`, so no test tool is
+-- needed.
+local function fake_neotest_adapter()
+  local Tree = require('neotest.types').Tree
+  local adapter = { name = 'picovim-fake' }
+  function adapter.root(dir) return dir end
+  function adapter.filter_dir() return true end
+  function adapter.is_test_file(path) return path:match('_spec%.txt$') ~= nil end
+  function adapter.discover_positions(path)
+    local lines = require('neotest.lib').files.read_lines(path)
+    local list = { { id = path, type = 'file', path = path, name = vim.fs.basename(path), range = { 0, 0, #lines, 0 } } }
+    for index, line in ipairs(lines) do
+      local name = line:match('^test (%S+)')
+      if name then
+        list[#list + 1] = { { id = path .. '::' .. name, type = 'test', path = path, name = name,
+          range = { index - 1, 0, index - 1, #line } } }
+      end
+    end
+    return Tree.from_list(list, function(position) return position.id end)
+  end
+  function adapter.build_spec(args)
+    local slow = false
+    for _, position in args.tree:iter() do
+      if position.name:match('slow') then slow = true end
+    end
+    return { command = { 'sleep', slow and '2' or '0.1' } }
+  end
+  function adapter.results(_, _, tree)
+    local results = {}
+    for _, position in tree:iter() do
+      if position.type == 'test' then
+        results[position.id] = { status = position.name:match('fail') and 'failed' or 'passed', short = position.name }
+      end
+    end
+    return results
+  end
+  return adapter
+end
+
+function setup.neotest()
+  load('nvim-nio', 'neotest')
+  fn.writefile({ 'test adds', 'test fails_on_zero', '', 'test slow_sum' }, 'math_spec.txt')
+  fn.writefile({ 'test parses' }, 'parse_spec.txt')
+  require('neotest').setup({ adapters = { fake_neotest_adapter() } })
+end
+
 local function minimap_file()
   local lines = {}
   for i = 1, 200 do lines[i] = 'local value_' .. i .. ' = ' .. i end

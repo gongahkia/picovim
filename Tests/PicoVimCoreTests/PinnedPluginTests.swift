@@ -23,7 +23,7 @@ struct PinnedPluginTests {
             // Native surfaces over a plugin that stays in charge.
             telescopepicker, snackspicker, harpoon, dapinspect,
             // Plugins the 19 December surfaces stand aside for, loaded late.
-            tscontext, colorizer, hipatterns, lightbulbplugin, tinyinline, neominimap, minimap
+            tscontext, colorizer, hipatterns, lightbulbplugin, tinyinline, neominimap, minimap, neotest
     }
 
     @Test(arguments: Scenario.allCases.filter { pluginOnly?.contains($0.rawValue) ?? true })
@@ -212,6 +212,62 @@ struct PinnedPluginTests {
         }
         #expect(aside != nil)
         try await editor.watchColors(enabled: false)
+    }
+
+    /// The Tests panel's view of neotest: discovery, a run with a pass, a
+    /// failure and a test still running, results rolled up to the file, and
+    /// each action through neotest.
+    private func neotestScenario(_ editor: NeovimSession) async throws {
+        func tree(_ description: String, seconds: Double = 10, _ matches: (TestTree) -> Bool) async throws
+            -> TestTree
+        {
+            let deadline = Date().addingTimeInterval(seconds)
+            var last: TestTree?
+            while Date() < deadline {
+                let found = try await editor.testTree()
+                if matches(found) { return found }
+                last = found
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            throw NeovimError.timeout("\(description); last \(String(describing: last))")
+        }
+        // neotest looks for tests only once something asks it to.
+        let idle = try await editor.testTree()
+        #expect(idle.loaded && idle.ready && idle.items.isEmpty)
+
+        // Signs, and so statuses, come from files open in a buffer.
+        try await editor.input(":edit math_spec.txt<CR>")
+        guard case .string(let path) = try await editor.lua("return vim.fn.expand('%:p')") else {
+            Issue.record("no path")
+            return
+        }
+        // The first run makes neotest look for tests, then runs them.
+        #expect(try await editor.test(.run(path)) == nil)
+        let done = try await tree("results") { tree in
+            tree.items.first { $0.name == "slow_sum" }?.status == .passed
+        }
+        let names = done.items.map { "\($0.depth) \($0.kind) \($0.name)" }
+        #expect(names.contains("1 file math_spec.txt") && names.contains("2 test fails_on_zero"), "\(names)")
+        #expect(done.items.filter { $0.kind == "test" }.count == 4 && done.counts.total == 4)
+        let file = try #require(done.items.first { $0.name == "math_spec.txt" })
+        let adds = try #require(done.items.first { $0.name == "adds" })
+        let slow = try #require(done.items.first { $0.name == "slow_sum" })
+        #expect(adds.line == 1 && adds.path == file.path && file.id == path)
+        let statuses = done.items.filter { $0.path == file.path }.map { "\($0.name) \($0.status.rawValue)" }
+        #expect(statuses == ["math_spec.txt failed", "adds passed", "fails_on_zero failed", "slow_sum passed"])
+        #expect(done.counts.failed == 1 && done.counts.passed == 2 && done.counts.running == 0)
+
+        // A rerun shows in the count of running tests, then clears.
+        #expect(try await editor.test(.run(slow.id)) == nil)
+        _ = try await tree("running") { $0.counts.running == 1 }
+        _ = try await tree("finished") { $0.counts.running == 0 }
+        #expect(try await editor.test(.runLast) == nil)
+        #expect(try await editor.test(.stop) == nil)
+        #expect(try await editor.test(.output(adds.id)) == nil)
+        _ = try await editor.lua("vim.cmd('silent! only | silent! bwipeout! #')")
+        #expect(try await editor.test(.open(path: file.path, line: 4)) == nil)
+        let cursor = try await editor.lua("return { vim.fn.expand('%:t'), vim.fn.line('.') }")
+        #expect(cursor == .array([.string("math_spec.txt"), .int(4)]))
     }
 
     /// The minimap shows, then gives way once the plugin loads late.
@@ -465,6 +521,9 @@ struct PinnedPluginTests {
             return
         case .tinyinline:
             try await calloutsStandAside(editor)
+            return
+        case .neotest:
+            try await neotestScenario(editor)
             return
         case .neominimap:
             try await minimapStandsAside(
