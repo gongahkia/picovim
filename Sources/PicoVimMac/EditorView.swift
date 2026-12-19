@@ -61,6 +61,104 @@ package final class EditorView: NSView {
     package var smoothScroll = false {
         didSet { if !smoothScroll { endScrollAnimation() } }
     }
+    /// Settings ▸ Animate windows: under multigrid, split windows slide and
+    /// stretch to their new places when the layout changes.
+    package var windowAnimations = false {
+        didSet { if !windowAnimations { endWindowMotion() } }
+    }
+    private var windowMotion: WindowMotion?
+    private var windowMotionTimer: Timer?
+
+    private func beginWindowMotion(from old: Screen?, to next: Screen) {
+        guard windowAnimations, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let old,
+            old.frame.width == next.frame.width, old.frame.height == next.frame.height,
+            !fileLayout.slices.contains(where: { $0.offset != 0 })
+        else { return endWindowMotion() }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard
+            let motion = WindowMotion.between(
+                old.frame.layers, next.frame.layers, current: windowMotion, at: now)
+        else { return }
+        windowMotion = motion
+        guard windowMotionTimer == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let motion = self.windowMotion else { return }
+                if motion.finished(at: ProcessInfo.processInfo.systemUptime) { self.endWindowMotion() }
+                self.needsDisplay = true
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        windowMotionTimer = timer
+    }
+
+    private func endWindowMotion() {
+        windowMotionTimer?.invalidate()
+        windowMotionTimer = nil
+        if windowMotion != nil { needsDisplay = true }
+        windowMotion = nil
+    }
+
+    /// Where each moving window is drawn now, in cells, for tests.
+    package var windowMotionBoxes: [Int: WindowMotion.Box] {
+        guard let motion = windowMotion else { return [:] }
+        let now = ProcessInfo.processInfo.systemUptime
+        return Dictionary(
+            uniqueKeysWithValues: motion.moves.compactMap { move in
+                motion.box(of: move.grid, at: now).map { (move.grid, $0) }
+            })
+    }
+
+    private func pointRect(_ box: WindowMotion.Box) -> CGRect {
+        let geometry = renderer.geometry
+        let origin = geometry.rect(row: 0, column: 0).origin
+        func snap(_ value: CGFloat) -> CGFloat { (value * geometry.scale).rounded() / geometry.scale }
+        let minX = snap(origin.x + CGFloat(box.column) * geometry.cell.width)
+        let minY = snap(origin.y + CGFloat(box.row) * geometry.cell.height)
+        let maxX = snap(origin.x + CGFloat(box.column + box.width) * geometry.cell.width)
+        let maxY = snap(origin.y + CGFloat(box.row + box.height) * geometry.cell.height)
+        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+    }
+
+    /// Draws moving windows where they are now over the final layout: their
+    /// final places are cleared, each window's final content is drawn at its
+    /// current place (anything it has not grown into yet stays blank), and
+    /// floats go back on top.
+    private func drawWindowMotion(_ screen: Screen, context: CGContext, focused: Bool) {
+        guard let motion = windowMotion else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let layers = Dictionary(screen.frame.layers.map { ($0.grid, $0) }) { first, _ in first }
+        let canvas = canvasColor ?? NSColor.textBackgroundColor.cgColor
+        var moving: [(final: CGRect, now: CGRect)] = []
+        for move in motion.moves {
+            guard let layer = layers[move.grid], let box = motion.box(of: move.grid, at: now) else { continue }
+            moving.append((pointRect(WindowMotion.Box(layer)), pointRect(box)))
+        }
+        guard !moving.isEmpty else { return }
+        context.saveGState()
+        context.setFillColor(canvas)
+        for window in moving { context.fill(window.final) }
+        for window in moving {
+            let shift = CGPoint(x: window.now.minX - window.final.minX, y: window.now.minY - window.final.minY)
+            context.saveGState()
+            context.fill(window.now)
+            context.clip(to: window.now.intersection(window.final.offsetBy(dx: shift.x, dy: shift.y)))
+            context.translateBy(x: shift.x, y: shift.y)
+            renderer.draw(screen, in: context, bounds: window.final, focused: focused, cursor: false)
+            context.restoreGState()
+        }
+        let touched = moving.reduce(CGRect.null) { $0.union($1.final).union($1.now) }
+        for layer in screen.frame.layers.reversed() where layer.floating {
+            let rect = pointRect(WindowMotion.Box(layer)).intersection(bounds)
+            guard rect.intersects(touched) else { continue }
+            context.saveGState()
+            context.clip(to: rect)
+            renderer.draw(screen, in: context, bounds: rect, focused: focused, cursor: false)
+            context.restoreGState()
+        }
+        context.restoreGState()
+    }
+
     /// Settings ▸ Float shadows: a soft shadow under floating windows, where
     /// multigrid says they are.
     package var floatShadows = false {
@@ -716,6 +814,7 @@ package final class EditorView: NSView {
             screen?.frame.width != next.frame.width || screen?.frame.height != next.frame.height
             || screen?.frame.mode.hasPrefix("cmdline") != next.frame.mode.hasPrefix("cmdline")
         beginScrollAnimation(from: screen, to: next)
+        beginWindowMotion(from: screen, to: next)
         screen = next
         if !next.frame.mouseEnabled {
             dragging = nil
@@ -866,6 +965,7 @@ package final class EditorView: NSView {
             let focused = window?.isKeyWindow == true
             renderer.draw(screen, in: context, bounds: bounds, focused: focused, layout: fileLayout, cursor: false)
             drawScrollAnimation(screen, context: context, focused: focused)
+            drawWindowMotion(screen, context: context, focused: focused)
             drawFloatShadows(screen, context: context)
             drawnCursor = .null
             if cursorVisible || !focused, screen.cursor != nil {

@@ -357,6 +357,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         WindowLook(
             cursorMotion: preferences.cursorMotion, smoothScroll: preferences.smoothScroll,
             particles: preferences.cursorParticles, floatShadows: preferences.floatShadows,
+            windowAnimations: preferences.windowAnimations,
             opacity: preferences.opacity,
             blur: preferences.blur,
             background: preferences.backgroundRGB, optionKey: preferences.optionKey,

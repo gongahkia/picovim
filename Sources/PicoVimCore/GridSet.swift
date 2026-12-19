@@ -162,7 +162,7 @@ struct GridSet {
             layers.append(
                 Frame.GridPlacement(
                     grid: grid, row: place.row, column: place.column, width: gridWidth, height: gridHeight,
-                    mouse: place.mouse, floating: place.layer == 1 && !place.message))
+                    mouse: place.mouse, floating: place.layer == 1 && !place.message, message: place.message))
             let rowRange = max(0, place.row)..<min(height, place.row + gridHeight)
             let columnRange = max(0, place.column)..<min(width, place.column + gridWidth)
             guard !rowRange.isEmpty, !columnRange.isEmpty else { continue }

@@ -101,6 +101,8 @@ struct PreferencesTests {
         custom.smoothScroll = true
         custom.cursorParticles = .pixiedust
         custom.multigrid = true
+        custom.windowAnimations = false
+        custom.floatShadows = false
         custom.save(to: defaults)
         #expect(Preferences(defaults) == custom)
         defaults.set(400.0, forKey: "FontSize")

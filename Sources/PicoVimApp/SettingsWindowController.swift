@@ -47,6 +47,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let particles = NSPopUpButton()
     private let floatShadows = NSButton(
         checkboxWithTitle: "Shadows under floating windows (with separate windows)", target: nil, action: nil)
+    private let windowAnimations = NSButton(
+        checkboxWithTitle: "Animate splits opening, closing and resizing (with separate windows)", target: nil,
+        action: nil)
     private let speed = NSSlider(value: 0.12, minValue: 0.04, maxValue: 0.4, target: nil, action: nil)
     private let trail = NSSlider(value: 0.7, minValue: 0, maxValue: 1, target: nil, action: nil)
     private let ghosttyNote = NSTextField(labelWithString: "")
@@ -121,6 +124,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         smoothScroll.state = preferences.smoothScroll ? .on : .off
         multigrid.state = preferences.multigrid ? .on : .off
         floatShadows.state = preferences.floatShadows ? .on : .off
+        windowAnimations.state = preferences.windowAnimations ? .on : .off
         particles.selectItem(withTitle: preferences.cursorParticles.title)
         speed.doubleValue = preferences.cursorDuration
         trail.doubleValue = preferences.cursorTrail
@@ -185,7 +189,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             ligatures,
             padding,
             paddingStepper, opacity, blur, useBackground, backgroundWell, animate, smoothScroll, multigrid,
-            floatShadows, particles,
+            floatShadows, windowAnimations, particles,
             speed,
             trail,
         ] as [NSControl] {
@@ -274,6 +278,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             [label("Scrolling:"), smoothScroll],
             [label("Windows:"), multigrid],
             [empty, floatShadows],
+            [empty, windowAnimations],
             [empty, note("Follows guicursor shapes and blinking. Reduce Motion turns movement off.")],
         ])
         var nativeRows: [[NSView]] = [
@@ -354,6 +359,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         next.smoothScroll = smoothScroll.state == .on
         next.multigrid = multigrid.state == .on
         next.floatShadows = floatShadows.state == .on
+        next.windowAnimations = windowAnimations.state == .on
         next.cursorParticles =
             ParticleMode.allCases.first { $0.title == particles.titleOfSelectedItem } ?? next.cursorParticles
         next.cursorDuration = (speed.doubleValue * 1000).rounded() / 1000

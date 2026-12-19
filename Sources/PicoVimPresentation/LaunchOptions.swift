@@ -319,6 +319,8 @@ package struct Preferences: Equatable, Sendable {
     package var multigrid = false
     /// Shadows under floating windows; they need `multigrid`.
     package var floatShadows = true
+    /// Window animations; they need `multigrid`.
+    package var windowAnimations = true
     package var cursorDuration = 0.12
     package var cursorTrail = 0.7
     /// Which Option keys send Meta (`<M-x>`) instead of composing special
@@ -422,6 +424,7 @@ package struct Preferences: Equatable, Sendable {
         smoothScroll = flag(Stored.smoothScroll) ?? smoothScroll
         multigrid = flag(Stored.multigrid) ?? multigrid
         floatShadows = flag(Stored.floatShadows) ?? floatShadows
+        windowAnimations = flag(Stored.windowAnimations) ?? windowAnimations
         if let value = defaults.string(forKey: Stored.cursorParticles).flatMap(ParticleMode.init) {
             cursorParticles = value
         }
@@ -462,6 +465,7 @@ package struct Preferences: Equatable, Sendable {
         defaults.set(smoothScroll, forKey: Stored.smoothScroll)
         defaults.set(multigrid, forKey: Stored.multigrid)
         defaults.set(floatShadows, forKey: Stored.floatShadows)
+        defaults.set(windowAnimations, forKey: Stored.windowAnimations)
         defaults.set(cursorParticles.rawValue, forKey: Stored.cursorParticles)
         defaults.set(cursorDuration, forKey: Stored.cursorDuration)
         defaults.set(cursorTrail, forKey: Stored.cursorTrail)
@@ -507,6 +511,7 @@ package struct Preferences: Equatable, Sendable {
         static let smoothScroll = "SmoothScroll"
         static let multigrid = "Multigrid"
         static let floatShadows = "FloatShadows"
+        static let windowAnimations = "WindowAnimations"
         static let cursorParticles = "CursorParticles"
         static let cursorDuration = "CursorDuration"
         static let cursorTrail = "CursorTrail"

@@ -77,6 +77,11 @@ public struct Frame: Sendable, Equatable {
         public let mouse: Bool
         /// A floating window or popup menu, rather than a split or the message area.
         public let floating: Bool
+        /// The message area.
+        public var message = false
+
+        /// A split window: neither a float, the message area nor grid 1.
+        public var split: Bool { !floating && !message && grid != 1 }
     }
 
     public fileprivate(set) var layers: [GridPlacement] = []
