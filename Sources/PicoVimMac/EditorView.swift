@@ -111,6 +111,7 @@ package final class EditorView: NSView {
         }
         placeMovingStrips()
         placeScrollbars()
+        placeFolds()
         guard windowMotion != nil, windowMotionTimer == nil else { return }
         let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -118,6 +119,7 @@ package final class EditorView: NSView {
                 if motion.finished(at: ProcessInfo.processInfo.systemUptime) { self.endWindowMotion() }
                 self.placeMovingStrips()
                 self.placeScrollbars()
+                self.placeFolds()
                 self.needsDisplay = true
             }
         }
@@ -132,6 +134,7 @@ package final class EditorView: NSView {
         windowMotion = nil
         placeMovingStrips()
         placeScrollbars()
+        placeFolds()
     }
 
     /// Each moving window's file strip rides above it.
@@ -151,6 +154,24 @@ package final class EditorView: NSView {
             }
             if strip.frame != rect { strip.frame = rect }
         }
+    }
+
+    /// For a window riding an animation: where it ends and where it is now,
+    /// in points. A view over it keeps its place within the window.
+    private func riding(grid: Int?) -> (final: CGRect, now: CGRect)? {
+        guard let grid, let motion = windowMotion,
+            let box = motion.box(of: grid, at: ProcessInfo.processInfo.systemUptime),
+            let target = motion.moves.first(where: { $0.grid == grid })?.to
+        else { return nil }
+        func rect(_ box: WindowMotion.Box) -> CGRect {
+            CGRect(x: box.column, y: box.row, width: box.width, height: box.height)
+        }
+        return (rect(target), rect(box))
+    }
+
+    /// The grid showing Neovim window `handle`, under multigrid.
+    private func grid(showing handle: Int) -> Int? {
+        screen?.frame.layers.first { $0.split && $0.window == handle }?.grid
     }
 
     /// Whether no window is still moving, for tests.
@@ -597,7 +618,6 @@ package final class EditorView: NSView {
             scrollbars[id] = nil
         }
         let geometry = renderer.geometry
-        let now = ProcessInfo.processInfo.systemUptime
         for (state, grid) in states {
             // Too narrow or short for a bar to help.
             guard state.width >= 20, state.height >= 3 else {
@@ -621,14 +641,11 @@ package final class EditorView: NSView {
             var top = fileLayout.displayPoint(geometry.rect(row: state.row, column: state.column).origin)
             var right = geometry.rect(row: state.row, column: state.column + state.width).minX
             var height = geometry.cell.height * CGFloat(state.height)
-            if let grid, let motion = windowMotion, let box = motion.box(of: grid, at: now),
-                let target = motion.moves.first(where: { $0.grid == grid })?.to
-            {
-                // Riding a moving window: keep the bar's place within it.
-                let inset = top.y - CGFloat(target.row)
-                top.y = CGFloat(box.row) + inset
-                right = CGFloat(box.column + box.width) - (CGFloat(target.column + target.width) - right)
-                height = max(0, height + CGFloat(box.height - target.height))
+            if let (target, box) = riding(grid: grid) {
+                // Keep the bar's place within its moving window.
+                top.y = box.minY + top.y - target.minY
+                right = box.maxX - (target.maxX - right)
+                height = max(0, height + box.height - target.height)
             }
             let frame = CGRect(x: right - ScrollMarkers.width, y: top.y, width: ScrollMarkers.width, height: height)
             if view.frame != frame { view.frame = frame }
@@ -664,7 +681,18 @@ package final class EditorView: NSView {
         }
         guard let screen else { return }
         let frame = screen.frame
-        for state in foldStates {
+        for reported in foldStates {
+            // Under multigrid, the window's place comes from its grid, which
+            // is current before the observer reports a new layout.
+            var state = reported
+            if let layer = frame.layers.first(where: { $0.split && $0.window == reported.window }) {
+                let rows = layer.row + layer.marginTop - reported.row
+                state = FoldWindow(
+                    window: reported.window, row: reported.row + rows, column: layer.column, height: reported.height,
+                    folds: reported.folds.map {
+                        FoldWindow.Fold(row: $0.row + rows, line: $0.line, closed: $0.closed, level: $0.level)
+                    })
+            }
             guard state.height > 0, state.row >= 0, state.row + state.height <= frame.height,
                 (0..<frame.width).contains(state.column)
             else {
@@ -681,9 +709,14 @@ package final class EditorView: NSView {
             let rects = (state.row..<(state.row + state.height)).map {
                 cellsRect(row: $0, column: state.column, width: 1)
             }
-            let bounds = rects.reduce(rects[0]) { $0.union($1) }
-            view.frame = bounds
+            var bounds = rects.reduce(rects[0]) { $0.union($1) }
             let rows = rects.map { $0.offsetBy(dx: -bounds.minX, dy: -bounds.minY) }
+            if let (target, box) = riding(grid: grid(showing: state.window)) {
+                // Ride the moving window, keeping the column's place in it.
+                bounds.origin.x += box.minX - target.minX
+                bounds.origin.y += box.minY - target.minY
+            }
+            if view.frame != bounds { view.frame = bounds }
             view.show(state, rows: rows)
             window?.invalidateCursorRects(for: view)
         }

@@ -28,6 +28,7 @@ final class FoldGutter: NSView {
     required init?(coder: NSCoder) { nil }
 
     func show(_ state: FoldWindow, rows: [CGRect]) {
+        guard state != self.state || rows != self.rows else { return }
         self.state = state
         self.rows = rows
         setAccessibilityValue(

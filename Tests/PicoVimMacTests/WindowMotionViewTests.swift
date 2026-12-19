@@ -40,6 +40,11 @@ struct WindowMotionViewTests {
             // A strip appearing moves the window on screen, not in the grid: no slide.
             #expect(view.windowMotionBoxes.isEmpty)
             let strip = try #require(view.subviews.compactMap { $0 as? TabStrip }.first)
+            let windowID = try #require(WorkspaceProjection(try await editor.state())?.active.windows.first?.id)
+            let outer = Crumb.Entry(index: 0, name: "Outer", kind: 5)
+            let inner = Crumb.Entry(index: 1, name: "inner", kind: 12)
+            view.showBreadcrumbs(
+                [Crumb(current: outer, siblings: [outer]), Crumb(current: inner, siblings: [inner])], in: windowID)
             let before = strip.frame
             let first = single.layers.first { $0.split }
             let window = try #require(first)
@@ -54,6 +59,9 @@ struct WindowMotionViewTests {
             let box = try #require(view.windowMotionBoxes[window.grid])
             // The moving window's strip is where the window is, not where it ends.
             let riding = try #require(strips.first { abs($0.frame.minX - CGFloat(box.column)) < 3 })
+            let trail = try #require(riding.subviews.first { $0 is BreadcrumbBar })
+            let crumbs = view.convert(trail.frame, from: riding)
+            #expect(crumbs.minX >= riding.frame.minX && crumbs.maxX <= riding.frame.maxX + 1)
             #expect(abs(riding.frame.maxY - CGFloat(box.row)) < 3)
             #expect(riding.frame.minX < before.minX + before.width / 2)
             try await Task.sleep(for: .milliseconds(400))
@@ -97,6 +105,10 @@ struct WindowMotionViewTests {
             let first = single.layers.first { $0.split }
             let window = try #require(first)
             let before = bars[0].frame
+            let handle = try #require(window.window)
+            let fold = FoldWindow.Fold(row: 2, line: 152, closed: false, level: 1)
+            view.showFolds([FoldWindow(window: handle, row: 0, column: 0, height: 22, folds: [fold])])
+            let gutter = try #require(view.subviews.compactMap { $0 as? FoldGutter }.first)
 
             try await lua("vim.cmd('vsplit')")
             let split = try await nextMatch(in: editor.frames, "split") { $0.layers.filter(\.split).count == 2 }
@@ -105,6 +117,8 @@ struct WindowMotionViewTests {
             #expect(bars.count == 2)
             let box = try #require(view.windowMotionBoxes[window.grid])
             let riding = bars.first { abs($0.frame.maxX - CGFloat(box.column + box.width)) < 3 }
+            // The fold column rides at the moving window's left edge.
+            #expect(abs(gutter.frame.minX - CGFloat(box.column)) < 3, "\(gutter.frame) \(box)")
             #expect(riding != nil, "\(box) \(bars.map(\.frame))")
             #expect(before.maxX > CGFloat(box.column + box.width) - 3 || riding != nil)
             try await Task.sleep(for: .milliseconds(400))
@@ -114,6 +128,7 @@ struct WindowMotionViewTests {
             let moved = try #require(final)
             let edge = view.cellsRect(row: 0, column: moved.column, width: moved.width).maxX
             #expect(view.subviews.compactMap { $0 as? ScrollMarkers }.contains { abs($0.frame.maxX - edge) < 1 })
+            #expect(abs(gutter.frame.minX - view.cellsRect(row: 0, column: moved.column, width: 1).minX) < 1)
             try await editor.discardFixture()
         } catch {
             try? await editor.discardFixture()
