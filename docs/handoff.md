@@ -2,7 +2,7 @@
 
 ## Start here
 
-**State on 17 December 2026, evening.** Work is on local `main`, ahead of `origin/main` and not pushed. This session ran on an Apple silicon MacBook (macOS 26.5, Xcode 26.6, Swift 6.3.3, Neovim 0.13.0). It compiled and fixed the test target, merged the spelling panel and built to-do items 12 (Snacks), 15–20 and 29, and the rename part of 24. The [session record](#session-record) lists evidence, untested items and the next action, and [Left to do](#left-to-do-17-december-2026) lists what remains. What the owner still has to try by hand is gathered in [manual checks](manual-checks.md); read its Findings first and fix what is listed there. Further publication and releases need the owner's fresh authorization.
+**State on 19 December 2026.** Work is on local `main`, ahead of `origin/main` and not pushed. Sessions ran on an Apple silicon MacBook (macOS 26.5, Xcode 26.6, Swift 6.3.3, Neovim 0.13.0). Since 17 December they built to-do items 21–23 and 25–27, then looked at everything left unseen and fixed what that found. The [session record](#session-record) lists evidence, untested items and the next action, and [Left to do](#left-to-do-19-december-2026) lists what remains. What the owner still has to try by hand is gathered in [manual checks](manual-checks.md); read its Findings first and fix what is listed there. Further publication and releases need the owner's fresh authorization.
 
 Pick the section for the device you are on.
 
@@ -42,6 +42,22 @@ PicoVim should earn daily use over terminal Neovim in Ghostty on an 8 GB MacBook
 The historical M2B checkpoint predates M3–M5 and passed 58 portable tests. Its recovery archive had SHA-256 `04676a62cefb422a1c8d90d7ad134af7a01370424cbaaae6818b3c69aa55987b`. Use Git history for current work.
 
 ## Session record
+
+### 19 December 2026 · Apple silicon MacBook · looking at what was unseen
+
+- **Seen in the app** with a disposable profile and test servers (`Tests/Fixtures/lsp-peer.py`, `dap-peer.py`):
+  - Quick Info with the app in front: the hover text and the signature, closed by Escape.
+  - Items 21–23: a swap-file sheet with six buttons (Open Read-Only gave `[RO]`), a `:function` block typed line by line, and noice standing in when loaded.
+  - The native Snacks and Telescope pickers, Trouble's section in Problems (Return jumped), Amend in Source Control, and making a call-stack frame current.
+  - Language-server folds, Option-click on a fold, which-key with 90 mappings in a light theme and in Visual mode, and a Latin-1 file's encoding in a wide strip.
+- **Fixed from looking**, one commit each:
+  - Long messages were cut in their bubble; refused notification banners now bounce the Dock (`4ffeae9`).
+  - Telescope's and Snacks' own windows showed around the native picker; the pinned `nativePicker` scenario now checks they are hidden (`42f7777`).
+  - Panels opened over the debug toolbar's buttons (`d154902`).
+  - Source Control's counter cut off its hint (`a9399fc`).
+  - which-key lists taller than the window were cut silently; the header now counts what is left out (`f7a7b88`).
+  - Option-click on a fold acted only on folds containing the line, as `zC`/`zO` do; it now reaches every fold inside, tested in `FoldTests` (`8a690ac`).
+- **Still unseen:** choosing Reopen with Encoding from the strip's menu (the check lost the screen; `FileStatusTests` covers reopening), the background banner from a signed build, and everything that needs the owner's real configuration in [manual checks](manual-checks.md).
 
 ### 17 December 2026 · Apple silicon MacBook
 
@@ -158,15 +174,15 @@ The owner asked for M7 implementation before desktop acceptance. Desktop accepta
 - Checks: full suite 247/247 with warnings as errors (peak 137 MB), pinned plugins in native and composed modes (peaks 65 MB), strict lint and `git diff --check`. New suites `MarkdownTests`, `MarkdownPreviewTests`, `BlameTests`; new cases in `WorkspaceTests`, `TabStripTests` and `MenuKeysTests`. Tests found and fixed: strings compared as one msgpack case, relative links resolving one folder up, an unsized preview text view, and parsed hard breaks.
 - Not seen on screen (no screen control this session): all four. Each has a [manual check](manual-checks.md). SwiftPM's planning step hung once after a test run was stopped mid-way; a plain rebuild cleared it.
 
-## Left to do · 17 December 2026
+## Left to do · 19 December 2026
 
 Built: to-do items 3 to 23, 25 to 27 and 29 of the [running to-do](native-ui.md#running-to-do-17-december-2026). Item 12 covers Telescope and Snacks; fzf-lua keeps its results inside the fzf process, so it stays terminal-drawn.
 
 **Next, in order.**
 
-1. **Look at what is still unseen** (listed in the session record), Quick Info first, with the app in front. For 21–23 also: a swap-file prompt, the background banner from a bundled app, a `:function` block, and noice taking over in a real config. Then attribute Neovim's growth in the soak: run the same cycle in terminal Neovim with the heavy profile.
-2. **24, the rest:** a gutter lightbulb when code actions exist. It needs a `textDocument/codeAction` probe on CursorHold, which costs a request per pause, so measure it first.
-3. **28, 30–32.**
+1. **24, the rest:** a gutter lightbulb when code actions exist. It needs a `textDocument/codeAction` probe on CursorHold, which costs a request per pause, so measure it first.
+2. **28, 30–32.**
+3. **The owner's own checks** in [manual checks](manual-checks.md), with their real configuration.
 
 **Each item ends with the same steps:**
 - its switch in Settings ▸ Native UI;

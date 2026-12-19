@@ -105,7 +105,7 @@ The pinned `harpoon` scenario loads Harpoon 2, checks the empty list, pins two f
 
 ## Native pickers
 
-The pinned `telescopepicker` and `snackspicker` scenarios open Telescope's `find_files` or Snacks' `git_files` with its previewer and wait for a native snapshot that names the right source. Each replaces the prompt with `zeta` and checks the single entry, its path, the selection and a non-empty preview, then selects it and sends Return through the prompt: the picker reports closed and `zeta.lua` opens. Both share one helper outside `exercise`; the other scenarios moved into helpers too, so compiling the file peaks near 1.2 GB instead of 4.3 GB.
+The pinned `telescopepicker` and `snackspicker` scenarios open Telescope's `find_files` or Snacks' `git_files` with its previewer and wait for a native snapshot that names the right source. Each replaces the prompt with `zeta` and checks the single entry, its path, the selection and a non-empty preview. Every window the plugin opened for the picker is hidden (`hide = true`) while its prompt window stays current, so only the native panel shows; each of these checks failed with the hiding removed. It then selects the entry and sends Return through the prompt: the picker reports closed and `zeta.lua` opens. Both share one helper outside `exercise`; the other scenarios moved into helpers too, so compiling the file peaks near 1.2 GB instead of 4.3 GB.
 
 ## Trouble in Problems
 
