@@ -38,6 +38,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         checkboxWithTitle: "Background when Neovim sets none:", target: nil, action: nil)
     private let backgroundWell = NSColorWell()
     private let animate = NSButton(checkboxWithTitle: "Animate cursor movement", target: nil, action: nil)
+    private let smoothScroll = NSButton(checkboxWithTitle: "Smooth scrolling", target: nil, action: nil)
     private let speed = NSSlider(value: 0.12, minValue: 0.04, maxValue: 0.4, target: nil, action: nil)
     private let trail = NSSlider(value: 0.7, minValue: 0, maxValue: 1, target: nil, action: nil)
     private let ghosttyNote = NSTextField(labelWithString: "")
@@ -108,6 +109,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             srgbRed: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
             blue: CGFloat(rgb & 255) / 255, alpha: 1)
         animate.state = preferences.cursorAnimation ? .on : .off
+        smoothScroll.state = preferences.smoothScroll ? .on : .off
         speed.doubleValue = preferences.cursorDuration
         trail.doubleValue = preferences.cursorTrail
         speed.isEnabled = preferences.cursorAnimation
@@ -168,7 +170,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             weight,
             ligatures,
             padding,
-            paddingStepper, opacity, blur, useBackground, backgroundWell, animate, speed, trail,
+            paddingStepper, opacity, blur, useBackground, backgroundWell, animate, smoothScroll, speed, trail,
         ] as [NSControl] {
             control.target = self
             control.action = #selector(controlChanged(_:))
@@ -250,6 +252,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             [label("Cursor:"), animate],
             [label("Duration:"), row(note("Quick"), speed, note("Slow"))],
             [label("Trail:"), row(note("Rigid"), trail, note("Long"))],
+            [label("Scrolling:"), smoothScroll],
             [empty, note("Follows guicursor shapes and blinking. Reduce Motion turns movement off.")],
         ])
         var nativeRows: [[NSView]] = [
@@ -326,6 +329,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         }
         backgroundWell.isEnabled = useBackground.state == .on
         next.cursorAnimation = animate.state == .on
+        next.smoothScroll = smoothScroll.state == .on
         next.cursorDuration = (speed.doubleValue * 1000).rounded() / 1000
         next.cursorTrail = (trail.doubleValue * 100).rounded() / 100
         speed.isEnabled = next.cursorAnimation

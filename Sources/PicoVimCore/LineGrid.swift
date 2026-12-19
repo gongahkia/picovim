@@ -49,7 +49,21 @@ public struct Frame: Sendable, Equatable {
         public let traits: Set<String>
     }
 
+    /// A vertical `grid_scroll`: rows top..<bottom, columns left..<right moved
+    /// up by `rows` (down when negative), in the flush numbered `sequence`.
+    public struct Scroll: Sendable, Equatable {
+        public let sequence: Int
+        public let top: Int
+        public let bottom: Int
+        public let left: Int
+        public let right: Int
+        public let rows: Int
+    }
+
     public fileprivate(set) var sequence = 0
+    /// The latest scrolls, oldest first, for smooth scrolling. Frames can be
+    /// skipped, so a reader takes those newer than the last it saw.
+    public fileprivate(set) var scrolls: [Scroll] = []
     public fileprivate(set) var rows: [[Cell]] = []
     public fileprivate(set) var cursor: Cursor?
     public fileprivate(set) var cursorStyle = CursorStyle.block
@@ -257,6 +271,12 @@ struct LineGrid {
             throw NeovimError.malformed("invalid scroll rectangle")
         }
 
+        if dx == 0, dy != 0 {
+            frame.scrolls.append(
+                Frame.Scroll(sequence: frame.sequence + 1, top: top, bottom: bottom, left: left, right: right, rows: dy)
+            )
+            if frame.scrolls.count > 16 { frame.scrolls.removeFirst(frame.scrolls.count - 16) }
+        }
         // The source and destination can overlap. Neovim fills newly exposed cells with grid_line.
         let before = frame.rows
         let columns = max(left, left - dx)..<min(right, right - dx)

@@ -32,6 +32,84 @@ package final class EditorView: NSView {
         didSet { if cursorMotion != oldValue { jumpCursor() } }
     }
     private var animator = CursorAnimator()
+
+    /// Settings ▸ Smooth scrolling. macOS Reduce Motion turns it off.
+    package var smoothScroll = false {
+        didSet { if !smoothScroll { endScrollAnimation() } }
+    }
+    private var scrollAnimation: ScrollAnimation?
+    /// The screen before the animated scroll: its rows fill the gap.
+    private var scrolledFrom: Screen?
+    private var seenScroll = 0
+    private var scrollTimer: Timer?
+
+    private func beginScrollAnimation(from old: Screen?, to next: Screen) {
+        defer { seenScroll = next.frame.sequence }
+        guard smoothScroll, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let old,
+            old.frame.width == next.frame.width, old.frame.height == next.frame.height,
+            let scroll = ScrollAnimation.latest(in: next.frame, after: seenScroll)
+        else { return }
+        scrollAnimation = ScrollAnimation(scroll, at: ProcessInfo.processInfo.systemUptime)
+        scrolledFrom = old
+        guard scrollTimer == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let animation = self.scrollAnimation else { return }
+                if animation.finished(at: ProcessInfo.processInfo.systemUptime) { self.endScrollAnimation() }
+                self.needsDisplay = true
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        scrollTimer = timer
+    }
+
+    /// The animated scroll's current offset in rows, for tests. nil when none.
+    package var scrollAnimationRows: Double? {
+        scrollAnimation?.offset(at: ProcessInfo.processInfo.systemUptime)
+    }
+
+    private func endScrollAnimation() {
+        scrollTimer?.invalidate()
+        scrollTimer = nil
+        scrollAnimation = nil
+        scrolledFrom = nil
+    }
+
+    /// Draws the scrolled region partway: the new rows shifted back toward
+    /// where they were, and the rows that scrolled away in the gap.
+    private func drawScrollAnimation(_ screen: Screen, context: CGContext, focused: Bool) {
+        guard let animation = scrollAnimation, let previous = scrolledFrom else { return }
+        let rows = animation.offset(at: ProcessInfo.processInfo.systemUptime)
+        let scroll = animation.scroll
+        guard rows != 0, scroll.bottom <= screen.frame.height, scroll.right <= screen.frame.width else { return }
+        let geometry = renderer.geometry
+        let width = scroll.right - scroll.left
+        let region = geometry.rect(row: scroll.top, column: scroll.left, width: width)
+            .union(geometry.rect(row: scroll.bottom - 1, column: scroll.left, width: width))
+        let center = CGPoint(x: region.midX, y: region.minY + geometry.cell.height / 2)
+        let slice = fileLayout.slices.first { $0.source.contains(center) }?.offset ?? 0
+        let shown = region.offsetBy(dx: 0, dy: slice)
+        let shift = (CGFloat(rows) * geometry.cell.height * geometry.scale).rounded() / geometry.scale
+
+        context.saveGState()
+        context.clip(to: shown)
+        context.translateBy(x: 0, y: slice + shift)
+        renderer.draw(screen, in: context, bounds: region, focused: focused, cursor: false)
+        context.restoreGState()
+
+        let gap =
+            shift > 0
+            ? CGRect(x: shown.minX, y: shown.minY, width: shown.width, height: min(shift, shown.height))
+            : CGRect(
+                x: shown.minX, y: max(shown.minY, shown.maxY + shift), width: shown.width,
+                height: min(-shift, shown.height))
+        let old = slice + shift - CGFloat(scroll.rows) * geometry.cell.height
+        context.saveGState()
+        context.clip(to: gap)
+        context.translateBy(x: 0, y: old)
+        renderer.draw(previous, in: context, bounds: gap.offsetBy(dx: 0, dy: -old), focused: focused, cursor: false)
+        context.restoreGState()
+    }
     private var cursorTimer: Timer?
     private var cursorMoved: TimeInterval = 0
     private var cursorVisible = true
@@ -573,6 +651,7 @@ package final class EditorView: NSView {
         let reflow =
             screen?.frame.width != next.frame.width || screen?.frame.height != next.frame.height
             || screen?.frame.mode.hasPrefix("cmdline") != next.frame.mode.hasPrefix("cmdline")
+        beginScrollAnimation(from: screen, to: next)
         screen = next
         if !next.frame.mouseEnabled {
             dragging = nil
@@ -722,6 +801,7 @@ package final class EditorView: NSView {
         if let screen {
             let focused = window?.isKeyWindow == true
             renderer.draw(screen, in: context, bounds: bounds, focused: focused, layout: fileLayout, cursor: false)
+            drawScrollAnimation(screen, context: context, focused: focused)
             drawnCursor = .null
             if cursorVisible || !focused, screen.cursor != nil {
                 let now = ProcessInfo.processInfo.systemUptime

@@ -309,6 +309,8 @@ package struct Preferences: Equatable, Sendable {
     /// transparent.nvim. Empty keeps black.
     package var background = ""
     package var cursorAnimation = true
+    /// Ease scrolled text into place instead of jumping. Off by default.
+    package var smoothScroll = false
     package var cursorDuration = 0.12
     package var cursorTrail = 0.7
     /// Which Option keys send Meta (`<M-x>`) instead of composing special
@@ -399,6 +401,7 @@ package struct Preferences: Equatable, Sendable {
             background = value
         }
         cursorAnimation = flag(Stored.cursorAnimation) ?? cursorAnimation
+        smoothScroll = flag(Stored.smoothScroll) ?? smoothScroll
         cursorDuration = number(Stored.cursorDuration, in: 0.01...1) ?? cursorDuration
         cursorTrail = number(Stored.cursorTrail, in: 0...1) ?? cursorTrail
         if let raw = defaults.string(forKey: Stored.optionKey), let value = OptionKey(rawValue: raw) {
@@ -432,6 +435,7 @@ package struct Preferences: Equatable, Sendable {
         defaults.set(blur, forKey: Stored.blur)
         defaults.set(background, forKey: Stored.background)
         defaults.set(cursorAnimation, forKey: Stored.cursorAnimation)
+        defaults.set(smoothScroll, forKey: Stored.smoothScroll)
         defaults.set(cursorDuration, forKey: Stored.cursorDuration)
         defaults.set(cursorTrail, forKey: Stored.cursorTrail)
         defaults.set(optionKey.rawValue, forKey: Stored.optionKey)
@@ -472,6 +476,7 @@ package struct Preferences: Equatable, Sendable {
         static let blur = "Blur"
         static let background = "Background"
         static let cursorAnimation = "CursorAnimation"
+        static let smoothScroll = "SmoothScroll"
         static let cursorDuration = "CursorDuration"
         static let cursorTrail = "CursorTrail"
         static let optionKey = "OptionKey"
