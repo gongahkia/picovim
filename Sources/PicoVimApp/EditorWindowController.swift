@@ -53,6 +53,7 @@ struct WindowLook: Equatable {
     var lightbulb = true
     var stickyScope = false
     var indentGuides = false
+    var colorPreviews = false
     var keyHints = true
     /// Each split's encoding, line endings, indent and language; only with file strips.
     var fileStatus = true
@@ -64,6 +65,10 @@ struct WindowLook: Equatable {
 
 @MainActor
 final class EditorWindowController: NSWindowController, NSWindowDelegate {
+    private let colorPicker = ColorPicker()
+
+    /// Opens the Mac colour panel on a colour ⌘-clicked in the editor.
+    private func editColor(_ swatch: ColorSwatch) { colorPicker.edit(swatch) }
     private let backdrop = NSVisualEffectView()
     private var container: WindowContainer?
     private var external: ExternalScreenPresenter?
@@ -199,6 +204,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         view.scrollRequested = { [weak session] window, top in session?.scroll(window: window, toTop: top) }
         view.lightbulbClicked = { [weak self] in self?.runLanguage(.codeAction) }
         view.scopeChosen = { [weak session] window, line in session?.jumpToScope(window: window, line: line) }
+        view.colorClicked = { [weak self] swatch, _ in self?.editColor(swatch) }
+        colorPicker.write = { [weak session] swatch, expected, replacement, join in
+            await session?.replaceColor(swatch, expected: expected, with: replacement, join: join) ?? false
+        }
         view.foldToggled = { [weak session] window, line, recursive in
             session?.toggleFold(window: window, line: line, recursive: recursive)
         }
@@ -441,6 +450,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         session.nativeLightbulb = look.lightbulb
         session.nativeScope = look.stickyScope
         session.nativeIndentGuides = look.indentGuides
+        session.nativeColors = look.colorPreviews
+        if !look.colorPreviews { editorView.showColors(ColorSnapshot()) }
         if !look.indentGuides { editorView.showIndentGuides(IndentGuides()) }
         if !look.stickyScope { editorView.showScopes([]) }
         if !look.lightbulb { editorView.showLightbulb(nil) }
@@ -535,6 +546,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         if case .keyHints(let hints) = notice {
             showKeyHints(currentLook.keyHints && !hints.items.isEmpty ? hints : nil)
+            return
+        }
+        if case .colors(let snapshot) = notice {
+            editorView.showColors(currentLook.colorPreviews ? snapshot : ColorSnapshot())
             return
         }
         if case .indent(let guides) = notice {
@@ -2121,6 +2136,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                 "Neovim is still open",
                 details: "\(error)\n\nReturn to the editor, save any changes with :write and try closing again.")
         case .finished(let error):
+            colorPicker.stop()
             isolatedProfile = nil
             if smoke != nil {
                 completeClose(status: 0)

@@ -24,6 +24,8 @@ package enum EditorNotice: Equatable, Sendable {
     case picker(PickerSnapshot)
     /// Folds starting in each window's visible lines.
     case folds(FoldSnapshot)
+    /// Colours written in buffers, for swatches.
+    case colors(ColorSnapshot)
     /// Where indent guides go.
     case indent(IndentGuides)
     /// Each window's enclosing definitions, for sticky headers.
@@ -105,6 +107,8 @@ package enum EditorNotice: Equatable, Sendable {
             self = .scroll(ScrollSnapshot(info))
         case "picovim_folds":
             self = .folds(FoldSnapshot(info))
+        case "picovim_colors":
+            self = .colors(ColorSnapshot(info))
         case "picovim_indent":
             self = .indent(IndentGuides(info))
         case "picovim_scope":

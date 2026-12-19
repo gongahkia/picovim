@@ -142,6 +142,27 @@ package final class WindowSession {
         }
     }
 
+    /// Sends `picovim_colors` for colour swatches. Live.
+    package var nativeColors = false {
+        didSet {
+            guard nativeColors != oldValue, phase == .running, let editor else { return }
+            let native = nativeColors
+            Task { try? await editor.watchColors(enabled: native) }
+        }
+    }
+
+    /// Writes a colour picked in the colour panel back over `swatch`'s
+    /// current text; false if that text has changed under it.
+    package func replaceColor(_ swatch: ColorSwatch, expected: String, with replacement: String, join: Bool) async
+        -> Bool
+    {
+        guard phase == .running, let editor else { return false }
+        return
+            (try? await editor.replaceColor(
+                buffer: swatch.buffer, line: swatch.line, byteColumn: swatch.byteColumn, expected: expected,
+                replacement: replacement, join: join)) ?? false
+    }
+
     /// Sends `picovim_indent` for native indent guides. Live.
     package var nativeIndentGuides = false {
         didSet {
@@ -497,6 +518,7 @@ package final class WindowSession {
                 if self?.nativeLightbulb == true { try await editor.watchLightbulb(enabled: true) }
                 if self?.nativeScope == true { try await editor.watchScope(enabled: true) }
                 if self?.nativeIndentGuides == true { try await editor.watchIndentGuides(enabled: true) }
+                if self?.nativeColors == true { try await editor.watchColors(enabled: true) }
                 if self?.nativeKeyHints == true { try await editor.watchKeyHints(enabled: true) }
                 if self?.nativeMarkdown == true { try await editor.watchMarkdown(enabled: true) }
                 if self?.nativeBlame == true { try await editor.watchCursorLine(enabled: true) }

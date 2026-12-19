@@ -274,6 +274,62 @@ package final class EditorView: NSView {
         didSet { if floatShadows != oldValue { needsDisplay = true } }
     }
 
+    private var colors = ColorSnapshot()
+
+    /// A ⌘-click landed on a colour: the colour and where it is, in this view.
+    package var colorClicked: (ColorSwatch, NSRect) -> Void = { _, _ in }
+
+    /// Shows a bar in each colour under its text; an empty snapshot clears them.
+    package func showColors(_ snapshot: ColorSnapshot) {
+        guard snapshot != colors else { return }
+        colors = snapshot
+        needsDisplay = true
+    }
+
+    /// The colour shown at a screen cell, if any.
+    package func colorSwatch(row: Int, column: Int) -> ColorSwatch? {
+        colors.swatches.first { $0.row == row && ($0.column..<($0.column + $0.width)).contains(column) }
+    }
+
+    /// Draws a rounded bar in each colour along the bottom of its text, with
+    /// a faint outline so it shows on a background of the same colour. None
+    /// under floats, or while windows slide.
+    private func drawColors(_ screen: Screen, context: CGContext) {
+        guard !colors.swatches.isEmpty, windowMotion == nil else { return }
+        let frame = screen.frame
+        let floats = frame.layers.filter(\.floating)
+        let rgb = screen.palette.normal.foreground
+        let outline = CGColor(
+            srgbRed: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+            blue: CGFloat(rgb & 255) / 255, alpha: 0.35)
+        let scale = renderer.geometry.scale
+        context.saveGState()
+        for swatch in colors.swatches {
+            guard let color = swatch.rgb, swatch.row < frame.height,
+                !colors.covers.contains(where: { $0.contains(row: swatch.row, column: swatch.column) }),
+                !floats.contains(where: {
+                    ($0.row..<($0.row + $0.height)).contains(swatch.row)
+                        && ($0.column..<($0.column + $0.width)).contains(swatch.column)
+                })
+            else { continue }
+            let cells = cellsRect(row: swatch.row, column: swatch.column, width: swatch.width)
+            let height = max(2, (cellSize.height * 0.16 * scale).rounded() / scale)
+            let bar = CGRect(x: cells.minX + 1, y: cells.maxY - height - 1, width: cells.width - 2, height: height)
+            let path = CGPath(roundedRect: bar, cornerWidth: height / 2, cornerHeight: height / 2, transform: nil)
+            context.addPath(path)
+            context.setFillColor(
+                CGColor(
+                    srgbRed: CGFloat((color >> 16) & 255) / 255, green: CGFloat((color >> 8) & 255) / 255,
+                    blue: CGFloat(color & 255) / 255, alpha: CGFloat(max(swatch.alpha, 0.15))))
+            context.fillPath()
+            context.addPath(path)
+            context.setStrokeColor(outline)
+            context.setLineWidth(1 / scale)
+            context.strokePath()
+        }
+        context.restoreGState()
+    }
+
     private var indentGuides = IndentGuides()
 
     /// Shows thin native indent guides; an empty value clears them.
@@ -1348,6 +1404,7 @@ package final class EditorView: NSView {
             drawScrollAnimation(screen, context: context, focused: focused)
             drawWindowMotion(screen, context: context, focused: focused)
             drawIndentGuides(screen, context: context)
+            drawColors(screen, context: context)
             drawFloatBlur(screen, context: context, focused: focused)
             drawFloatShadows(screen, context: context)
             drawnCursor = .null
@@ -1448,9 +1505,13 @@ package final class EditorView: NSView {
             let point = fileLayout.gridPoint(convert(event.locationInWindow, from: nil), dragging: false),
             let input = renderer.geometry.mouse(
                 .press(.left), at: point, columns: frame.width, rows: frame.height, modifiers: []),
-            frame.rows.indices.contains(input.row),
-            let text = linkText(in: frame.rows[input.row].map(\.text), at: input.column),
-            commitComposition()
+            frame.rows.indices.contains(input.row)
+        else { return false }
+        if let swatch = colorSwatch(row: input.row, column: input.column), commitComposition() {
+            colorClicked(swatch, cellsRect(row: swatch.row, column: swatch.column, width: swatch.width))
+            return true
+        }
+        guard let text = linkText(in: frame.rows[input.row].map(\.text), at: input.column), commitComposition()
         else { return false }
         window?.makeFirstResponder(self)
         let target = frame.target(row: input.row, column: input.column)

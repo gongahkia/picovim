@@ -37,6 +37,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
     case lightbulb
     case stickyScope
     case indentGuides
+    case colorPreviews
     case keyHints
     case commandLine
     case messages
@@ -82,6 +83,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .lightbulb: "Code-action lightbulb"
         case .stickyScope: "Sticky scope header"
         case .indentGuides: "Indent guides"
+        case .colorPreviews: "Colour previews"
         case .keyHints: "which-key panel"
         case .commandLine: "Native command line"
         case .messages: "Native messages"
@@ -133,6 +135,8 @@ package enum NativeSurface: String, CaseIterable, Sendable {
             "which-key's list of the keys that can follow, drawn natively at the bottom of the window; click an entry to type it. which-key still reads every key, so Escape, Backspace and your own which-key settings work as before. Off: which-key's own popup."
         case .folding:
             "Triangles beside every fold, from Tree-sitter, LSP, indent, markers or manual folds; click to fold or unfold, Option-click for the folds inside too. PicoVim sets 'foldcolumn' to 1 in windows with folds and draws its triangles there. Off, or where you set 'foldcolumn' or 'statuscolumn' yourself (statuscol.nvim): Neovim's own column."
+        case .colorPreviews:
+            "A bar in the colour under each hex colour, and under CSS colour names in CSS-like files; ⌘-click one to edit it with the Mac colour picker. Off, or with nvim-colorizer or mini.hipatterns loaded: nothing is drawn."
         case .indentGuides:
             "Thin lines at each indent level, drawn natively so they stay crisp and take no columns; blank lines inside a block keep its guides. Never drawn over text or a float. Off, or with indent-blankline loaded: nothing is drawn."
         case .stickyScope:
