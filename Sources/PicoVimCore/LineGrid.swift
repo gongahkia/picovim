@@ -75,6 +75,8 @@ public struct Frame: Sendable, Equatable {
         public let height: Int
         /// Floats opened with `mouse = false` let clicks through.
         public let mouse: Bool
+        /// A floating window or popup menu, rather than a split or the message area.
+        public let floating: Bool
     }
 
     public fileprivate(set) var layers: [GridPlacement] = []

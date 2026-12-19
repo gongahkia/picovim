@@ -317,6 +317,8 @@ package struct Preferences: Equatable, Sendable {
     /// Experimental: attach new windows with `ext_multigrid`, so PicoVim
     /// composes Neovim's windows itself. `PICOVIM_MULTIGRID=1` or `0` overrides.
     package var multigrid = false
+    /// Shadows under floating windows; they need `multigrid`.
+    package var floatShadows = true
     package var cursorDuration = 0.12
     package var cursorTrail = 0.7
     /// Which Option keys send Meta (`<M-x>`) instead of composing special
@@ -419,6 +421,7 @@ package struct Preferences: Equatable, Sendable {
         cursorAnimation = flag(Stored.cursorAnimation) ?? cursorAnimation
         smoothScroll = flag(Stored.smoothScroll) ?? smoothScroll
         multigrid = flag(Stored.multigrid) ?? multigrid
+        floatShadows = flag(Stored.floatShadows) ?? floatShadows
         if let value = defaults.string(forKey: Stored.cursorParticles).flatMap(ParticleMode.init) {
             cursorParticles = value
         }
@@ -458,6 +461,7 @@ package struct Preferences: Equatable, Sendable {
         defaults.set(cursorAnimation, forKey: Stored.cursorAnimation)
         defaults.set(smoothScroll, forKey: Stored.smoothScroll)
         defaults.set(multigrid, forKey: Stored.multigrid)
+        defaults.set(floatShadows, forKey: Stored.floatShadows)
         defaults.set(cursorParticles.rawValue, forKey: Stored.cursorParticles)
         defaults.set(cursorDuration, forKey: Stored.cursorDuration)
         defaults.set(cursorTrail, forKey: Stored.cursorTrail)
@@ -502,6 +506,7 @@ package struct Preferences: Equatable, Sendable {
         static let cursorAnimation = "CursorAnimation"
         static let smoothScroll = "SmoothScroll"
         static let multigrid = "Multigrid"
+        static let floatShadows = "FloatShadows"
         static let cursorParticles = "CursorParticles"
         static let cursorDuration = "CursorDuration"
         static let cursorTrail = "CursorTrail"

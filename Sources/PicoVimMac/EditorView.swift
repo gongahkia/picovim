@@ -61,6 +61,43 @@ package final class EditorView: NSView {
     package var smoothScroll = false {
         didSet { if !smoothScroll { endScrollAnimation() } }
     }
+    /// Settings ▸ Float shadows: a soft shadow under floating windows, where
+    /// multigrid says they are.
+    package var floatShadows = false {
+        didSet { if floatShadows != oldValue { needsDisplay = true } }
+    }
+
+    private func drawFloatShadows(_ screen: Screen, context: CGContext) {
+        guard floatShadows else { return }
+        let floats = screen.frame.layers.filter(\.floating).reversed()
+        guard !floats.isEmpty else { return }
+        let geometry = renderer.geometry
+        let dark =
+            background.map { rgb in
+                0.2126 * Double((rgb >> 16) & 255) + 0.7152 * Double((rgb >> 8) & 255) + 0.0722 * Double(rgb & 255)
+                    < 128
+            } ?? true
+        for layer in floats {
+            let rect = cellsRect(row: max(0, layer.row), column: max(0, layer.column), width: layer.width)
+            let bottom = cellsRect(
+                row: min(screen.frame.height - 1, layer.row + layer.height - 1), column: max(0, layer.column),
+                width: layer.width)
+            let box = rect.union(bottom).intersection(bounds)
+            guard !box.isEmpty else { continue }
+            context.saveGState()
+            // Only outside the float: its own cells stay as Neovim drew them.
+            context.addRect(bounds)
+            context.addRect(box)
+            context.clip(using: .evenOdd)
+            context.setShadow(
+                offset: CGSize(width: 0, height: geometry.cell.height * 0.25), blur: geometry.cell.height * 0.9,
+                color: NSColor.black.withAlphaComponent(dark ? 0.6 : 0.3).cgColor)
+            context.setFillColor(NSColor.black.cgColor)
+            context.fill(box)
+            context.restoreGState()
+        }
+    }
+
     private var scrollAnimation: ScrollAnimation?
     /// The screen before the animated scroll: its rows fill the gap.
     private var scrolledFrom: Screen?
@@ -829,6 +866,7 @@ package final class EditorView: NSView {
             let focused = window?.isKeyWindow == true
             renderer.draw(screen, in: context, bounds: bounds, focused: focused, layout: fileLayout, cursor: false)
             drawScrollAnimation(screen, context: context, focused: focused)
+            drawFloatShadows(screen, context: context)
             drawnCursor = .null
             if cursorVisible || !focused, screen.cursor != nil {
                 let now = ProcessInfo.processInfo.systemUptime

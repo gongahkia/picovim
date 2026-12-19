@@ -15,6 +15,7 @@ struct GridSet {
         var mouse = true
         /// The message area scrolled up: a separator line goes above it.
         var separator: String?
+        var message = false
     }
 
     /// `hl_group_set`'s id for MsgSeparator, drawn under the separator line.
@@ -125,6 +126,7 @@ struct GridSet {
             guard grid > 0 else { return }
             let args = try tuple.elements(2)
             var place = Placement(row: try args[1].number, column: 0, layer: 1)
+            place.message = true
             if args.count > 3, args[2] == .bool(true) {
                 let character = try args[3].text
                 place.separator = character.isEmpty ? " " : character
@@ -160,7 +162,7 @@ struct GridSet {
             layers.append(
                 Frame.GridPlacement(
                     grid: grid, row: place.row, column: place.column, width: gridWidth, height: gridHeight,
-                    mouse: place.mouse))
+                    mouse: place.mouse, floating: place.layer == 1 && !place.message))
             let rowRange = max(0, place.row)..<min(height, place.row + gridHeight)
             let columnRange = max(0, place.column)..<min(width, place.column + gridWidth)
             guard !rowRange.isEmpty, !columnRange.isEmpty else { continue }

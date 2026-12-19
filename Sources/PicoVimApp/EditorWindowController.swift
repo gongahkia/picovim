@@ -26,6 +26,7 @@ struct WindowLook: Equatable {
     var cursorMotion = CursorMotion()
     var smoothScroll = false
     var particles = ParticleMode.off
+    var floatShadows = true
     var opacity = 1.0
     var blur = true
     var background: Int?
@@ -409,6 +410,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         editorView.cursorMotion = look.cursorMotion
         editorView.smoothScroll = look.smoothScroll
         editorView.particleMode = look.particles
+        editorView.floatShadows = look.floatShadows
         editorView.optionKey = look.optionKey
         editorView.fallbackBackground = look.background
         editorView.opacity = look.opacity

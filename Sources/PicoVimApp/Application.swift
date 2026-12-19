@@ -356,7 +356,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     private func look(_ preferences: Preferences) -> WindowLook {
         WindowLook(
             cursorMotion: preferences.cursorMotion, smoothScroll: preferences.smoothScroll,
-            particles: preferences.cursorParticles,
+            particles: preferences.cursorParticles, floatShadows: preferences.floatShadows,
             opacity: preferences.opacity,
             blur: preferences.blur,
             background: preferences.backgroundRGB, optionKey: preferences.optionKey,
