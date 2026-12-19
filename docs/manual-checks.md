@@ -61,6 +61,12 @@ Each panel can be switched off in Settings ▸ Native UI. Try each one on, then 
 - [ ] **Commit composer and history.** In Source Control, type a summary, Return, then a body; the counter turns orange past 50. ⌘Return commits, and `git log -1` shows both lines. Tick **Amend**: the last message appears; edit it and commit: `git log` shows one commit, not two. If you sign commits or use hooks, they run. Switch to **History**: Return on a commit opens it (fugitive's view if you use fugitive), ⌘C copies the hash.
 - [ ] **Source Control (⌃⌘G).** Stage with Space, open a diff with Return, write a message and commit with ⌘Return. With gitsigns set up, the hunk buttons stage, reset and preview hunks.
 - [ ] **Debug toolbar.** Start a real nvim-dap session. The bar appears, Continue and the step buttons work, and it disappears when the session ends. Your function-key mappings still work.
+- [ ] **Box drawing.** With your own borders, tree guides (neo-tree, nvim-tree, indent guides) and a Powerline-style statusline, lines join with no gaps or overlaps, also with `:set linespace=4`.
+- [ ] **Links (⌘-click).** ⌘-click a URL in a comment: it opens in your browser. Run `:terminal rg -n something` (or use quickfix) and ⌘-click a `file:12:3`: the file opens at that line in the window above, and the terminal stays. A `<D-LeftMouse>` mapping of yours still runs.
+- [ ] **Light and dark.** Switch macOS between Light and Dark in System Settings. If your config doesn't set `'background'`, it follows; if it does, nothing changes. `:echo g:picovim_appearance` follows either way.
+- [ ] **Services and links in.** Select text in Safari or Notes, then Services ▸ New PicoVim Buffer With Selection. Right-click a folder in Finder, Services ▸ New PicoVim Window Here. In Terminal, `open 'picovim://open?url=file:///etc/hosts&line=3'` opens it at line 3.
+- [ ] **Shift-drop.** Drag a file from Finder with Shift held: its path is typed at the cursor, quoted if it has spaces.
+- [ ] **Frame times.** View ▸ Show Frame Times, then scroll a long file quickly with your plugins. Note the median and 95th percentile: if p95 often passes the budget line, drawing is the bottleneck and a GPU renderer is worth a look.
 - [ ] **Packages (⇧⌘X).** With your real lazy.nvim, update a plugin that has a real update. With mason, install a real tool.
 - [ ] **Notifications (⌥⌘N).** Without noice or nvim-notify, a multi-line message no longer waits for Enter, and LSP progress shows. With either plugin installed, PicoVim stays out of the way.
 

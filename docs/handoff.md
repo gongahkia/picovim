@@ -43,6 +43,20 @@ The historical M2B checkpoint predates M3–M5 and passed 58 portable tests. Its
 
 ## Session record
 
+### 19 December 2026 · features from other Neovim apps, batch 1
+
+The owner asked for PicoVim to cover what other Mac Neovim apps offer, on top of its native plugin panels. Their own pages were compared with this source ([design research](decisions.md#design-research)); three batches resulted, and the owner chose to start with the first. One commit each, each with tests:
+
+- Box-drawing, block and Powerline characters drawn as shapes filling their cells (`fb24998`; `BoxGlyphsTests`, and a `RendererTests` case at `'linespace'` 8 that fails without the change).
+- The pointer hidden while typing, per `'mousehide'` (`b91be8a`; parsing and a live option test).
+- macOS light and dark passed to Neovim: `g:picovim_appearance`, `User PicoVimAppearance`, and `'background'` by Neovim's own terminal rule (`afbacfa`; `AppearanceTests`).
+- Shift-drop inserts quoted paths (`ae314e6`; `DroppedPathsTests`).
+- ⌘-click on URLs and `file:line:col` (`4e4cc2d`; `LinkTests`, including a terminal kept and a `<D-LeftMouse>` mapping winning).
+- `picovim://` links and two Services (`84d7c39`; `OpenURLTests`).
+- View ▸ Show Frame Times (`6ead5ae`; `FrameTimesTests`).
+
+The full suite passed (301 tests, without pinned plugins); strict lint passed. **Not yet seen in the app:** any of the seven. Look at them with the owner away from the Mac: box drawing in a real config (borders, tree guides, a Powerline statusline), switching macOS appearance, ⌘-click in a terminal and in grep output, `open 'picovim://open?url=file:///…&line=3'`, both Services (macOS may need the app launched once from a fixed location before listing them), and the overlay while scrolling a long file.
+
 ### 19 December 2026 · Apple silicon MacBook · looking at what was unseen
 
 - **Seen in the app** with a disposable profile and test servers (`Tests/Fixtures/lsp-peer.py`, `dap-peer.py`):
@@ -180,10 +194,11 @@ Built: to-do items 3 to 23, 25 to 27 and 29 of the [running to-do](native-ui.md#
 
 **Next, in order.**
 
-1. **Attribute Neovim's growth in the soak**, deferred until the owner is away from the Mac (the app's run opens a window). Run both for 30 minutes at once and compare the "MiB per 100 cycles" lines: `Scripts/soak-macos --plugins .toolchain/plugins --minutes 30` and the same with `--terminal`. Similar growth means Neovim and its plugins; faster growth in the app means PicoVim's observers.
-2. **24, the rest:** a gutter lightbulb when code actions exist. It needs a `textDocument/codeAction` probe on CursorHold, which costs a request per pause, so measure it first.
-3. **28, 30–32.**
-4. **The owner's own checks** in [manual checks](manual-checks.md), with their real configuration.
+1. **With the owner away from the Mac:** look at batch 1 in the app (see that session record), run the pinned-plugin suite, and attribute Neovim's growth in the soak (the app's run opens a window). For the soak, run both for 30 minutes at once and compare the "MiB per 100 cycles" lines: `Scripts/soak-macos --plugins .toolchain/plugins --minutes 30` and the same with `--terminal`. Similar growth means Neovim and its plugins; faster growth in the app means PicoVim's observers.
+2. **Batch 2 from other Neovim apps**, after the frame-time overlay has been read on real use: optional ligatures (all four apps offer them), smooth scrolling, connecting to a running or remote Neovim with detach on close, per-window `NVIM_APPNAME` profiles, and an HTML preview beside the Markdown one. Choosing the Neovim binary already exists. **Batch 3 needs the owner's decision:** Neovide-style window animations and float shadows and blur (they need `ext_multigrid`, a rewrite of how windows are drawn), automatic updates (a signed build and somewhere to publish), native macOS window tabs as an alternative mode, and cursor particle effects (probably not).
+3. **24, the rest:** a gutter lightbulb when code actions exist. It needs a `textDocument/codeAction` probe on CursorHold, which costs a request per pause, so measure it first.
+4. **28, 30–32.**
+5. **The owner's own checks** in [manual checks](manual-checks.md), with their real configuration.
 
 **Each item ends with the same steps:**
 - its switch in Settings ▸ Native UI;
