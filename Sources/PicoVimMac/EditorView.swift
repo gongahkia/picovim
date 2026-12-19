@@ -854,7 +854,14 @@ package final class EditorView: NSView {
         // Device-dependent bits say which Option key is down.
         let raw = event.modifierFlags.rawValue
         let meta = optionKey.sendsMeta(left: raw & 0x20 != 0, right: raw & 0x40 != 0)
-        switch stroke.route(nativeShortcuts: nativeShortcuts, optionAsMeta: meta) {
+        let route = stroke.route(nativeShortcuts: nativeShortcuts, optionAsMeta: meta)
+        switch route {
+        case .text, .notation:
+            // As Neovim's 'mousehide' asks; the pointer returns when it moves.
+            if screen?.frame.mouseHide ?? true { NSCursor.setHiddenUntilMouseMoves(true) }
+        default: break
+        }
+        switch route {
         case .text(let text):
             if demo {
                 if text == " " && !sendInput(" ") { NSSound.beep() }

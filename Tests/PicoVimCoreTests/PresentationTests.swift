@@ -213,5 +213,8 @@ struct PresentationTests {
         ])[0]
         #expect(snapshot.cursorStyle.shape == .block)
         #expect(snapshot.guiFont == "Menlo:h14" && snapshot.lineSpace == 2)
+        #expect(snapshot.mouseHide)
+        let shown = try frames([event("option_set", .string("mousehide"), .bool(false)), flush])[0]
+        #expect(!shown.mouseHide)
     }
 }

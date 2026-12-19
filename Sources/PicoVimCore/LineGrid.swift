@@ -61,6 +61,8 @@ public struct Frame: Sendable, Equatable {
     /// Neovim's 'titlestring' result. Sent only when the user enables 'title'.
     public fileprivate(set) var title = ""
     public fileprivate(set) var lineSpace = 0
+    /// Neovim's 'mousehide': hide the pointer while typing. On by default.
+    public fileprivate(set) var mouseHide = true
     public fileprivate(set) var highlights: [Int: Highlight] = [:]
     /// The command line and messages, while PicoVim draws them itself.
     public fileprivate(set) var external = ExternalScreen()
@@ -205,6 +207,7 @@ struct LineGrid {
             switch args[0] {
             case .string("guifont"): frame.guiFont = try args[1].text
             case .string("linespace"): frame.lineSpace = try args[1].number
+            case .string("mousehide"): frame.mouseHide = try args[1].flag
             case .string("ext_tabline"): frame.externalTabline = try args[1].flag
             case .string("ext_cmdline"):
                 frame.externalCommandLine = try args[1].flag

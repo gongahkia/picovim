@@ -45,6 +45,9 @@ struct LivePresentationTests {
                 $0.guiFont == "Menlo:h16" && $0.lineSpace == 3
             }
             #expect(updated.sequence > frame.sequence)
+            #expect(updated.mouseHide)
+            try await editor.input(":set nomousehide<CR>")
+            _ = try await nextMatch(in: editor.frames, "pointer kept while typing") { !$0.mouseHide }
         }
     }
 
