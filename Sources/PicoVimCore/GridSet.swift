@@ -18,6 +18,11 @@ struct GridSet {
         var message = false
     }
 
+    /// Each grid's window handle, viewport and margins, as Neovim reported.
+    private var windows: [Int: Int] = [:]
+    private var viewports: [Int: Frame.Viewport] = [:]
+    private var margins: [Int: (top: Int, bottom: Int)] = [:]
+
     /// `hl_group_set`'s id for MsgSeparator, drawn under the separator line.
     var separatorHighlight = 0
     /// Blended highlights already defined, by back, front and see-through.
@@ -96,13 +101,18 @@ struct GridSet {
         case "grid_destroy":
             grids[grid] = nil
             placements[grid] = nil
+            windows[grid] = nil
+            viewports[grid] = nil
+            margins[grid] = nil
             if cursor?.grid == grid { cursor = nil }
         case "win_pos":
             let args = try tuple.elements(6)
             placements[grid] = Placement(row: try args[2].number, column: try args[3].number, layer: 0)
+            windows[grid] = try? args[1].handle(type: 1)
         case "win_float_pos":
             let args = try tuple.elements(8)
             var place = Placement(row: 0, column: 0, layer: 1)
+            windows[grid] = try? args[1].handle(type: 1)
             place.mouse = args[6] != .bool(false)
             place.zindex = try args[7].number
             place.order = args.count > 8 ? try args[8].number : 0
@@ -136,6 +146,18 @@ struct GridSet {
             placements[grid] = place
         case "win_hide", "win_external_pos":
             placements[grid]?.hidden = true
+        case "win_viewport":
+            let args = try tuple.elements(7)
+            let top = try args[2].number
+            let lines = max(1, try args[6].number)
+            viewports[grid] = Frame.Viewport(
+                // botline is the first line past the window.
+                top: top + 1, bottom: min(lines, max(top + 1, try args[3].number - 1)),
+                cursor: try args[4].number + 1, lines: lines)
+            windows[grid] = (try? args[1].handle(type: 1)) ?? windows[grid]
+        case "win_viewport_margins":
+            let args = try tuple.elements(4)
+            margins[grid] = (try args[2].number, try args[3].number)
         case "win_close":
             placements[grid] = nil
         default:
@@ -162,7 +184,9 @@ struct GridSet {
             layers.append(
                 Frame.GridPlacement(
                     grid: grid, row: place.row, column: place.column, width: gridWidth, height: gridHeight,
-                    mouse: place.mouse, floating: place.layer == 1 && !place.message, message: place.message))
+                    mouse: place.mouse, floating: place.layer == 1 && !place.message, message: place.message,
+                    window: place.message ? nil : windows[grid], viewport: viewports[grid],
+                    marginTop: margins[grid]?.top ?? 0, marginBottom: margins[grid]?.bottom ?? 0))
             let rowRange = max(0, place.row)..<min(height, place.row + gridHeight)
             let columnRange = max(0, place.column)..<min(width, place.column + gridWidth)
             guard !rowRange.isEmpty, !columnRange.isEmpty else { continue }

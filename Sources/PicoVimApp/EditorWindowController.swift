@@ -429,6 +429,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         updateOutlineWatch()
         if !look.breadcrumbs { editorView.showBreadcrumbs([], in: nil) }
         session.nativeScrollbars = look.scrollbars
+        editorView.viewportScrollbars = look.scrollbars
         session.nativeFolds = look.folding
         session.nativeKeyHints = look.keyHints
         if !look.keyHints { showKeyHints(nil) }

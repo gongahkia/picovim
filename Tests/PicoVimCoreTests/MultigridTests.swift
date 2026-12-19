@@ -124,6 +124,32 @@ struct MultigridTests {
         }
     }
 
+    @Test func layersCarryEachWindowsViewport() async throws {
+        try await withProfile { profile in
+            let editor = try await profile.launch(width: 60, height: 20, multigrid: true)
+            let watcher = FrameWatcher(editor)
+            defer { Task { try? await editor.discardFixture() } }
+            _ = try await editor.lua(
+                """
+                vim.api.nvim_buf_set_lines(0, 0, -1, false, vim.tbl_map(tostring, vim.fn.range(1, 200)))
+                vim.cmd('vsplit')
+                vim.wo.winbar = 'bar'
+                vim.cmd('normal! 120Gzt')
+                """)
+            let frame = try await settled(watcher)
+            let current = try await editor.lua("return vim.api.nvim_get_current_win()").number
+            let layer = try #require(frame.layers.first { $0.window == current })
+            let viewport = try #require(layer.viewport)
+            #expect(try await editor.lua("return vim.fn.line('w0')") == .int(viewport.top))
+            let bottom = try await editor.lua("return vim.fn.line('w$')")
+            #expect(bottom == .int(viewport.bottom), "\(bottom) \(viewport)")
+            #expect(viewport.cursor == 120 && viewport.lines == 200)
+            #expect(layer.marginTop == 1 && layer.split)
+            let other = try #require(frame.layers.first { $0.split && $0.window != current })
+            #expect(other.viewport?.top == 1 && other.marginTop == 0)
+        }
+    }
+
     @Test func mouseInputGoesToTheGridUnderIt() async throws {
         try await withProfile { profile in
             let editor = try await profile.launch(width: 60, height: 20, multigrid: true)

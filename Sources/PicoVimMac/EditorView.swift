@@ -110,12 +110,14 @@ package final class EditorView: NSView {
             windowMotion = motion
         }
         placeMovingStrips()
+        placeScrollbars()
         guard windowMotion != nil, windowMotionTimer == nil else { return }
         let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, let motion = self.windowMotion else { return }
                 if motion.finished(at: ProcessInfo.processInfo.systemUptime) { self.endWindowMotion() }
                 self.placeMovingStrips()
+                self.placeScrollbars()
                 self.needsDisplay = true
             }
         }
@@ -129,6 +131,7 @@ package final class EditorView: NSView {
         if windowMotion != nil { needsDisplay = true }
         windowMotion = nil
         placeMovingStrips()
+        placeScrollbars()
     }
 
     /// Each moving window's file strip rides above it.
@@ -552,14 +555,50 @@ package final class EditorView: NSView {
         placeScrollbars()
     }
 
+    /// Set while native scrollbars are on. Under multigrid, every window then
+    /// gets one straight from Neovim's viewport reports, before the observer
+    /// has sent its marks, and its place and lines follow each frame.
+    package var viewportScrollbars = false {
+        didSet { if viewportScrollbars != oldValue { placeScrollbars() } }
+    }
+
+    /// The scrollbars to show: the observer's, with each window's lines and
+    /// text area taken from the grid where multigrid reports them, plus any
+    /// window the observer has not reported yet.
+    private func effectiveScrollStates() -> [(state: ScrollWindow, grid: Int?)] {
+        let layers = (screen?.frame.layers ?? []).filter { $0.split && $0.window != nil && $0.viewport != nil }
+        guard viewportScrollbars, !layers.isEmpty else { return scrollStates.map { ($0, nil) } }
+        let byWindow = Dictionary(layers.map { ($0.window ?? 0, $0) }) { first, _ in first }
+        func state(_ layer: Frame.GridPlacement, markers: ScrollWindow?) -> ScrollWindow {
+            let view = layer.viewport!
+            let height = max(0, layer.height - layer.marginTop - layer.marginBottom)
+            return ScrollWindow(
+                window: layer.window ?? 0, row: layer.row + layer.marginTop, column: layer.column,
+                width: layer.width, height: height, top: view.top, bottom: view.bottom, cursor: view.cursor,
+                lines: view.lines, diagnostics: markers?.diagnostics ?? [], search: markers?.search ?? [],
+                git: markers?.git ?? [])
+        }
+        var result = scrollStates.map { known -> (state: ScrollWindow, grid: Int?) in
+            guard let layer = byWindow[known.window] else { return (known, nil) }
+            return (state(layer, markers: known), layer.grid)
+        }
+        let reported = Set(scrollStates.map(\.window))
+        for layer in layers where !reported.contains(layer.window ?? 0) {
+            result.append((state(layer, markers: nil), layer.grid))
+        }
+        return result
+    }
+
     private func placeScrollbars() {
-        let wanted = Set(scrollStates.map(\.window))
+        let states = effectiveScrollStates()
+        let wanted = Set(states.map(\.state.window))
         for (id, view) in scrollbars where !wanted.contains(id) {
             view.removeFromSuperview()
             scrollbars[id] = nil
         }
         let geometry = renderer.geometry
-        for state in scrollStates {
+        let now = ProcessInfo.processInfo.systemUptime
+        for (state, grid) in states {
             // Too narrow or short for a bar to help.
             guard state.width >= 20, state.height >= 3 else {
                 scrollbars.removeValue(forKey: state.window)?.removeFromSuperview()
@@ -579,10 +618,20 @@ package final class EditorView: NSView {
                     guard let self, let view else { return }
                     self.hunkRequested?(state.window, lines, self.convert(rect, from: view))
                 }
-            let top = fileLayout.displayPoint(geometry.rect(row: state.row, column: state.column).origin)
-            let right = geometry.rect(row: state.row, column: state.column + state.width).minX
-            let height = geometry.cell.height * CGFloat(state.height)
-            view.frame = CGRect(x: right - ScrollMarkers.width, y: top.y, width: ScrollMarkers.width, height: height)
+            var top = fileLayout.displayPoint(geometry.rect(row: state.row, column: state.column).origin)
+            var right = geometry.rect(row: state.row, column: state.column + state.width).minX
+            var height = geometry.cell.height * CGFloat(state.height)
+            if let grid, let motion = windowMotion, let box = motion.box(of: grid, at: now),
+                let target = motion.moves.first(where: { $0.grid == grid })?.to
+            {
+                // Riding a moving window: keep the bar's place within it.
+                let inset = top.y - CGFloat(target.row)
+                top.y = CGFloat(box.row) + inset
+                right = CGFloat(box.column + box.width) - (CGFloat(target.column + target.width) - right)
+                height = max(0, height + CGFloat(box.height - target.height))
+            }
+            let frame = CGRect(x: right - ScrollMarkers.width, y: top.y, width: ScrollMarkers.width, height: height)
+            if view.frame != frame { view.frame = frame }
             view.show(state)
         }
     }
@@ -907,6 +956,7 @@ package final class EditorView: NSView {
         updateMetrics()
         if reflow && workspace != nil { layoutFiles() }
         updateWindowMotion()
+        if viewportScrollbars, !next.frame.layers.isEmpty { placeScrollbars() }
         if !foldStates.isEmpty { placeFolds() }
         if moved && hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
         updateCursor(jump: reflow)

@@ -79,9 +79,25 @@ public struct Frame: Sendable, Equatable {
         public let floating: Bool
         /// The message area.
         public var message = false
+        /// The Neovim window shown in this grid, by handle; nil for grid 1
+        /// and the message area.
+        public var window: Int?
+        /// What `win_viewport` last said the window shows.
+        public var viewport: Viewport?
+        /// Rows of the grid above and below the text: a winbar, a border.
+        public var marginTop = 0
+        public var marginBottom = 0
 
         /// A split window: neither a float, the message area nor grid 1.
         public var split: Bool { !floating && !message && grid != 1 }
+    }
+
+    /// A window's view of its buffer, 1-based lines, from `win_viewport`.
+    public struct Viewport: Sendable, Equatable {
+        public let top: Int
+        public let bottom: Int
+        public let cursor: Int
+        public let lines: Int
     }
 
     public fileprivate(set) var layers: [GridPlacement] = []

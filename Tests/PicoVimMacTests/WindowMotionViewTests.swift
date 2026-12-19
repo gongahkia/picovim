@@ -69,6 +69,58 @@ struct WindowMotionViewTests {
         }
     }
 
+    @Test func scrollbarsComeFromTheGridsAndRideMovingWindows() async throws {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let profile = try Profile(config: "vim.o.shortmess = vim.o.shortmess .. 'I'")
+        defer { withExtendedLifetime(profile) {} }
+        let editor = try await profile.launch(width: 80, height: 24, multigrid: true)
+        do {
+            func lua(_ code: String) async throws {
+                _ = try await editor.rpc.call("nvim_exec_lua", [.string(code), .array([])])
+            }
+            try await lua(
+                "vim.api.nvim_buf_set_lines(0, 0, -1, false, vim.tbl_map(tostring, vim.fn.range(1, 300))) vim.cmd('normal! 150Gzt')"
+            )
+            let single = try await nextMatch(in: editor.frames, "scrolled") {
+                $0.layers.contains { $0.split && $0.viewport?.top == 150 }
+            }
+            let view = EditorView(demo: false, scale: 2)
+            view.frame = CGRect(x: 0, y: 0, width: 900, height: 600)
+            view.windowAnimations = true
+            view.viewportScrollbars = true
+            view.display(try #require(Screen(single) as Screen?))
+            // No observer has reported: the bar comes from the grid alone.
+            var bars = view.subviews.compactMap { $0 as? ScrollMarkers }
+            try #require(bars.count == 1)
+            #expect(bars[0].accessibilityLabel()?.hasPrefix("Lines 150 to ") == true)
+            #expect(bars[0].accessibilityLabel()?.hasSuffix("of 300") == true)
+            let first = single.layers.first { $0.split }
+            let window = try #require(first)
+            let before = bars[0].frame
+
+            try await lua("vim.cmd('vsplit')")
+            let split = try await nextMatch(in: editor.frames, "split") { $0.layers.filter(\.split).count == 2 }
+            view.display(try #require(Screen(split) as Screen?))
+            bars = view.subviews.compactMap { $0 as? ScrollMarkers }
+            #expect(bars.count == 2)
+            let box = try #require(view.windowMotionBoxes[window.grid])
+            let riding = bars.first { abs($0.frame.maxX - CGFloat(box.column + box.width)) < 3 }
+            #expect(riding != nil, "\(box) \(bars.map(\.frame))")
+            #expect(before.maxX > CGFloat(box.column + box.width) - 3 || riding != nil)
+            try await Task.sleep(for: .milliseconds(400))
+            #expect(view.windowMotionSettled)
+            view.display(try #require(Screen(split) as Screen?))
+            let final = split.layers.first { $0.grid == window.grid }
+            let moved = try #require(final)
+            let edge = view.cellsRect(row: 0, column: moved.column, width: moved.width).maxX
+            #expect(view.subviews.compactMap { $0 as? ScrollMarkers }.contains { abs($0.frame.maxX - edge) < 1 })
+            try await editor.discardFixture()
+        } catch {
+            try? await editor.discardFixture()
+            throw error
+        }
+    }
+
     @Test func aSplitSlidesTheOldWindowToItsNewPlace() async throws {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         let profile = try Profile(config: "vim.o.shortmess = vim.o.shortmess .. 'I'")
