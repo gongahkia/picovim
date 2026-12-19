@@ -77,6 +77,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     private var launched = false
     private var pendingOpens: [String] = []
     private var pendingLinks: [OpenURL] = []
+    private let profilesMenu = NSMenu(title: "New Window With Profile")
     private let services = ServicesProvider()
     private var handledRequests = Set<String>()
     private var requestObserver: NSObjectProtocol?
@@ -129,6 +130,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     // MARK: - Launch
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        if menu === profilesMenu {
+            listProfiles(in: menu)
+            return
+        }
         menu.removeAllItems()
         let urls = NSDocumentController.shared.recentDocumentURLs
         let names = urls.map(\.lastPathComponent)
@@ -559,6 +564,34 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
 
     // MARK: - Menu actions
 
+    /// File ▸ New Window With Profile: each Neovim configuration beside `nvim`.
+    private func listProfiles(in menu: NSMenu) {
+        menu.removeAllItems()
+        let defaultItem = menu.addItem(
+            withTitle: "Default (nvim)", action: #selector(newProfileWindow(_:)), keyEquivalent: "")
+        defaultItem.target = self
+        let profiles = configProfiles()
+        if !profiles.isEmpty { menu.addItem(.separator()) }
+        for profile in profiles {
+            let item = menu.addItem(withTitle: profile, action: #selector(newProfileWindow(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = profile
+        }
+        menu.addItem(.separator())
+        let note = menu.addItem(
+            withTitle: "Folders in ~/.config with an init.lua or init.vim", action: nil, keyEquivalent: "")
+        note.isEnabled = false
+    }
+
+    @objc func newProfileWindow(_ sender: NSMenuItem) {
+        var options = LaunchOptions()
+        options.profile = sender.representedObject as? String
+        if let front = frontEditor, !front.configuration.options.mode.isolated {
+            options.directory = front.configuration.options.directory
+        }
+        openWindow(configuration(options))
+    }
+
     @objc func newWindow(_ sender: Any?) {
         var options = LaunchOptions()
         var next = configuration(options)
@@ -566,6 +599,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         // tab would. A window opened from a project shell keeps its PATH.
         if let front = frontEditor, !front.configuration.options.mode.isolated {
             options.directory = front.configuration.options.directory
+            // A new window keeps the front window's configuration.
+            options.profile = front.configuration.options.profile
             next.options = options
             next.environment = front.configuration.environment
         }
@@ -718,7 +753,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(newWindow(_:)): !isolated && launched
+        case #selector(newWindow(_:)), #selector(newProfileWindow(_:)): !isolated && launched
         case #selector(zoomIn(_:)), #selector(zoomOut(_:)), #selector(actualSize(_:)): frontEditor != nil
         case #selector(clearRecent(_:)): !NSDocumentController.shared.recentDocumentURLs.isEmpty
         case #selector(toggleFrameTimes(_:)):
@@ -798,6 +833,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         item(app, "Quit PicoVim", #selector(NSApplication.terminate(_:)), "q")
         let file = menu("File")
         item(file, "New Window", #selector(newWindow(_:)), "n", [.command, .shift], target: self)
+        profilesMenu.delegate = self
+        file.addItem(withTitle: "New Window With Profile", action: nil, keyEquivalent: "").submenu = profilesMenu
         command(file, "New Buffer", .new)
         command(file, "Open…", .open)
         if preferences.nativeSurfaces.contains(.goToFile) {

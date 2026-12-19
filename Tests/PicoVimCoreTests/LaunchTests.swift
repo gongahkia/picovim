@@ -283,3 +283,48 @@ struct LaunchArgumentTests {
         #endif
     }
 }
+
+struct ProfileTests {
+    @Test func profilesAreRelativeFolderNames() throws {
+        let options = try LaunchOptions.parse(["--profile", "nvim-minimal", "a"], workingDirectory: "/w") { _ in false }
+        #expect(options.profile == "nvim-minimal")
+        #expect(options.forwarded.starts(with: ["--cwd", "/w", "--profile", "nvim-minimal"]))
+        #expect(options.sessionFolder == nil)
+        for bad in ["", "/abs", "../up", "a/../b", "a//b"] {
+            #expect(throws: LaunchOptions.Failure.self) {
+                try LaunchOptions.parse(["--profile", bad], workingDirectory: "/w") { _ in false }
+            }
+        }
+        #expect(LaunchOptions.validProfile("lazyvim/test"))
+    }
+
+    @Test func listsConfigFoldersBesideNvim() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("profiles-\(UUID().uuidString)")
+        for (name, file) in [("nvim", "init.lua"), ("lazyvim", "init.lua"), ("Minimal", "init.vim"), ("git", "config")]
+        {
+            let folder = root.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data().write(to: folder.appendingPathComponent(file))
+        }
+        #expect(configProfiles(environment: ["XDG_CONFIG_HOME": root.path]) == ["lazyvim", "Minimal"])
+        #expect(configProfiles(environment: [:], home: root.path + "/missing").isEmpty)
+    }
+
+    @Test func neovimLoadsTheProfilesConfiguration() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("appname-\(UUID().uuidString)")
+        let folder = root.appendingPathComponent("picotest")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try "vim.g.profile_loaded = vim.env.NVIM_APPNAME".write(
+            to: folder.appendingPathComponent("init.lua"), atomically: true, encoding: .utf8)
+        var environment = ProcessInfo.processInfo.environment
+        environment["XDG_CONFIG_HOME"] = root.path
+        environment["NVIM_APPNAME"] = "picotest"
+        let editor = try await NeovimSession.launch(
+            executable: nil, arguments: [], environment: environment, directory: root, width: 80, height: 24)
+        let loaded = try await editor.lua("return vim.g.profile_loaded")
+        let config = try await editor.lua("return vim.fn.stdpath('config')")
+        try await editor.shutdown()
+        #expect(loaded == .string("picotest"))
+        #expect(config == .string(folder.path))
+    }
+}

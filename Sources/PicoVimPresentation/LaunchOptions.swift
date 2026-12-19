@@ -41,8 +41,18 @@ package struct LaunchOptions: Equatable, Sendable {
     /// untitled window of its own.
     package var service = false
     package var help = false
+    /// The configuration Neovim loads, as `NVIM_APPNAME`: `~/.config/<profile>`.
+    /// nil keeps the environment's own.
+    package var profile: String?
 
     package init() {}
+
+    /// Whether `name` is a usable `NVIM_APPNAME`: a relative folder name under
+    /// the config directory, as Neovim requires.
+    package static func validProfile(_ name: String) -> Bool {
+        !name.isEmpty && !name.hasPrefix("/") && !name.contains("\0")
+            && !name.split(separator: "/", omittingEmptySubsequences: false).contains { $0 == ".." || $0.isEmpty }
+    }
 
     package static let usage = """
         Usage: picovim [options] [file ...]
@@ -54,6 +64,7 @@ package struct LaunchOptions: Equatable, Sendable {
           -R                    Open the files read-only
           -f, --wait            Wait until the window closes (for git and other tools)
           --cwd DIR             Start Neovim in DIR
+          --profile NAME        Load the configuration in ~/.config/NAME (NVIM_APPNAME)
           --tabs                Native workspace bar and file strips
           --workspaces          Native workspace bar only
           --no-tabs             Neovim's own tabline
@@ -103,6 +114,10 @@ package struct LaunchOptions: Equatable, Sendable {
             case "--launcher": options.launcher = true
             case "--service": options.service = true
             case "-h", "--help": options.help = true
+            case "--profile":
+                let value = try next(argument)
+                guard validProfile(value) else { throw Failure("--profile needs a folder name, such as nvim-minimal") }
+                options.profile = value
             case "--cwd":
                 let value = try next(argument)
                 guard !value.isEmpty else { throw Failure("--cwd needs a folder") }
@@ -170,6 +185,7 @@ package struct LaunchOptions: Equatable, Sendable {
     package var forwarded: [String] {
         var result: [String] = []
         if let directory { result += ["--cwd", directory] }
+        if let profile { result += ["--profile", profile] }
         switch tabs {
         case .tabs?: result.append("--tabs")
         case .workspaces?: result.append("--workspaces")
@@ -193,7 +209,8 @@ package struct LaunchOptions: Equatable, Sendable {
     /// folder (an argument or the terminal's working directory) with no files
     /// and no options for Neovim, such as -c or +cmd. nil otherwise.
     package var sessionFolder: String? {
-        guard mode == .normal, editorOptions.isEmpty, let directory, Self.directoryExists(directory) else { return nil }
+        guard mode == .normal, profile == nil, editorOptions.isEmpty, let directory, Self.directoryExists(directory)
+        else { return nil }
         let folder = (directory as NSString).standardizingPath
         let only = files.map { ($0 as NSString).standardizingPath }
         guard only.isEmpty || only == [folder] else { return nil }
