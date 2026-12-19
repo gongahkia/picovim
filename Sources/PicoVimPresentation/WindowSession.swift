@@ -142,6 +142,21 @@ package final class WindowSession {
         }
     }
 
+    /// Sends `picovim_terminals` for the terminal drawer's bar. Live.
+    package var nativeTerminals = false {
+        didSet {
+            guard nativeTerminals != oldValue, phase == .running, let editor else { return }
+            let native = nativeTerminals
+            Task { try? await editor.watchTerminals(enabled: native) }
+        }
+    }
+
+    /// Runs a terminal drawer action; an error to show, or nil.
+    package func terminal(_ action: TerminalAction) async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not running" }
+        do { return try await editor.terminal(action) } catch { return "Neovim did not answer" }
+    }
+
     /// Sends `picovim_minimap` for minimaps. Live.
     package var nativeMinimap = false {
         didSet {
@@ -561,6 +576,7 @@ package final class WindowSession {
                 if self?.nativeStatusBars == true { try await editor.watchStatusBars(enabled: true) }
                 if self?.nativeCallouts == true { try await editor.watchCallouts(enabled: true) }
                 if self?.nativeMinimap == true { try await editor.watchMinimap(enabled: true) }
+                if self?.nativeTerminals == true { try await editor.watchTerminals(enabled: true) }
                 if self?.nativeKeyHints == true { try await editor.watchKeyHints(enabled: true) }
                 if self?.nativeMarkdown == true { try await editor.watchMarkdown(enabled: true) }
                 if self?.nativeBlame == true { try await editor.watchCursorLine(enabled: true) }

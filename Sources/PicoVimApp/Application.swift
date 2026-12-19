@@ -383,6 +383,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             statusBar: preferences.nativeSurfaces.contains(.statusBar),
             diagnosticCallouts: preferences.nativeSurfaces.contains(.diagnosticCallouts),
             minimap: preferences.nativeSurfaces.contains(.minimap),
+            terminalDrawer: preferences.nativeSurfaces.contains(.terminalDrawer),
             keyHints: preferences.nativeSurfaces.contains(.keyHints),
             fileStatus: preferences.nativeSurfaces.contains(.fileStatus),
             commandLine: preferences.nativeSurfaces.contains(.commandLine),
@@ -708,6 +709,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     @objc func showSwitcher(_ sender: Any?) { keyEditor { $0.showSwitcher() } }
     @objc func showHarpoon(_ sender: Any?) { keyEditor { $0.toggleHarpoon() } }
     @objc func showTests(_ sender: Any?) { keyEditor { $0.toggleTests() } }
+    @objc func toggleTerminal(_ sender: Any?) { keyEditor { $0.terminal(.toggle) } }
+    @objc func newTerminal(_ sender: Any?) { keyEditor { $0.terminal(.new) } }
     @objc func showDebugPanel(_ sender: Any?) { keyEditor { $0.toggleDebugPanel() } }
     @objc func showQuickInfo(_ sender: Any?) { keyEditor { $0.showQuickInfo() } }
     @objc func showMessages(_ sender: Any?) { keyEditor { $0.showMessages() } }
@@ -1005,6 +1008,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         }
         if surfaces.contains(.harpoon) {
             item(view, "Harpoon…", #selector(showHarpoon(_:)), "p", [.command, .option], target: self)
+        }
+        if surfaces.contains(.terminalDrawer) {
+            item(view, "Terminal", #selector(toggleTerminal(_:)), "`", [.control], target: self)
+            item(view, "New Terminal", #selector(newTerminal(_:)), "`", [.control, .shift], target: self)
         }
         if surfaces.contains(.tests) {
             item(view, "Tests…", #selector(showTests(_:)), "t", [.command, .control], target: self)

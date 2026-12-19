@@ -30,6 +30,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
     case spelling
     case harpoon
     case tests
+    case terminalDrawer
     case debugPanels
     case quickInfo
     case languageServers
@@ -83,6 +84,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .spelling: "Spelling panel"
         case .harpoon: "Harpoon panel"
         case .tests: "Tests panel"
+        case .terminalDrawer: "Terminal drawer"
         case .debugPanels: "Debug variables and call stack"
         case .quickInfo: "Quick Info"
         case .languageServers: "Language Servers panel"
@@ -174,6 +176,8 @@ package enum NativeSurface: String, CaseIterable, Sendable {
             "⌃⌘I shows the diagnostics, signature help and LSP hover at the cursor in a popover. It never opens by itself, so K, noice and signature plugins keep working."
         case .debugPanels:
             "A paused nvim-dap session's variables and frames (⇧⌘Y), read from nvim-dap. Off, or while nvim-dap-ui's panels are open: use dap-ui or dap.ui.widgets."
+        case .terminalDrawer:
+            "⌃` opens a terminal along the bottom of the tab and hides it again, with its process still running; a native bar on its status line switches between terminals, starts a new one and closes one. The terminals are Neovim's own. With toggleterm installed, ⌃` is toggleterm's toggle and no bar is drawn. Off: ⌃` goes to your mappings."
         case .tests:
             "neotest's tests in a list (⌃⌘T), with each one's result: Return runs the selection, ⌘R runs them all, ⌘. stops, ⌘O shows a test's output, double-click goes to it. neotest finds and runs them. Off: ⌃⌘T goes to your mappings."
         case .harpoon:

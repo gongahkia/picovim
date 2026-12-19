@@ -117,6 +117,7 @@ package final class EditorView: NSView {
         placeStatusBars()
         placeCallouts()
         placeMinimaps()
+        placeTerminalBar()
         guard windowMotion != nil, windowMotionTimer == nil else { return }
         let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -129,6 +130,7 @@ package final class EditorView: NSView {
                 self.placeStatusBars()
                 self.placeCallouts()
                 self.placeMinimaps()
+                self.placeTerminalBar()
                 self.needsDisplay = true
             }
         }
@@ -147,6 +149,7 @@ package final class EditorView: NSView {
         placeStatusBars()
         placeCallouts()
         placeMinimaps()
+        placeTerminalBar()
     }
 
     /// Each moving window's file strip rides above it.
@@ -283,6 +286,67 @@ package final class EditorView: NSView {
         didSet { if floatShadows != oldValue { needsDisplay = true } }
     }
 
+    private let terminalBar = TerminalBar()
+    private var terminalDrawer = TerminalDrawer()
+    /// A click on the terminal drawer's bar.
+    package var terminalChosen: (TerminalAction) -> Void = { _ in }
+
+    /// Shows the terminal drawer's bar over its status line; an empty drawer hides it.
+    package func showTerminals(_ drawer: TerminalDrawer) {
+        guard drawer != terminalDrawer else { return }
+        terminalDrawer = drawer
+        placeStatusBars()
+        placeTerminalBar()
+    }
+
+    /// The terminal bar, while shown; for tests.
+    package var terminalBarFrame: NSRect? {
+        terminalBar.superview == nil || terminalBar.isHidden ? nil : terminalBar.frame
+    }
+
+    /// What a click at `point`, in this view, would choose on the terminal bar.
+    package func terminalTarget(at point: CGPoint) -> TerminalAction? {
+        guard let frame = terminalBarFrame else { return nil }
+        terminalBar.layoutSubtreeIfNeeded()
+        let local = CGPoint(x: point.x - frame.minX, y: point.y - frame.minY)
+        return terminalBar.target(at: local).flatMap(action)
+    }
+
+    private func action(_ target: TerminalBar.Target) -> TerminalAction? {
+        switch target {
+        case .terminal(let buffer): .select(buffer)
+        case .new: .new
+        case .close: terminalDrawer.current.map { .close($0) }
+        case .hide: .toggle
+        }
+    }
+
+    private func placeTerminalBar() {
+        guard let row = terminalDrawer.row, let screen, terminalDrawer.width > 0 else {
+            terminalBar.removeFromSuperview()
+            return
+        }
+        if terminalBar.superview == nil {
+            addSubview(terminalBar)
+            terminalBar.chosen = { [weak self] target in
+                guard let self, let action = self.action(target) else { return }
+                self.terminalChosen(action)
+            }
+        }
+        func color(_ rgb: Int) -> NSColor {
+            NSColor(
+                srgbRed: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                blue: CGFloat(rgb & 255) / 255, alpha: 1)
+        }
+        terminalBar.show(
+            terminalDrawer, foreground: color(screen.palette.normal.foreground),
+            background: color(screen.palette.normal.background))
+        let rect = cellsRect(row: row, column: terminalDrawer.column, width: terminalDrawer.width)
+        terminalBar.isHidden = windowMotion != nil || row >= screen.frame.height
+        if terminalBar.frame != rect { terminalBar.frame = rect }
+        terminalBar.needsLayout = true
+    }
+
     private var minimapViews: [Int: MinimapView] = [:]
     private var minimapState = MinimapSnapshot()
     private var minimapShapes: [Int: MinimapShape] = [:]
@@ -402,6 +466,7 @@ package final class EditorView: NSView {
         placeStatusBars()
         placeCallouts()
         placeMinimaps()
+        placeTerminalBar()
     }
 
     /// The native status bars, by window, for tests.
@@ -439,7 +504,8 @@ package final class EditorView: NSView {
             // Clicks open menus only where file status changes can be sent.
             view.show(state, status: fileStatusChanged == nil ? nil : buffer?.status)
             // Hidden while windows slide, and where the line is off screen.
-            view.isHidden = windowMotion != nil || state.row >= frame.height
+            let underDrawer = terminalDrawer.row == state.row && terminalDrawer.column == state.column
+            view.isHidden = windowMotion != nil || state.row >= frame.height || underDrawer
             let rect = cellsRect(row: state.row, column: state.column, width: state.width)
             if view.frame != rect { view.frame = rect }
         }
@@ -1260,6 +1326,7 @@ package final class EditorView: NSView {
         placeStatusBars()
         placeCallouts()
         placeMinimaps()
+        placeTerminalBar()
         if old != fileLayout.reserved { viewportChanged(gridSize) }
         if hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
         updateCursor(jump: false)

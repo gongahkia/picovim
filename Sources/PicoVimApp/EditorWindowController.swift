@@ -57,6 +57,7 @@ struct WindowLook: Equatable {
     var statusBar = false
     var diagnosticCallouts = false
     var minimap = false
+    var terminalDrawer = false
     var keyHints = true
     /// Each split's encoding, line endings, indent and language; only with file strips.
     var fileStatus = true
@@ -205,6 +206,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         apply(configuration.look)
         view.sendAction = { [weak session] action in session?.submit(action) ?? false }
         view.scrollRequested = { [weak session] window, top in session?.scroll(window: window, toTop: top) }
+        view.terminalChosen = { [weak self] action in self?.terminal(action) }
         view.lightbulbClicked = { [weak self] in self?.runLanguage(.codeAction) }
         view.scopeChosen = { [weak session] window, line in session?.jumpToScope(window: window, line: line) }
         view.colorClicked = { [weak self] swatch, _ in self?.editColor(swatch) }
@@ -457,6 +459,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         session.nativeStatusBars = look.statusBar
         session.nativeCallouts = look.diagnosticCallouts
         session.nativeMinimap = look.minimap
+        session.nativeTerminals = look.terminalDrawer
+        if !look.terminalDrawer { editorView.showTerminals(TerminalDrawer()) }
         if !look.minimap { editorView.showMinimap(MinimapSnapshot()) }
         if !look.diagnosticCallouts { editorView.showCallouts(CalloutSnapshot()) }
         if !look.statusBar { editorView.showStatusBars([]) }
@@ -555,6 +559,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         if case .keyHints(let hints) = notice {
             showKeyHints(currentLook.keyHints && !hints.items.isEmpty ? hints : nil)
+            return
+        }
+        if case .terminals(let drawer) = notice {
+            editorView.showTerminals(currentLook.terminalDrawer ? drawer : TerminalDrawer())
             return
         }
         if case .minimap(let snapshot) = notice {
@@ -997,6 +1005,14 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         panel.present(in: container) { [weak self] in
             guard let self else { return }
             self.window?.makeFirstResponder(self.editorView)
+        }
+    }
+
+    /// ⌃`: the terminal drawer; ⌃⇧`: a new terminal in it.
+    func terminal(_ action: TerminalAction) {
+        Task { [weak self] in
+            guard let self else { return }
+            if let error = await self.session.terminal(action) { self.report("Terminal: \(error)") }
         }
     }
 

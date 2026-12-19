@@ -711,6 +711,18 @@ struct PinnedPluginTests {
             _ = try await nextMatch(in: editor.frames, "terminal hidden") {
                 !$0.contains("pico-term-42") && $0.mode == "normal"
             }
+            // The drawer's toggle is toggleterm's, so its float comes back,
+            // and no drawer terminal or bar appears.
+            try await editor.watchTerminals(enabled: true)
+            #expect(try await editor.terminal(.toggle) == nil)
+            _ = try await nextMatch(in: editor.frames, "toggleterm again") { $0.contains("pico-term-42") }
+            #expect(try await editor.state().tabpages[0].windows.contains { $0.floating })
+            let drawer = try await notice(editor, "no drawer", poke: "vim.cmd('redraw')") {
+                if case .terminals(let drawer) = $0 { return drawer }
+                return nil
+            }
+            #expect(drawer?.terminals.isEmpty == true && drawer?.row == nil)
+            try await editor.watchTerminals(enabled: false)
             return
         case .fzflua:
             guard try await editor.lua("return vim.fn.executable('fzf')") == .int(1) else {
