@@ -78,25 +78,47 @@ final class FileStatusBar: NSView {
         }
     }
 
+    private let menus = FileStatusMenus()
+
     @objc private func open(_ sender: NSButton) {
-        guard let status else { return }
+        guard let status, let part = FileStatusMenus.Part(rawValue: sender.tag) else { return }
+        menus.changed = { [weak self] in self?.changed($0) }
+        let menu = menus.menu(part, status: status, modified: modified)
+        menu.popUp(positioning: nil, at: CGPoint(x: 0, y: sender.bounds.height + 2), in: sender)
+    }
+}
+
+/// The menus behind each part of a file's status: encoding, line endings,
+/// indentation and language. Shared by the file strip and the native
+/// status bar. Keep the instance alive while its menu is open.
+@MainActor
+final class FileStatusMenus: NSObject {
+    enum Part: Int {
+        case encoding, lineEndings, indentation, language
+    }
+
+    var changed: (FileStatusChange) -> Void = { _ in }
+    private var modified = false
+
+    func menu(_ part: Part, status: FileStatus, modified: Bool) -> NSMenu {
+        self.modified = modified
         let menu = NSMenu()
-        switch sender.tag {
-        case 0: encodingMenu(menu, status)
-        case 1:
+        switch part {
+        case .encoding: encodingMenu(menu, status)
+        case .lineEndings:
             for format in FileStatusLabels.formats {
                 add(menu, format.title, .format(format.name), on: status.format == format.name)
             }
-        case 2:
+        case .indentation:
             add(menu, "Indent Using Spaces", .indent(spaces: true, width: status.width), on: status.spaces)
             add(menu, "Indent Using Tabs", .indent(spaces: false, width: status.width), on: !status.spaces)
             menu.addItem(.separator())
             for width in FileStatusLabels.widths {
                 add(menu, "Width: \(width)", .indent(spaces: status.spaces, width: width), on: status.width == width)
             }
-        default: languageMenu(menu, status)
+        case .language: languageMenu(menu, status)
         }
-        menu.popUp(positioning: nil, at: CGPoint(x: 0, y: sender.bounds.height + 2), in: sender)
+        return menu
     }
 
     private func encodingMenu(_ menu: NSMenu, _ status: FileStatus) {

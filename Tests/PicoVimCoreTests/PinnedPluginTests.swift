@@ -338,9 +338,23 @@ struct PinnedPluginTests {
             #expect(try await editor.lua("return vim.api.nvim_list_uis()[1].ext_tabline") == .bool(false))
             try await editor.input(":BufferLineCycleNext<CR>")
         case .lualine:
+            // The native status bar reads lualine's own line back as it changes.
+            let bars = StatusBarTests.Bars(editor)
+            try await editor.watchStatusBars(enabled: true)
+            let normal = try await bars.wait("bar in normal mode") { bars in
+                bars.contains { $0.runs.map(\.label).contains("NORMAL") }
+            }
+            let mode = try #require(normal.first?.runs.first { $0.label == "NORMAL" })
+            // With the default colour scheme, lualine's auto theme paints every
+            // section alike; the colours still come through.
+            #expect(mode.foreground != nil && mode.background != nil)
+            #expect(normal.first?.runs.contains { $0.label.contains("alpha.lua") } == true)
             try await editor.input("i")
             _ = try await nextMatch(in: editor.frames, "lualine insert") {
                 $0.contains("INSERT") && $0.contains("alpha.lua")
+            }
+            _ = try await bars.wait("bar in insert mode") { bars in
+                bars.contains { $0.runs.map(\.label).contains("INSERT") }
             }
             try await editor.input("<Esc>")
             _ = try await nextMatch(in: editor.frames, "lualine normal") {

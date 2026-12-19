@@ -114,6 +114,7 @@ package final class EditorView: NSView {
         placeScrollbars()
         placeFolds()
         placeScopes()
+        placeStatusBars()
         guard windowMotion != nil, windowMotionTimer == nil else { return }
         let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -123,6 +124,7 @@ package final class EditorView: NSView {
                 self.placeScrollbars()
                 self.placeFolds()
                 self.placeScopes()
+                self.placeStatusBars()
                 self.needsDisplay = true
             }
         }
@@ -138,6 +140,7 @@ package final class EditorView: NSView {
         placeMovingStrips()
         placeScrollbars()
         placeFolds()
+        placeStatusBars()
     }
 
     /// Each moving window's file strip rides above it.
@@ -272,6 +275,58 @@ package final class EditorView: NSView {
     /// multigrid says they are.
     package var floatShadows = false {
         didSet { if floatShadows != oldValue { needsDisplay = true } }
+    }
+
+    private var statusBars: [Int: NativeStatusBar] = [:]
+    private var statusStates: [StatusBar] = []
+    private let statusMenus = FileStatusMenus()
+
+    /// Shows a native bar over each listed status line; an empty list
+    /// leaves Neovim's own status lines showing.
+    package func showStatusBars(_ bars: [StatusBar]) {
+        statusStates = bars
+        placeStatusBars()
+    }
+
+    /// The native status bars, by window, for tests.
+    package var statusBarViews: [Int: NSView] { statusBars }
+
+    private func placeStatusBars() {
+        let wanted = Set(statusStates.map(\.window))
+        for (id, view) in statusBars where !wanted.contains(id) {
+            view.removeFromSuperview()
+            statusBars[id] = nil
+        }
+        guard let frame = screen?.frame else { return }
+        for state in statusStates {
+            let view = statusBars[state.window] ?? NativeStatusBar()
+            if view.superview == nil {
+                addSubview(view)
+                statusBars[state.window] = view
+            }
+            let split = workspace?.active.windows.first { $0.id.rawValue == state.window }
+            let window = split?.id
+            let buffer = split.flatMap { split in workspace?.state.buffers.first { $0.id == split.buffer } }
+            view.opened = { [weak self, weak view] control, rect in
+                guard let self, let view, let status = buffer?.status else { return }
+                guard let window else { return }
+                self.statusMenus.changed = { [weak self] change in self?.fileStatusChanged?(window, change) }
+                let part: FileStatusMenus.Part =
+                    switch control {
+                    case .encoding: .encoding
+                    case .lineEndings: .lineEndings
+                    case .language: .language
+                    }
+                let menu = self.statusMenus.menu(part, status: status, modified: buffer?.modified ?? false)
+                menu.popUp(positioning: nil, at: CGPoint(x: rect.minX, y: rect.maxY + 2), in: view)
+            }
+            // Clicks open menus only where file status changes can be sent.
+            view.show(state, status: fileStatusChanged == nil ? nil : buffer?.status)
+            // Hidden while windows slide, and where the line is off screen.
+            view.isHidden = windowMotion != nil || state.row >= frame.height
+            let rect = cellsRect(row: state.row, column: state.column, width: state.width)
+            if view.frame != rect { view.frame = rect }
+        }
     }
 
     private var colors = ColorSnapshot()
@@ -1086,6 +1141,7 @@ package final class EditorView: NSView {
         updateWindowMotion()
         placeLightbulb()
         placeScopes()
+        placeStatusBars()
         if old != fileLayout.reserved { viewportChanged(gridSize) }
         if hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
         updateCursor(jump: false)

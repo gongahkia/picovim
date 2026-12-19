@@ -38,13 +38,16 @@ package enum NativeSurface: String, CaseIterable, Sendable {
     case stickyScope
     case indentGuides
     case colorPreviews
+    case statusBar
     case keyHints
     case commandLine
     case messages
     case dialogs
 
     /// Surfaces that take over part of Neovim's own screen, so they start off.
-    package static let optIn: Set<NativeSurface> = [.commandLine, .messages, .dialogs, .stickyScope, .indentGuides]
+    package static let optIn: Set<NativeSurface> = [
+        .commandLine, .messages, .dialogs, .stickyScope, .indentGuides, .colorPreviews, .statusBar,
+    ]
 
     package var title: String {
         switch self {
@@ -84,6 +87,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .stickyScope: "Sticky scope header"
         case .indentGuides: "Indent guides"
         case .colorPreviews: "Colour previews"
+        case .statusBar: "Native status bar"
         case .keyHints: "which-key panel"
         case .commandLine: "Native command line"
         case .messages: "Native messages"
@@ -135,6 +139,8 @@ package enum NativeSurface: String, CaseIterable, Sendable {
             "which-key's list of the keys that can follow, drawn natively at the bottom of the window; click an entry to type it. which-key still reads every key, so Escape, Backspace and your own which-key settings work as before. Off: which-key's own popup."
         case .folding:
             "Triangles beside every fold, from Tree-sitter, LSP, indent, markers or manual folds; click to fold or unfold, Option-click for the folds inside too. PicoVim sets 'foldcolumn' to 1 in windows with folds and draws its triangles there. Off, or where you set 'foldcolumn' or 'statuscolumn' yourself (statuscol.nvim): Neovim's own column."
+        case .statusBar:
+            "With lualine loaded, each status line is drawn as a native bar over its own row: lualine's sections as rounded segments in its colours, in the system font. Click the encoding, line endings or language for the same menus as the file strip. Your status line options are left as they are. Off, or without lualine: Neovim draws the status line."
         case .colorPreviews:
             "A bar in the colour under each hex colour, and under CSS colour names in CSS-like files; ⌘-click one to edit it with the Mac colour picker. Off, or with nvim-colorizer or mini.hipatterns loaded: nothing is drawn."
         case .indentGuides:

@@ -380,6 +380,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             stickyScope: preferences.nativeSurfaces.contains(.stickyScope),
             indentGuides: preferences.nativeSurfaces.contains(.indentGuides),
             colorPreviews: preferences.nativeSurfaces.contains(.colorPreviews),
+            statusBar: preferences.nativeSurfaces.contains(.statusBar),
             keyHints: preferences.nativeSurfaces.contains(.keyHints),
             fileStatus: preferences.nativeSurfaces.contains(.fileStatus),
             commandLine: preferences.nativeSurfaces.contains(.commandLine),

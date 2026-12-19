@@ -1,0 +1,97 @@
+import AppKit
+import Foundation
+import IsolatedNeovim
+import PicoVimPresentation
+import Testing
+
+@testable import PicoVimCore
+@testable import PicoVimMac
+
+@MainActor
+struct NativeStatusBarTests {
+    private func run(_ text: String, _ column: Int, fg: Int, bg: Int) -> StatusBar.Run {
+        StatusBar.Run(text: text, column: column, width: text.count, foreground: fg, background: bg)
+    }
+
+    @Test func piecesMatchTheFilesSettings() {
+        let status = FileStatus(encoding: "utf-8", format: "unix", spaces: true, width: 4, language: "lua")
+        #expect(NativeStatusBar.control(for: "utf-8", status: status) == .encoding)
+        #expect(NativeStatusBar.control(for: "unix", status: status) == .lineEndings)
+        #expect(NativeStatusBar.control(for: "\u{E712}", status: status) == .lineEndings)
+        #expect(NativeStatusBar.control(for: "lua", status: status) == .language)
+        #expect(NativeStatusBar.control(for: "\u{E620} lua", status: status) == .language)
+        #expect(NativeStatusBar.control(for: "NORMAL", status: status) == nil)
+        #expect(NativeStatusBar.control(for: "utf-8", status: nil) == nil)
+    }
+
+    @Test func barCoversItsRowWithSegmentsAtBothEnds() async throws {
+        let profile = try Profile(config: "vim.o.shortmess = vim.o.shortmess .. 'I'")
+        defer { withExtendedLifetime(profile) {} }
+        let editor = try await profile.launch(width: 80, height: 20)
+        do {
+            let frame = try await nextMatch(in: editor.frames, "screen") { $0.height == 20 }
+            let view = EditorView(demo: false, scale: 2)
+            view.frame = CGRect(x: 0, y: 0, width: 900, height: 460)
+            view.display(try #require(Screen(frame) as Screen?))
+            let bar = StatusBar(
+                window: 1000, row: 18, column: 0, width: 80, current: true,
+                runs: [
+                    run(" NORMAL ", 0, fg: 0x1E1E2E, bg: 0x89B4FA),
+                    run(" main.lua                                       ", 9, fg: 0xCDD6F4, bg: 0x313244),
+                    run(" utf-8 ", 58, fg: 0xCDD6F4, bg: 0x313244), run(" lua ", 65, fg: 0xCDD6F4, bg: 0x313244),
+                    run(" 1:1 ", 75, fg: 0x1E1E2E, bg: 0x89B4FA),
+                ])
+            view.showStatusBars([bar])
+            let shown = try #require(view.statusBarViews[1000] as? NativeStatusBar)
+            shown.layoutSubtreeIfNeeded()
+            let row = view.cellsRect(row: 18, column: 0, width: 80)
+            #expect(abs(shown.frame.minY - row.minY) < 1 && abs(shown.frame.height - row.height) < 1)
+            #expect(abs(shown.frame.width - row.width) < 1)
+            let labels = shown.items.sorted { $0.frame.minX < $1.frame.minX }.map(\.run.label)
+            #expect(labels == ["NORMAL", "main.lua", "utf-8", "lua", "1:1"])
+            let mode = try #require(shown.items.first { $0.run.label == "NORMAL" })
+            let end = try #require(shown.items.first { $0.run.label == "1:1" })
+            #expect(mode.pill && end.pill && !(shown.items.first { $0.run.label == "main.lua" }?.pill ?? true))
+            #expect(mode.frame.minX < 10 && end.frame.maxX > shown.bounds.width - 10)
+            // No file status reaches the bar while file status changes cannot
+            // be sent, so nothing takes clicks and all go through to Neovim.
+            #expect(shown.items.allSatisfy { $0.control == nil })
+            let centre = CGPoint(x: mode.frame.midX, y: shown.frame.midY)
+            #expect(shown.hitTest(centre) == nil)
+            if let path = ProcessInfo.processInfo.environment["PICOVIM_STATUS_PNG"],
+                let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+            {
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+            }
+            view.showStatusBars([])
+            #expect(view.statusBarViews.isEmpty)
+            try await editor.discardFixture()
+        } catch {
+            try? await editor.discardFixture()
+            throw error
+        }
+    }
+
+    @Test func menuPiecesTakeClicksAndTheRestPassThrough() throws {
+        let view = NativeStatusBar(frame: CGRect(x: 0, y: 0, width: 600, height: 18))
+        let host = NSView(frame: CGRect(x: 0, y: 0, width: 600, height: 18))
+        host.addSubview(view)
+        let status = FileStatus(encoding: "utf-8", format: "unix", spaces: true, width: 4, language: "lua")
+        view.show(
+            StatusBar(
+                window: 1000, row: 0, column: 0, width: 80, current: true,
+                runs: [
+                    run(" NORMAL ", 0, fg: 0, bg: 0x89B4FA), run(" utf-8 ", 65, fg: 0xFFFFFF, bg: 0x313244),
+                    run(" lua ", 72, fg: 0xFFFFFF, bg: 0x313244),
+                ]), status: status)
+        view.layoutSubtreeIfNeeded()
+        var opened: [NativeStatusBar.Control] = []
+        view.opened = { control, _ in opened.append(control) }
+        let encoding = try #require(view.items.first(where: { $0.control == .encoding }))
+        let mode = try #require(view.items.first(where: { $0.run.label == "NORMAL" }))
+        #expect(view.hitTest(CGPoint(x: encoding.frame.midX, y: 9)) === view)
+        #expect(view.hitTest(CGPoint(x: mode.frame.midX, y: 9)) == nil)
+        #expect(view.items.first { $0.run.label == "lua" }?.control == .language)
+    }
+}

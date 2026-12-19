@@ -54,6 +54,7 @@ struct WindowLook: Equatable {
     var stickyScope = false
     var indentGuides = false
     var colorPreviews = false
+    var statusBar = false
     var keyHints = true
     /// Each split's encoding, line endings, indent and language; only with file strips.
     var fileStatus = true
@@ -451,6 +452,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         session.nativeScope = look.stickyScope
         session.nativeIndentGuides = look.indentGuides
         session.nativeColors = look.colorPreviews
+        session.nativeStatusBars = look.statusBar
+        if !look.statusBar { editorView.showStatusBars([]) }
         if !look.colorPreviews { editorView.showColors(ColorSnapshot()) }
         if !look.indentGuides { editorView.showIndentGuides(IndentGuides()) }
         if !look.stickyScope { editorView.showScopes([]) }
@@ -546,6 +549,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         if case .keyHints(let hints) = notice {
             showKeyHints(currentLook.keyHints && !hints.items.isEmpty ? hints : nil)
+            return
+        }
+        if case .statusBars(let bars) = notice {
+            editorView.showStatusBars(currentLook.statusBar ? bars : [])
             return
         }
         if case .colors(let snapshot) = notice {

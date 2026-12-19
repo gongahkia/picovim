@@ -24,6 +24,8 @@ package enum EditorNotice: Equatable, Sendable {
     case picker(PickerSnapshot)
     /// Folds starting in each window's visible lines.
     case folds(FoldSnapshot)
+    /// Status lines as lualine drew them, for native bars.
+    case statusBars([StatusBar])
     /// Colours written in buffers, for swatches.
     case colors(ColorSnapshot)
     /// Where indent guides go.
@@ -107,6 +109,12 @@ package enum EditorNotice: Equatable, Sendable {
             self = .scroll(ScrollSnapshot(info))
         case "picovim_folds":
             self = .folds(FoldSnapshot(info))
+        case "picovim_statusbars":
+            guard case .array(let bars)? = info["bars"] else {
+                self = .statusBars([])
+                return
+            }
+            self = .statusBars(bars.prefix(64).compactMap(StatusBar.init))
         case "picovim_colors":
             self = .colors(ColorSnapshot(info))
         case "picovim_indent":
