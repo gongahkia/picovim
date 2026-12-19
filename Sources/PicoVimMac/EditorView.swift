@@ -115,6 +115,7 @@ package final class EditorView: NSView {
         placeFolds()
         placeScopes()
         placeStatusBars()
+        placeCallouts()
         guard windowMotion != nil, windowMotionTimer == nil else { return }
         let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -125,6 +126,7 @@ package final class EditorView: NSView {
                 self.placeFolds()
                 self.placeScopes()
                 self.placeStatusBars()
+                self.placeCallouts()
                 self.needsDisplay = true
             }
         }
@@ -141,6 +143,7 @@ package final class EditorView: NSView {
         placeScrollbars()
         placeFolds()
         placeStatusBars()
+        placeCallouts()
     }
 
     /// Each moving window's file strip rides above it.
@@ -277,6 +280,61 @@ package final class EditorView: NSView {
         didSet { if floatShadows != oldValue { needsDisplay = true } }
     }
 
+    private var calloutViews: [DiagnosticCalloutView] = []
+    private var callouts = CalloutSnapshot()
+    private var calloutPopover: NSPopover?
+
+    /// Shows a note after each line with diagnostics; an empty snapshot clears them.
+    package func showCallouts(_ snapshot: CalloutSnapshot) {
+        guard snapshot != callouts else { return }
+        callouts = snapshot
+        placeCallouts()
+    }
+
+    /// The callout notes shown, for tests.
+    package var calloutFrames: [(line: Int, frame: NSRect)] {
+        calloutViews.filter { !$0.isHidden }.compactMap { view in view.callout.map { ($0.line, view.frame) } }
+    }
+
+    private func placeCallouts() {
+        let wanted = callouts.callouts
+        while calloutViews.count > wanted.count { calloutViews.removeLast().removeFromSuperview() }
+        while calloutViews.count < wanted.count {
+            let view = DiagnosticCalloutView()
+            view.clicked = { [weak self, weak view] callout in
+                guard let self, let view else { return }
+                self.calloutPopover?.close()
+                let popover = NSPopover()
+                popover.behavior = .transient
+                popover.contentViewController = DiagnosticListController(callout)
+                popover.show(relativeTo: view.bounds, of: view, preferredEdge: .maxY)
+                self.calloutPopover = popover
+            }
+            addSubview(view)
+            calloutViews.append(view)
+        }
+        let frame = screen?.frame
+        let floats = frame?.layers.filter(\.floating) ?? []
+        for (view, callout) in zip(calloutViews, wanted) {
+            view.show(callout)
+            let room = cellsRect(row: callout.row, column: callout.column, width: callout.width)
+            let width = view.idealWidth(limit: room.width)
+            let rect = CGRect(x: room.minX, y: room.minY, width: width, height: room.height)
+            let lastColumn = callout.column + Int((width / max(cellSize.width, 1)).rounded(.up))
+            let covered =
+                callouts.covers.contains { cover in
+                    (cover.row..<(cover.row + cover.height)).contains(callout.row)
+                        && cover.column < lastColumn && callout.column < cover.column + cover.width
+                }
+                || floats.contains { layer in
+                    (layer.row..<(layer.row + layer.height)).contains(callout.row)
+                        && layer.column < lastColumn && callout.column < layer.column + layer.width
+                }
+            view.isHidden = covered || windowMotion != nil || frame.map { callout.row >= $0.height } ?? true
+            if view.frame != rect { view.frame = rect }
+        }
+    }
+
     private var statusBars: [Int: NativeStatusBar] = [:]
     private var statusStates: [StatusBar] = []
     private let statusMenus = FileStatusMenus()
@@ -286,6 +344,7 @@ package final class EditorView: NSView {
     package func showStatusBars(_ bars: [StatusBar]) {
         statusStates = bars
         placeStatusBars()
+        placeCallouts()
     }
 
     /// The native status bars, by window, for tests.
@@ -1142,6 +1201,7 @@ package final class EditorView: NSView {
         placeLightbulb()
         placeScopes()
         placeStatusBars()
+        placeCallouts()
         if old != fileLayout.reserved { viewportChanged(gridSize) }
         if hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
         updateCursor(jump: false)

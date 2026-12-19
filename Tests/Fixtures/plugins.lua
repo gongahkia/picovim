@@ -419,6 +419,10 @@ function setup.lightbulbplugin()
     vim.lsp.start({name='picovim-test-peer', root_dir=fn.getcwd(), cmd={'python3', peer}}, {bufnr=event.buf})
   end})
 end
+function setup.tinyinline()
+  load('tiny-inline-diagnostic.nvim')
+  fn.writefile({'local unused = 2'}, 'diag.lua')
+end
 
 setup[scenario]()
 api.nvim_create_autocmd('VimEnter',{once=true,nested=true,callback=function()

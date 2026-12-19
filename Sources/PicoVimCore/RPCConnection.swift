@@ -342,7 +342,8 @@ final class RPCConnection: @unchecked Sendable {
                 "picovim_input", "picovim_outline", "picovim_scroll", "picovim_markdown", "picovim_line",
                 "picovim_picker", "picovim_extui", "picovim_folds", "picovim_whichkey", "picovim_lightbulb",
                 "picovim_scope", "picovim_indent",
-                "picovim_colors", "picovim_statusbars":
+                "picovim_colors", "picovim_statusbars",
+                "picovim_callouts":
                 if let notice = EditorNotice(method: method, arguments: arguments) { noticeSink.yield(notice) }
             case "picovim_workspace_changed":
                 workspaceChanged(buffersChanged: arguments.first != .bool(false))

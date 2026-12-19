@@ -23,7 +23,7 @@ struct PinnedPluginTests {
             // Native surfaces over a plugin that stays in charge.
             telescopepicker, snackspicker, harpoon, dapinspect,
             // Plugins the 19 December surfaces stand aside for, loaded late.
-            tscontext, colorizer, hipatterns, lightbulbplugin
+            tscontext, colorizer, hipatterns, lightbulbplugin, tinyinline
     }
 
     @Test(arguments: Scenario.allCases.filter { pluginOnly?.contains($0.rawValue) ?? true })
@@ -212,6 +212,30 @@ struct PinnedPluginTests {
         }
         #expect(aside != nil)
         try await editor.watchColors(enabled: false)
+    }
+
+    /// Diagnostic callouts show, then give way once tiny-inline-diagnostic
+    /// starts, which draws its own.
+    private func calloutsStandAside(_ editor: NeovimSession) async throws {
+        try await editor.input(":edit diag.lua<CR>")
+        _ = try await editor.lua(
+            """
+            vim.diagnostic.set(vim.api.nvim_create_namespace('pinned'), 0,
+              { { lnum = 0, col = 6, severity = 2, message = 'unused local' } })
+            """)
+        try await editor.watchCallouts(enabled: true)
+        let shown = try await notice(editor, "callouts shown", poke: "vim.cmd('redraw')") {
+            if case .callouts(let snapshot) = $0, !snapshot.callouts.isEmpty { return snapshot }
+            return nil
+        }
+        #expect(shown?.callouts.first?.summary == "unused local")
+        _ = try await editor.lua("require('tiny-inline-diagnostic').setup()")
+        let aside = try await notice(editor, "callouts aside", poke: "vim.cmd('redraw')") {
+            if case .callouts(let snapshot) = $0, snapshot.callouts.isEmpty { return snapshot }
+            return nil
+        }
+        #expect(aside != nil)
+        try await editor.watchCallouts(enabled: false)
     }
 
     /// With nvim-lightbulb loaded, PicoVim sends no lightbulb and asks the
@@ -418,6 +442,9 @@ struct PinnedPluginTests {
             return
         case .lightbulbplugin:
             try await lightbulbStandsAside(editor)
+            return
+        case .tinyinline:
+            try await calloutsStandAside(editor)
             return
         case .barbecue:
             try await breadcrumbsStandAside(editor, "barbecue")

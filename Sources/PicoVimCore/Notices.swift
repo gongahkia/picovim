@@ -24,6 +24,8 @@ package enum EditorNotice: Equatable, Sendable {
     case picker(PickerSnapshot)
     /// Folds starting in each window's visible lines.
     case folds(FoldSnapshot)
+    /// Each visible line's diagnostics, for callouts at the line's end.
+    case callouts(CalloutSnapshot)
     /// Status lines as lualine drew them, for native bars.
     case statusBars([StatusBar])
     /// Colours written in buffers, for swatches.
@@ -109,6 +111,8 @@ package enum EditorNotice: Equatable, Sendable {
             self = .scroll(ScrollSnapshot(info))
         case "picovim_folds":
             self = .folds(FoldSnapshot(info))
+        case "picovim_callouts":
+            self = .callouts(CalloutSnapshot(info))
         case "picovim_statusbars":
             guard case .array(let bars)? = info["bars"] else {
                 self = .statusBars([])

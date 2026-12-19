@@ -142,6 +142,15 @@ package final class WindowSession {
         }
     }
 
+    /// Sends `picovim_callouts` for diagnostic callouts. Live.
+    package var nativeCallouts = false {
+        didSet {
+            guard nativeCallouts != oldValue, phase == .running, let editor else { return }
+            let native = nativeCallouts
+            Task { try? await editor.watchCallouts(enabled: native) }
+        }
+    }
+
     /// Sends `picovim_statusbars` for native status bars. Live.
     package var nativeStatusBars = false {
         didSet {
@@ -529,6 +538,7 @@ package final class WindowSession {
                 if self?.nativeIndentGuides == true { try await editor.watchIndentGuides(enabled: true) }
                 if self?.nativeColors == true { try await editor.watchColors(enabled: true) }
                 if self?.nativeStatusBars == true { try await editor.watchStatusBars(enabled: true) }
+                if self?.nativeCallouts == true { try await editor.watchCallouts(enabled: true) }
                 if self?.nativeKeyHints == true { try await editor.watchKeyHints(enabled: true) }
                 if self?.nativeMarkdown == true { try await editor.watchMarkdown(enabled: true) }
                 if self?.nativeBlame == true { try await editor.watchCursorLine(enabled: true) }
