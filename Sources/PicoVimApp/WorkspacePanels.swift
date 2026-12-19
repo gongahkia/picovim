@@ -21,8 +21,14 @@ class OverlayPanel: NSView {
 
     func present(in host: NSView, width: CGFloat, height: CGFloat, focus: NSView, editorFocus: @escaping () -> Void) {
         let width = min(width, max(360, host.bounds.width - 48))
-        let height = min(height, max(220, host.bounds.height - 96))
-        frame = CGRect(x: (host.bounds.width - width) / 2, y: 52, width: width, height: height)
+        // Below the debug toolbar while a session shows it, which would
+        // otherwise sit behind the panel's top edge.
+        var top: CGFloat = 52
+        if let bar = host.subviews.first(where: { $0 is DebugToolbar && !$0.isHidden }) {
+            top = max(top, bar.frame.maxY + 8)
+        }
+        let height = min(height, max(220, host.bounds.height - top - 44))
+        frame = CGRect(x: (host.bounds.width - width) / 2, y: top, width: width, height: height)
         autoresizingMask = [.minXMargin, .maxXMargin]
         host.addSubview(self)
         layoutSubtreeIfNeeded()
