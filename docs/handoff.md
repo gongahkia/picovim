@@ -43,6 +43,18 @@ The historical M2B checkpoint predates M3–M5 and passed 58 portable tests. Its
 
 ## Session record
 
+### 19 December 2026 · features from other Neovim apps, batch 2
+
+The owner asked to start batch 2 straight after batch 1. One commit each, with tests:
+
+- Per-window profiles, `--profile` and File ▸ New Window With Profile (`90e27b3`; `ProfileTests`, including a real Neovim loading a profile's `init.lua`).
+- Opt-in ligatures pinned to grid columns (`a5b94d5`; `LigatureTests`, which shape with an installed ligature font when there is one: Iosevka NF on the owner's Mac).
+- HTML preview in the Markdown panel, page scripts off (`ebe9eeb`; `HTMLPreviewTests` load a page in WebKit and check the navigation rules).
+- Attaching to a running Neovim, `--server` and File ▸ Connect to Neovim (`fba8542`). The RPC layer now takes a socket in place of a child process. `ConnectTests` start a headless `nvim --listen` over a socket and TCP, detach, reattach and quit it; `RunningServerTests` cover the menu's discovery. Writing the tests found that the `picovim` launcher's forwarded `--cwd` was refused with `--server`; fixed before the commit.
+- Smooth scrolling from `grid_scroll` (`78a18b7`; `ScrollAnimationTests`, and `SmoothScrollTests` with a real Neovim's `<C-e>`).
+
+The full suite passed (317 tests, without pinned plugins); strict lint passed. **Not yet seen in the app:** any of the five. Choosing the Neovim binary already existed, so batch 2 is complete. Smooth scrolling and ligatures are off by default; read the frame-time overlay with both on before considering defaults.
+
 ### 19 December 2026 · features from other Neovim apps, batch 1
 
 The owner asked for PicoVim to cover what other Mac Neovim apps offer, on top of its native plugin panels. Their own pages were compared with this source ([design research](decisions.md#design-research)); three batches resulted, and the owner chose to start with the first. One commit each, each with tests:
@@ -194,8 +206,8 @@ Built: to-do items 3 to 23, 25 to 27 and 29 of the [running to-do](native-ui.md#
 
 **Next, in order.**
 
-1. **With the owner away from the Mac:** look at batch 1 in the app (see that session record), run the pinned-plugin suite, and attribute Neovim's growth in the soak (the app's run opens a window). For the soak, run both for 30 minutes at once and compare the "MiB per 100 cycles" lines: `Scripts/soak-macos --plugins .toolchain/plugins --minutes 30` and the same with `--terminal`. Similar growth means Neovim and its plugins; faster growth in the app means PicoVim's observers.
-2. **Batch 2 from other Neovim apps**, after the frame-time overlay has been read on real use: optional ligatures (all four apps offer them), smooth scrolling, connecting to a running or remote Neovim with detach on close, per-window `NVIM_APPNAME` profiles, and an HTML preview beside the Markdown one. Choosing the Neovim binary already exists. **Batch 3 needs the owner's decision:** Neovide-style window animations and float shadows and blur (they need `ext_multigrid`, a rewrite of how windows are drawn), automatic updates (a signed build and somewhere to publish), native macOS window tabs as an alternative mode, and cursor particle effects (probably not).
+1. **With the owner away from the Mac:** look at batches 1 and 2 in the app (see those session records), run the pinned-plugin suite, and attribute Neovim's growth in the soak (the app's run opens a window). For the soak, run both for 30 minutes at once and compare the "MiB per 100 cycles" lines: `Scripts/soak-macos --plugins .toolchain/plugins --minutes 30` and the same with `--terminal`. Similar growth means Neovim and its plugins; faster growth in the app means PicoVim's observers.
+2. **Batch 3 needs the owner's decision:** Neovide-style window animations and float shadows and blur (they need `ext_multigrid`, a rewrite of how windows are drawn), automatic updates (a signed build and somewhere to publish), native macOS window tabs as an alternative mode, and cursor particle effects (probably not).
 3. **24, the rest:** a gutter lightbulb when code actions exist. It needs a `textDocument/codeAction` probe on CursorHold, which costs a request per pause, so measure it first.
 4. **28, 30–32.**
 5. **The owner's own checks** in [manual checks](manual-checks.md), with their real configuration.

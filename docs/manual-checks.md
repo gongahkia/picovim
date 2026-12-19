@@ -67,6 +67,10 @@ Each panel can be switched off in Settings ▸ Native UI. Try each one on, then 
 - [ ] **Services and links in.** Select text in Safari or Notes, then Services ▸ New PicoVim Buffer With Selection. Right-click a folder in Finder, Services ▸ New PicoVim Window Here. In Terminal, `open 'picovim://open?url=file:///etc/hosts&line=3'` opens it at line 3.
 - [ ] **Shift-drop.** Drag a file from Finder with Shift held: its path is typed at the cursor, quoted if it has spaces.
 - [ ] **Frame times.** View ▸ Show Frame Times, then scroll a long file quickly with your plugins. Note the median and 95th percentile: if p95 often passes the budget line, drawing is the bottleneck and a GPU renderer is worth a look.
+- [ ] **Profiles.** With a second config such as `~/.config/nvim-minimal`, File ▸ New Window With Profile ▸ nvim-minimal loads it (`:echo stdpath('config')`), and the subtitle names it.
+- [ ] **Attaching.** In a terminal, `nvim --listen /tmp/pv.sock`, then File ▸ Connect to Neovim: it's listed by folder; attach, type, close the window: the terminal Neovim still has your text. Over SSH: `nvim --headless --listen localhost:6666` on the server, `ssh -L 6666:localhost:6666 server`, then Address… `localhost:6666`.
+- [ ] **HTML preview.** Open an `.html` file with a stylesheet and an image beside it, then ⇧⌘V: styles and image show, typing updates it, and a link opens in your browser.
+- [ ] **Ligatures and smooth scrolling.** Turn both on in Settings with your font, then scroll with `<C-d>` and `j` held. Text stays aligned, with no smearing at the edges of splits or floats; with View ▸ Show Frame Times open, note whether p95 crosses the budget line.
 - [ ] **Packages (⇧⌘X).** With your real lazy.nvim, update a plugin that has a real update. With mason, install a real tool.
 - [ ] **Notifications (⌥⌘N).** Without noice or nvim-notify, a multi-line message no longer waits for Enter, and LSP progress shows. With either plugin installed, PicoVim stays out of the way.
 
