@@ -12,6 +12,8 @@ package enum EditorAction: Sendable {
     case copy, cut, paste
     case edit(EditCommand)
     case workspace(WorkspaceAction)
+    /// A ⌘-click's URL or path at a grid cell.
+    case link(String, row: Int, column: Int)
 
     @MainActor
     func perform(on editor: NeovimSession, clipboard: (any Clipboard)?) async throws {
@@ -41,6 +43,7 @@ package enum EditorAction: Sendable {
             try await editor.edit(.paste(text))
         case .edit(let command): try await editor.edit(command)
         case .workspace(let action): try await editor.perform(action)
+        case .link(let text, let row, let column): try await editor.openLink(text, row: row, column: column)
         }
     }
 }

@@ -763,9 +763,32 @@ package final class EditorView: NSView {
         pointer(.release(button), event)
     }
 
-    package override func mouseDown(with event: NSEvent) { press(.left, event) }
-    package override func mouseDragged(with event: NSEvent) { drag(.left, event) }
-    package override func mouseUp(with event: NSEvent) { release(.left, event) }
+    package override func mouseDown(with event: NSEvent) {
+        linkPress = openLink(event)
+        if !linkPress { press(.left, event) }
+    }
+    package override func mouseDragged(with event: NSEvent) { if !linkPress { drag(.left, event) } }
+    package override func mouseUp(with event: NSEvent) {
+        if linkPress { linkPress = false } else { release(.left, event) }
+    }
+
+    /// True while a ⌘-click went to a link, so its drag and release are not sent.
+    private var linkPress = false
+
+    /// A plain ⌘-click on a URL or path-like word opens it through Neovim.
+    private func openLink(_ event: NSEvent) -> Bool {
+        guard !demo, event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
+            let frame = screen?.frame,
+            let point = fileLayout.gridPoint(convert(event.locationInWindow, from: nil), dragging: false),
+            let input = renderer.geometry.mouse(
+                .press(.left), at: point, columns: frame.width, rows: frame.height, modifiers: []),
+            frame.rows.indices.contains(input.row),
+            let text = linkText(in: frame.rows[input.row].map(\.text), at: input.column),
+            commitComposition()
+        else { return false }
+        window?.makeFirstResponder(self)
+        return sendAction(.link(text, row: input.row, column: input.column))
+    }
     package override func rightMouseDown(with event: NSEvent) {
         guard let contextClick, !demo, let frame = screen?.frame, frame.mouseEnabled,
             event.modifierFlags.intersection([.control, .option, .command, .shift]).isEmpty,
