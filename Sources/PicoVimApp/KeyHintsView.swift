@@ -62,6 +62,8 @@ final class KeyHintsView: NSView {
         let line = ceil(font.ascender - font.descender + font.leading) + 4
         let maxRows = max(1, Int((bottom - 80 - Self.header - Self.inset.height * 2) / line))
         let shownRows = min(rows, maxRows)
+        // Entries in rows past the window's height, which the header counts.
+        notShown = hints.items.indices.filter { $0 % rows >= shownRows }.count
         let size = CGSize(
             width: CGFloat(used) * column + CGFloat(used - 1) * Self.spacing + Self.inset.width * 2,
             height: Self.header + CGFloat(shownRows) * line + Self.inset.height * 2)
@@ -81,6 +83,7 @@ final class KeyHintsView: NSView {
     }
 
     private var keyWidth: CGFloat = 0
+    private var notShown = 0
     private var keyFont: NSFont { NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask) }
     private var descriptionWidth: CGFloat {
         hints.items.map { width($0.description, font) }.max() ?? 0
@@ -96,7 +99,9 @@ final class KeyHintsView: NSView {
             attributes: [.font: keyFont, .foregroundColor: NSColor.labelColor])
         title.append(
             NSAttributedString(
-                string: "   Escape closes · Backspace goes back",
+                string: notShown > 0
+                    ? "   \(notShown) more not shown: type to narrow · Escape closes"
+                    : "   Escape closes · Backspace goes back",
                 attributes: [
                     .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
                     .foregroundColor: NSColor.tertiaryLabelColor,
