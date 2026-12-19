@@ -21,7 +21,9 @@ struct PinnedPluginTests {
             satellite, nvimscrollbar, scrollview, persistence, autosession, possession, minisessions, dropbar,
             barbecue, gitblame, gitsignsblame, mdplugins,
             // Native surfaces over a plugin that stays in charge.
-            telescopepicker, snackspicker, harpoon, dapinspect
+            telescopepicker, snackspicker, harpoon, dapinspect,
+            // Plugins the 19 December surfaces stand aside for, loaded late.
+            tscontext, colorizer, hipatterns, lightbulbplugin
     }
 
     @Test(arguments: Scenario.allCases.filter { pluginOnly?.contains($0.rawValue) ?? true })
@@ -117,6 +119,31 @@ struct PinnedPluginTests {
 
     /// The first notice `pick` accepts, poking Neovim with `poke` meanwhile;
     /// nil after 8 seconds.
+    /// Whether any notice matching `pick` arrives within `duration`.
+    private func noNotice(
+        _ editor: NeovimSession, for duration: Duration, poke: String, _ pick: (EditorNotice) -> Bool
+    ) async throws -> Bool {
+        var notices = editor.notices.makeAsyncIterator()
+        let channel = editor.capabilities.channel
+        let marker = Task {
+            try await Task.sleep(for: duration)
+            _ = try await editor.lua("vim.rpcnotify(\(channel), 'picovim_line', { line = -1 })")
+        }
+        defer { marker.cancel() }
+        let poker = Task {
+            while !Task.isCancelled {
+                _ = try? await editor.lua(poke)
+                try await Task.sleep(for: .milliseconds(300))
+            }
+        }
+        defer { poker.cancel() }
+        while let next = await notices.next() {
+            if case .line(let line) = next, line.line == -1 { return false }
+            if pick(next) { return true }
+        }
+        return false
+    }
+
     private func notice<T>(
         _ editor: NeovimSession, _ label: String, poke: String = "", _ pick: (EditorNotice) -> T?
     ) async throws -> T? {
@@ -144,6 +171,97 @@ struct PinnedPluginTests {
     }
 
     /// The scrollbar observer reports `plugin` and draws nothing.
+    /// The sticky scope header shows over a nested function, then gives way
+    /// once nvim-treesitter-context is loaded, whose own header appears.
+    private func scopeStandsAside(_ editor: NeovimSession) async throws {
+        try await editor.input(":edit nested.lua<CR>20Gzt5j")
+        try await editor.watchScope(enabled: true)
+        let shown = try await notice(editor, "scope shown", poke: "vim.cmd('doautocmd WinScrolled')") {
+            if case .scope(let snapshot) = $0, !snapshot.windows.isEmpty { return snapshot }
+            return nil
+        }
+        #expect(shown?.windows.first?.lines.map(\.text).first == "function M.outer()")
+        _ = try await editor.lua(
+            "vim.opt.rtp:prepend(vim.g.picovim_tscontext) vim.cmd('runtime! plugin/treesitter-context.lua')")
+        let aside = try await notice(editor, "scope aside", poke: "vim.cmd('doautocmd WinScrolled')") {
+            if case .scope(let snapshot) = $0, snapshot.windows.isEmpty { return snapshot }
+            return nil
+        }
+        #expect(aside != nil)
+        // treesitter-context draws its own header as a float.
+        _ = try await nextMatch(in: editor.frames, "treesitter-context header") {
+            $0.rows[0].map(\.text).joined().hasPrefix("function M.outer()")
+        }
+        try await editor.watchScope(enabled: false)
+    }
+
+    /// Colour previews show over a CSS file, then give way once `load`
+    /// starts the plugin.
+    private func colorsStandAside(_ editor: NeovimSession, load: String) async throws {
+        try await editor.input(":edit paint.css<CR>")
+        try await editor.watchColors(enabled: true)
+        let shown = try await notice(editor, "colours shown", poke: "vim.cmd('doautocmd WinScrolled')") {
+            if case .colors(let snapshot) = $0, !snapshot.swatches.isEmpty { return snapshot }
+            return nil
+        }
+        #expect(shown?.swatches.map(\.text) == ["#ff8800", "red"])
+        _ = try await editor.lua(load)
+        let aside = try await notice(editor, "colours aside", poke: "vim.cmd('doautocmd TextChanged')") {
+            if case .colors(let snapshot) = $0, snapshot.swatches.isEmpty { return snapshot }
+            return nil
+        }
+        #expect(aside != nil)
+        try await editor.watchColors(enabled: false)
+    }
+
+    /// With nvim-lightbulb loaded, PicoVim sends no lightbulb and asks the
+    /// server nothing, while nvim-lightbulb shows its own sign.
+    private func lightbulbStandsAside(_ editor: NeovimSession) async throws {
+        _ = try await editor.lua(
+            """
+            vim.g.probes = 0
+            local request = vim.lsp.buf_request_all
+            vim.lsp.buf_request_all = function(buffer, method, ...)
+              if method == 'textDocument/codeAction' then vim.g.probes = vim.g.probes + 1 end
+              return request(buffer, method, ...)
+            end
+            require('nvim-lightbulb').setup({ autocmd = { enabled = true } })
+            """)
+        try await editor.input(":edit bulb.lua<CR>")
+        try await editor.watchLightbulb(enabled: true)
+        let attached = try await notice(
+            editor, "peer attached",
+            poke:
+                "if #vim.lsp.get_clients({ bufnr = 0 }) > 0 then vim.rpcnotify(\(editor.capabilities.channel), 'picovim_line', { line = -2 }) end"
+        ) {
+            if case .line(let line) = $0, line.line == -2 { return true }
+            return nil
+        }
+        #expect(attached == true)
+        let sign = try await notice(
+            editor, "nvim-lightbulb sign",
+            poke: """
+                vim.cmd('doautocmd CursorHold')
+                local marks = vim.api.nvim_buf_get_extmarks(0, -1, 0, -1, { details = true })
+                for _, mark in ipairs(marks) do
+                  if mark[4].sign_text then vim.rpcnotify(\(editor.capabilities.channel), 'picovim_line', { line = -3 }) end
+                end
+                """
+        ) {
+            if case .line(let line) = $0, line.line == -3 { return true }
+            return nil
+        }
+        #expect(sign == true, "nvim-lightbulb shows its own sign")
+        // nvim-lightbulb's own probes call buf_request_all too; PicoVim's
+        // watcher sends no bulb.
+        let shownBulb = try await noNotice(editor, for: .seconds(1.5), poke: "vim.cmd('doautocmd CursorHold')") {
+            if case .lightbulb(let bulb) = $0 { return bulb != nil }
+            return false
+        }
+        #expect(shownBulb == false, "PicoVim shows no bulb beside nvim-lightbulb")
+        try await editor.watchLightbulb(enabled: false)
+    }
+
     private func scrollbarStandsAside(_ editor: NeovimSession, for plugin: String) async throws {
         try await editor.watchScrollbars(enabled: true)
         let snapshot = try await notice(editor, "scrollbar aside", poke: "vim.cmd('doautocmd CursorMoved')") {
@@ -284,6 +402,22 @@ struct PinnedPluginTests {
             return
         case .dropbar:
             try await breadcrumbsStandAside(editor, "dropbar")
+            return
+        case .tscontext:
+            try await scopeStandsAside(editor)
+            return
+        case .colorizer:
+            try await colorsStandAside(editor, load: "require('colorizer').setup({ filetypes = { 'css' } })")
+            return
+        case .hipatterns:
+            try await colorsStandAside(
+                editor,
+                load:
+                    "local h = require('mini.hipatterns') h.setup({ highlighters = { hex = h.gen_highlighter.hex_color() } })"
+            )
+            return
+        case .lightbulbplugin:
+            try await lightbulbStandsAside(editor)
             return
         case .barbecue:
             try await breadcrumbsStandAside(editor, "barbecue")
@@ -845,6 +979,14 @@ struct PinnedPluginTests {
         }
         print("indent-blankline: \(pages) pages of a 3,000-line file in \(elapsed)")
         #expect(elapsed < .seconds(pages), "each page within a second")
+        // PicoVim's native indent guides give way to it.
+        try await editor.watchIndentGuides(enabled: true)
+        let aside = try await notice(editor, "indent guides aside", poke: "vim.cmd('doautocmd WinScrolled')") {
+            if case .indent(let guides) = $0, guides.rows.isEmpty { return guides }
+            return nil
+        }
+        #expect(aside != nil)
+        try await editor.watchIndentGuides(enabled: false)
     }
 
     /// The colors scenario, kept out of `exercise` to bound the compiler's memory.

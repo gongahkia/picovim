@@ -392,6 +392,33 @@ function setup.mdplugins()
   require('render-markdown').setup({})
   fn.writefile({'# Title', '', 'Some *text* here.', '', '- item'}, 'notes.md')
 end
+-- Plugins the 19 December surfaces stand aside for. Each is only put on the
+-- runtimepath here; the test requires it later, as a lazy loader would,
+-- after PicoVim's own surface is already showing.
+local nested = {'local M = {}', 'function M.outer()', '  local function inner()'}
+for i = 1, 40 do nested[#nested + 1] = '    local v' .. i .. ' = "#ff8800"' end
+vim.list_extend(nested, {'  end', 'end', 'return M'})
+function setup.tscontext()
+  -- Its plugin/ file starts it as soon as it is on the runtimepath, so the
+  -- test adds it later, as lazy.nvim does.
+  vim.g.picovim_tscontext = root .. '/nvim-treesitter-context'
+  fn.writefile(nested, 'nested.lua')
+end
+function setup.colorizer()
+  load('nvim-colorizer.lua')
+  fn.writefile({'a { color: #ff8800; background: red; }'}, 'paint.css')
+end
+function setup.hipatterns()
+  load('mini.hipatterns')
+  fn.writefile({'a { color: #ff8800; background: red; }'}, 'paint.css')
+end
+function setup.lightbulbplugin()
+  load('nvim-lightbulb')
+  fn.writefile({'local fixable = 1'}, 'bulb.lua')
+  api.nvim_create_autocmd('FileType', {pattern='lua', callback=function(event)
+    vim.lsp.start({name='picovim-test-peer', root_dir=fn.getcwd(), cmd={'python3', peer}}, {bufnr=event.buf})
+  end})
+end
 
 setup[scenario]()
 api.nvim_create_autocmd('VimEnter',{once=true,nested=true,callback=function()
