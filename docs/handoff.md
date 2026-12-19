@@ -43,6 +43,17 @@ The historical M2B checkpoint predates M3–M5 and passed 58 portable tests. Its
 
 ## Session record
 
+### 19 December 2026 · batch 3 as the owner decided
+
+- Native window tabs as an option (`9408b57`).
+- Opt-in cursor particles: railgun, torpedo, pixie dust, ripple (`4fa0fd5`; `CursorParticleTests`).
+- **Multigrid, stage one** (`dd59b67`): `GridSet` composes ext_multigrid grids into the frame the renderer already draws, behind Settings ▸ Cursor ▸ Windows (off by default) or `PICOVIM_MULTIGRID=1`. Capturing 0.13's events first showed floats and the completion menus arrive with their screen position, and that the message area is a full-height grid placed by `msg_set_pos` whose separator line the UI draws. `MultigridTests` run one session both ways and require every cell, colour and the cursor to match through text, splits, bordered and `winblend` floats, scrolled messages, both completion menus and help; the first run differed only in the message separator, and a blended float differed in colour until Neovim's blend rule was ported. Mouse input goes to the grid under the pointer. With `PICOVIM_TEST_MULTIGRID=1` the whole suite (323) and every pinned plugin scenario pass; two tests that asserted multigrid off now accept it in that mode.
+- **Float shadows** on top of it (`d26ca80`; `FloatShadowTests` compare pixels with shadows on and off).
+
+The full suite passed in both modes; strict lint passed. **Not yet seen in the app:** all of batch 3. Multigrid is the one to look at most carefully, with the owner's own plugins: pickers, which-key, file strips, folds and the scrollbars all read grid-1 geometry, and the tests say they still agree, but nobody has looked.
+
+**Multigrid, next stages:** window animations (a split's grid sliding from its old `win_pos` to its new one; draw grids separately for the length of the animation), a scrollbar per window from `win_viewport` in place of the observer, and blur behind floats. Each needs the renderer to draw a grid apart from the composed frame.
+
 ### 19 December 2026 · features from other Neovim apps, batch 2
 
 The owner asked to start batch 2 straight after batch 1. One commit each, with tests:
@@ -206,8 +217,8 @@ Built: to-do items 3 to 23, 25 to 27 and 29 of the [running to-do](native-ui.md#
 
 **Next, in order.**
 
-1. **With the owner away from the Mac:** look at batches 1 and 2 in the app (see those session records), run the pinned-plugin suite, and attribute Neovim's growth in the soak (the app's run opens a window). For the soak, run both for 30 minutes at once and compare the "MiB per 100 cycles" lines: `Scripts/soak-macos --plugins .toolchain/plugins --minutes 30` and the same with `--terminal`. Similar growth means Neovim and its plugins; faster growth in the app means PicoVim's observers.
-2. **Batch 3, as the owner decided ([decisions](decisions.md#features-from-other-neovim-apps-19-december-2026)):** native window tabs as an option, opt-in cursor particles, and multigrid behind a switch; automatic updates wait for published releases.
+1. **With the owner away from the Mac:** look at batches 1 to 3 in the app (see those session records), run the pinned-plugin suite, and attribute Neovim's growth in the soak (the app's run opens a window). For the soak, run both for 30 minutes at once and compare the "MiB per 100 cycles" lines: `Scripts/soak-macos --plugins .toolchain/plugins --minutes 30` and the same with `--terminal`. Similar growth means Neovim and its plugins; faster growth in the app means PicoVim's observers.
+2. **Multigrid, next stages** (see the batch 3 session record): window animations, per-window scrollbars from `win_viewport`, blur behind floats. Look at stage one in the app first. Automatic updates wait for published releases.
 3. **24, the rest:** a gutter lightbulb when code actions exist. It needs a `textDocument/codeAction` probe on CursorHold, which costs a request per pause, so measure it first.
 4. **28, 30–32.**
 5. **The owner's own checks** in [manual checks](manual-checks.md), with their real configuration.
