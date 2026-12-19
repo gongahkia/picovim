@@ -352,6 +352,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     // MARK: - Commands from the app
 
     /// Open files in this window's current split, as File ▸ Open does.
+    /// View ▸ Show Frame Times, for this window.
+    var showsFrameTimes: Bool { editorView.showsFrameTimes }
+    func toggleFrameTimes() { editorView.showsFrameTimes.toggle() }
+
     /// Runs `action` now, or once Neovim is ready in a window still starting.
     func submitWhenReady(_ action: EditorAction) {
         guard !configuration.options.mode.isolated else {

@@ -601,6 +601,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     @objc func showDebugPanel(_ sender: Any?) { keyEditor { $0.toggleDebugPanel() } }
     @objc func showQuickInfo(_ sender: Any?) { keyEditor { $0.showQuickInfo() } }
     @objc func showMessages(_ sender: Any?) { keyEditor { $0.showMessages() } }
+    @objc func toggleFrameTimes(_ sender: Any?) { keyEditor { $0.toggleFrameTimes() } }
     @objc func showLanguageServers(_ sender: Any?) { keyEditor { $0.toggleLanguageServers() } }
     @objc func showSpelling(_ sender: Any?) { keyEditor { $0.toggleSpelling() } }
     @objc func formatDocument(_ sender: Any?) { keyEditor { $0.formatDocument() } }
@@ -720,6 +721,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         case #selector(newWindow(_:)): !isolated && launched
         case #selector(zoomIn(_:)), #selector(zoomOut(_:)), #selector(actualSize(_:)): frontEditor != nil
         case #selector(clearRecent(_:)): !NSDocumentController.shared.recentDocumentURLs.isEmpty
+        case #selector(toggleFrameTimes(_:)):
+            {
+                item.state = frontEditor?.showsFrameTimes == true ? .on : .off
+                return frontEditor != nil
+            }()
         case #selector(openRecentItem(_:)): !isolated
         default: true
         }
@@ -912,6 +918,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         item(view, "Smaller", #selector(zoomOut(_:)), "-", target: self)
         item(view, "Actual Size", #selector(actualSize(_:)), "0", target: self)
         view.addItem(.separator())
+        item(view, "Show Frame Times", #selector(toggleFrameTimes(_:)), "", target: self)
         item(view, "Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.control, .command])
         let window = menu("Window")
         window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")

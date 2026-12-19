@@ -687,8 +687,38 @@ package final class EditorView: NSView {
         needsDisplay = true
     }
 
+    /// View ▸ Show Frame Times.
+    package var showsFrameTimes = false {
+        didSet {
+            guard showsFrameTimes != oldValue else { return }
+            frameTimes = FrameTimes()
+            if showsFrameTimes {
+                addSubview(frameOverlay)
+                placeFrameOverlay()
+            } else {
+                frameOverlay.removeFromSuperview()
+            }
+        }
+    }
+    private var frameTimes = FrameTimes()
+    private let frameOverlay = FrameTimeOverlay()
+
+    private func placeFrameOverlay() {
+        let size = FrameTimeOverlay.size
+        frameOverlay.frame = CGRect(x: bounds.maxX - size.width - 12, y: 12, width: size.width, height: size.height)
+        frameOverlay.autoresizingMask = [.minXMargin, .maxYMargin]
+    }
+
     package override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let started = showsFrameTimes ? ProcessInfo.processInfo.systemUptime : 0
+        defer {
+            if showsFrameTimes {
+                let now = ProcessInfo.processInfo.systemUptime
+                frameTimes.record(now - started, at: now)
+                frameOverlay.show(frameTimes, refresh: window?.screen?.maximumFramesPerSecond ?? 60)
+            }
+        }
         if let screen {
             let focused = window?.isKeyWindow == true
             renderer.draw(screen, in: context, bounds: bounds, focused: focused, layout: fileLayout, cursor: false)
