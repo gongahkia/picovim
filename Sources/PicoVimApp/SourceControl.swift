@@ -239,11 +239,14 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
             messageScroll.frame = CGRect(x: inset, y: y, width: commitButton.frame.minX - inset - 8, height: 64)
             placeholder.frame = CGRect(x: inset + 7, y: y + 5, width: messageScroll.frame.width - 14, height: 16)
             y += 70
-            subjectHint.frame = CGRect(x: bounds.width - inset - 160, y: y, width: 160, height: 16)
+            // As wide as the counter, so the hint beside it keeps its room.
+            let hintWidth = ceil(subjectHint.intrinsicContentSize.width) + 4
+            subjectHint.frame = CGRect(x: bounds.width - inset - hintWidth, y: y, width: hintWidth, height: 16)
         }
         status.frame = CGRect(
             x: inset, y: y,
-            width: bounds.width - 2 * inset - (showingHistory || subjectHint.stringValue.isEmpty ? 0 : 168),
+            width: bounds.width - 2 * inset
+                - (showingHistory || subjectHint.stringValue.isEmpty ? 0 : subjectHint.frame.width + 8),
             height: 16)
         y += 22
         scroll.frame = CGRect(x: 4, y: y, width: bounds.width - 8, height: bounds.height - y - 6)
