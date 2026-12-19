@@ -4,7 +4,7 @@ and sample memory, to catch growth over time. Release bundle only.
 
   Scripts/bundle-macos
   Scripts/soak-macos --plugins .toolchain/plugins [--minutes 60] [--every 60]
-                     [--csv soak.csv] [--bare]
+                     [--csv soak.csv] [--bare] [--terminal]
 
 The profile is the one `picovim-probe --heavy` uses (21 pinned plugins, as
 Scripts/verify-plugins fetches them), in a disposable home, on a disposable Git
@@ -14,18 +14,27 @@ the tab strips, breadcrumbs, scrollbar, blame and notices. Each cycle edits,
 scrolls, types with completion, saves, splits, opens and closes a workspace and
 switches files. The app is stopped at the end, by its own pid.
 
+--terminal runs the same profile and cycle in Neovim's own terminal UI on a
+pseudo-terminal instead, with no PicoVim, to tell Neovim's growth from what
+PicoVim's observers add. Compare growth per 100 cycles, which both report.
+
 Reports the physical footprint of the app and of Neovim at each sample, and a
 least-squares growth rate over the second half, after caches have warmed up.
 """
 
 import argparse
+import fcntl
 import os
 from pathlib import Path
 import re
+import pty
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+import termios
+import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -145,8 +154,9 @@ def main():
     parser.add_argument("--idle", type=float, default=20, help="seconds of idle measurement first")
     parser.add_argument("--csv")
     parser.add_argument("--bare", action="store_true", help="no plugins, for comparison")
+    parser.add_argument("--terminal", action="store_true", help="Neovim's own UI on a pseudo-terminal, no app")
     arguments = parser.parse_args()
-    if not APP.exists():
+    if not arguments.terminal and not APP.exists():
         sys.exit("Bundle first: Scripts/bundle-macos")
     plugins = Path(arguments.plugins).resolve()
 
@@ -166,9 +176,27 @@ def main():
             env[f"XDG_{key}_HOME"] = str(home / key.lower())
 
         launched = time.monotonic()
-        app = subprocess.Popen([str(APP), "--cwd", str(work), str(work / "module.lua")], env=env,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        print(f"PicoVim.app pid {app.pid}, {'bare' if arguments.bare else 'heavy'} profile,"
+        if arguments.terminal:
+            # A 50 x 160 terminal, roughly the app's default window; its output is read and dropped.
+            leader, follower = pty.openpty()
+            fcntl.ioctl(follower, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 160, 0, 0))
+            env["TERM"] = "xterm-256color"
+            app = subprocess.Popen(["nvim", str(work / "module.lua")], cwd=work, env=env, stdin=follower,
+                                   stdout=follower, stderr=follower, start_new_session=True)
+            os.close(follower)
+
+            def drain():
+                try:
+                    while os.read(leader, 65536):
+                        pass
+                except OSError:
+                    pass
+            threading.Thread(target=drain, daemon=True).start()
+        else:
+            app = subprocess.Popen([str(APP), "--cwd", str(work), str(work / "module.lua")], env=env,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        host = "terminal Neovim" if arguments.terminal else "PicoVim.app"
+        print(f"{host} pid {app.pid}, {'bare' if arguments.bare else 'heavy'} profile,"
               f" {arguments.minutes:g} minutes", flush=True)
         rows = []
         try:
@@ -182,6 +210,8 @@ def main():
             errors = expr(server, "v:errmsg")
             if errors:
                 print(f"Startup message: {errors}")
+            # In a terminal too the editor is a child: Neovim's terminal UI is a
+            # small client that starts the server it draws.
             nvim = next((pid for pid in tree(app.pid)[1:] if name(pid) == "nvim"), None)
             if nvim is None:
                 sys.exit("Neovim is not under the app")
@@ -204,8 +234,10 @@ def main():
                 if now >= next_sample:
                     a_cpu, n_cpu = cpu_seconds(app.pid), cpu_seconds(nvim)
                     span = max(now - last, 1e-6) if rows else 1
+                    gui = not arguments.terminal
                     row = (
-                        (now - start) / 60, footprint(app.pid), footprint(nvim), rss(app.pid), rss(nvim),
+                        (now - start) / 60, footprint(app.pid) if gui else None, footprint(nvim),
+                        rss(app.pid) if gui else None, rss(nvim),
                         (a_cpu - app_cpu) / span * 100 if rows else 0, (n_cpu - nvim_cpu) / span * 100 if rows else 0,
                         cycles)
                     app_cpu, nvim_cpu, last = a_cpu, n_cpu, now
@@ -216,7 +248,7 @@ def main():
                 if now >= end:
                     break
                 if app.poll() is not None:
-                    sys.exit(f"PicoVim.app exited with {app.returncode}")
+                    sys.exit(f"{host} exited with {app.returncode}")
                 for keys in CYCLE:
                     send(server, keys)
                     time.sleep(arguments.pace)
@@ -245,6 +277,11 @@ def main():
         growth = slope([(row[0] * 60, row[column]) for row in half if row[column] is not None])
         rate = f", second-half growth {growth:+.1f} MiB/hour" if growth is not None else ""
         print(f"{label}: footprint {values[0]:.1f} → {values[-1]:.1f} MiB, peak {max(values):.1f}{rate}")
+        cycled = [(row[7], row[column]) for row in half if row[column] is not None]
+        if len(cycled) >= 3 and cycled[-1][0] > cycled[0][0]:
+            per = slope(cycled)  # MiB per 3,600 cycles, as slope() scales to hours
+            if per is not None:
+                print(f"{label}: second-half growth {per / 36:+.2f} MiB per 100 cycles")
     if rows:
         print(f"{rows[-1][7]} workload cycles")
 
