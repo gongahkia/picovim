@@ -125,6 +125,26 @@ Each window has a thin scrollbar over its right edge. The thumb shows the part o
 
 Wherever a window has folds (Tree-sitter, LSP, indent, syntax, markers or ones you made with `zf`), a triangle sits beside each fold's first line: pointing down while it is open, right while it is closed. Click it to close or open that fold, as `zc` and `zo` do; Option-click closes or opens the folds inside it too. Neovim still decides where folds are, so everything that changes them (`zR`, `zM`, `foldlevel`, a plugin) moves the triangles with it. PicoVim sets `'foldcolumn'` to 1 in windows that have a fold and puts it back when you switch the gutter off. Windows where you set `'foldcolumn'` or `'statuscolumn'` yourself (statuscol.nvim, for example) keep their own column. Switch it off in **Settings ▸ Native UI**.
 
+## Code-action lightbulb
+
+When a language server offers code actions on the cursor's line, a small lightbulb appears at the line's left edge after you pause. Click it, or press ⌘., for the actions. It asks once per pause on a new line or after a change, never twice for the same state, and goes away when you move to another line or start typing. With nvim-lightbulb loaded, PicoVim draws nothing and that plugin's bulb shows. Switch it off in **Settings ▸ Native UI**.
+
+## Sticky scope header
+
+Off by default. Turn on **Sticky scope header** in **Settings ▸ Native UI** and each split whose file has a Tree-sitter parser shows, over its first rows, the functions, classes and other definitions its top line sits inside: outermost first, at most three, in the editor's font. Click a line to jump there; `Ctrl-O` takes you back. The header never reaches the cursor's row. With nvim-treesitter-context loaded, PicoVim draws nothing.
+
+## Indent guides
+
+Off by default. **Indent guides** in **Settings ▸ Native UI** draws a thin line at each indent level, one per `'shiftwidth'`, without taking any columns. Blank lines inside a block keep its guides. Guides are drawn only on blank cells, so they never cross text, and never over a float or the completion menu. Closed folds get none. With indent-blankline loaded, PicoVim draws nothing.
+
+## Colour previews
+
+Off by default. With **Colour previews** on, a bar in the colour runs under every hex colour on screen (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`), and under CSS colour names in CSS, SCSS, Less, HTML, Vue, Svelte and Astro files. ⌘-click a colour to open the Mac colour panel on it. Each change is written back in the text's own style: `#rgb` grows to `#rrggbb`, alpha and letter case are kept, and a name becomes hex. A whole pick is one `u`. If the text changes under the panel, it stops editing. With nvim-colorizer or mini.hipatterns loaded, PicoVim draws nothing.
+
+## Native status bar
+
+Off by default, and only with lualine. With **Native status bar** on, each status line is drawn natively over its own row. lualine's coloured sections become rounded segments in its colours, and the rest is plain text in the system font. Click the encoding, line endings or language for the same menus as the file strip. Other clicks go through to Neovim, so you can still drag a status line. PicoVim reads back the line lualine already drew and changes no option, so the row stays a status line rather than becoming text.
+
 ## Reopening a folder
 
 Open a folder with no files (`picovim ~/Code/app`, `picovim --cwd ~/Code/app`, a folder from Finder, or `picovim` in a terminal inside it) and PicoVim reopens the files, splits and tabs you had there last time, then says how many files it reopened. It saves them as Neovim quits, one session per folder, in `~/Library/Application Support/PicoVim/Sessions`; quitting with no files open removes it. Opening files, or passing `-c` or `+cmd`, never reopens anything, and neither does a window where you already opened or changed something. Sessions keep files, windows, tabs, folds and the folder, never options or variables, so your configuration always wins. A start-up dashboard (alpha, dashboard-nvim, Snacks) gives way to the session.

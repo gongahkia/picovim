@@ -43,6 +43,18 @@ The historical M2B checkpoint predates M3–M5 and passed 58 portable tests. Its
 
 ## Session record
 
+### 19 December 2026 · the rest of the native-UI to-do
+
+The owner asked to keep building and leave the in-app checks for later, so nothing here has been seen in the app. Every surface has a switch in Settings ▸ Native UI, stands aside for the plugin that does the same job, and was checked in rendered images.
+
+- **24, code-action lightbulb** (`95dbc8a`; `LightbulbTests`, `LightbulbViewTests`). On by default. It asks at most once per CursorHold on a new line or after an edit or a diagnostics change. `0b2339a` fixed empty notices: Lua sends `{}` as an empty array, so the bulb never hid.
+- **30, sticky scope header** (`1faad2e`; `ScopeTests`, `ScopeHeaderTests`). Off by default.
+- **31, indent guides** (`d8be4a8`; `IndentGuideTests`, `IndentGuideViewTests`). Off by default. The same commit holds the animation clock still in the window-animation tests, after one failed under load when the slide moved between two reads.
+- **32, colour previews** (`f207e80`; `ColorPreviewTests`, `ColorPreviewViewTests`). ⌘-click opens the colour panel, and a whole pick is one undo step.
+- **28, native status bar** (`87f2936`; `StatusBarTests`, `NativeStatusBarTests`, pinned lualine scenario). It covers lualine's row rather than changing `laststatus` (see decisions). The file strip's menus are now shared as `FileStatusMenus`. The same commit puts colour previews in the off-by-default list, which `f207e80` had missed.
+
+The full suite (354) passed in both modes, three times for the riskier changes. The pinned-plugin suite and strict lint passed.
+
 ### 19 December 2026 · batch 3 as the owner decided
 
 - Native window tabs as an option (`9408b57`).
@@ -217,15 +229,14 @@ The owner asked for M7 implementation before desktop acceptance. Desktop accepta
 
 ## Left to do · 19 December 2026
 
-Built: to-do items 3 to 23, 25 to 27 and 29 of the [running to-do](native-ui.md#running-to-do-17-december-2026). Item 12 covers Telescope and Snacks; fzf-lua keeps its results inside the fzf process, so it stays terminal-drawn.
+Built: to-do items 3 to 32 of the [running to-do](native-ui.md#running-to-do-17-december-2026). Item 12 covers Telescope and Snacks; fzf-lua keeps its results inside the fzf process, so it stays terminal-drawn.
 
 **Next, in order.**
 
 1. **With the owner away from the Mac:** look at batches 1 to 3 in the app (see those session records), run the pinned-plugin suite, and attribute Neovim's growth in the soak (the app's run opens a window). For the soak, run both for 30 minutes at once and compare the "MiB per 100 cycles" lines: `Scripts/soak-macos --plugins .toolchain/plugins --minutes 30` and the same with `--terminal`. Similar growth means Neovim and its plugins; faster growth in the app means PicoVim's observers.
 2. **Multigrid:** look at it in the app with a real config (manual checks), then decide whether it can become the default. Automatic updates wait for published releases.
-3. **24, the rest:** a gutter lightbulb when code actions exist. It needs a `textDocument/codeAction` probe on CursorHold, which costs a request per pause, so measure it first.
-4. **28, 30–32.**
-5. **The owner's own checks** in [manual checks](manual-checks.md), with their real configuration.
+3. **The surfaces built on the last day of the to-do** (24's lightbulb, 28 and 30–32): look at each in the app with a real configuration. They are listed in manual checks.
+4. **The owner's own checks** in [manual checks](manual-checks.md), with their real configuration.
 
 **Each item ends with the same steps:**
 - its switch in Settings ▸ Native UI;
@@ -241,4 +252,4 @@ Built: to-do items 3 to 23, 25 to 27 and 29 of the [running to-do](native-ui.md#
 - The distribution channel.
 - A week of real editing before calling V1 ready.
 
-**Next action.** Step 1: look at Quick Info in the app, in front. Nothing from this session is pushed; publication requires fresh authorization.
+**Next action.** When the owner is away from the Mac: step 1, starting with Quick Info in the app, in front. Otherwise, with the to-do built, ask the owner what comes next. Nothing from this session is pushed; publication requires fresh authorization.

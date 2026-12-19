@@ -112,6 +112,13 @@ The owner asked for PicoVim to cover what Neovide, VimR, Veil and Nvmm offer, on
 - **Native macOS window tabs: as an option.** PicoVim's own tab bar and file strips stay the default.
 - **Cursor particle effects: opt-in**, off by default.
 
+Building the rest of the native-UI to-do the same day:
+
+- The native status bar covers lualine's row rather than giving it back to the text. Giving it back means setting `laststatus`, and PicoVim never changes the user's options to make a native component work. It reads the line back from the window's `statusline`, which lualine fills in on its own refresh, so lualine does no extra work. Sections are told apart by colour and by which half of the line they sit in, not by lualine's highlight names: its default theme reuses the `lualine_c` groups for the right-hand sections.
+- The sticky scope header, indent guides, colour previews and status bar start off. Each covers or decorates text the user already has a plugin or habit for. The lightbulb starts on, because it only appears where a server offers actions.
+- Colour previews open the colour panel on ⌘-click, the gesture that already opens links, rather than a plain click, which belongs to Neovim. Writes go one at a time with only the latest pick waiting, and later writes join the first one's undo step, so a drag in the panel is one `u`.
+- Lua sends an empty table as an empty array. Notices that clear something arrive that way, so an empty array is read as an empty notice (the lightbulb never hid before this was fixed).
+
 ## Design research
 
 - [Nvmm](https://github.com/sfsam/Nvmm) illustrates native presentation, a helper CLI and buffer-oriented workflows. Preserve distinct workspace and file controls in PicoVim.

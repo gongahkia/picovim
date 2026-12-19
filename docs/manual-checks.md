@@ -77,6 +77,12 @@ Each panel can be switched off in Settings ▸ Native UI. Try each one on, then 
 - [ ] **Packages (⇧⌘X).** With your real lazy.nvim, update a plugin that has a real update. With mason, install a real tool.
 - [ ] **Notifications (⌥⌘N).** Without noice or nvim-notify, a multi-line message no longer waits for Enter, and LSP progress shows. With either plugin installed, PicoVim stays out of the way.
 
+- [ ] **Code-action lightbulb.** With a real language server, rest on a line with a quick fix: a lightbulb appears at the line's left edge. Clicking it opens the actions; moving to another line or typing hides it. With nvim-lightbulb, only its bulb shows.
+- [ ] **Sticky scope header** (Settings ▸ Native UI). Scroll a long file into a nested function: its outer definitions show over the top rows in the editor's font. Clicking one jumps there, and `Ctrl-O` comes back. The header never covers the cursor, follows splits as they slide, and is gone with treesitter-context loaded.
+- [ ] **Indent guides** (Settings ▸ Native UI). In deeply indented code the guides line up with the indents, stay off text and floats, and keep up while scrolling, folding and with completion open. Check a light theme and a tab-indented file. With indent-blankline, only its guides show.
+- [ ] **Colour previews** (Settings ▸ Native UI). In a CSS file and a colour scheme file, bars sit under the colours. ⌘-click one, drag in the colour panel: the text follows, and one `u` undoes the whole pick. Typing over the colour while the panel is open stops it. With nvim-colorizer, only its colours show.
+- [ ] **Native status bar** (Settings ▸ Native UI, with lualine). The bar matches lualine's sections and colours, follows mode changes, and shows one bar for `laststatus=3`. The encoding and language open their menus; dragging a status line still resizes splits. Check a theme with Powerline separators and one with none.
+
 ## Windows and appearance
 
 - [ ] **Motion.** The cursor glides with its trail and blinks per `guicursor`. Turn on Reduce Motion and it jumps instead. Zoom with ⌘+, ⌘− and a pinch.

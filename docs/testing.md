@@ -260,3 +260,13 @@ Use the [MacBook checklist](macos-acceptance.md#desktop-checklist) for visual, i
 ### Held keys
 
 `PressAndHoldTests` checks that the hold-to-repeat setting outranks a stored `ApplePressAndHoldEnabled` without writing it. Synthetic `NSEvent`s and `CGEvent`s posted to another process do not go through the press-and-hold path, so on a real Mac hold `j` in a long file: the cursor must keep moving until release, and with the setting cleared a held `e` must open the accent menu.
+
+## Lightbulb, scope header, indent guides, colour previews and status bar
+
+- `LightbulbTests` count `textDocument/codeAction` probes by wrapping `vim.lsp.buf_request_all`: one on resting on a line with an action, none on resting again, one on the next line, none with the bulb off or nvim-lightbulb loaded. The test server offers an action on lines containing "fixable". A bulb that shows must later hide, which caught the empty-notice bug.
+- `ScopeTests` scroll a Lua buffer into nested functions and check the header's lines, place and width, the jump, and that treesitter-context keeps the job. `ScopeHeaderTests` place a header over one split and check clicks.
+- `IndentGuideTests` cover nested indents, a blank line inside a block, a closed fold (folds change no line count or top line, so the redraw key includes the visible lines' screen height), a bordered float's cover and horizontal scrolling. `IndentGuideViewTests` compare pixels with guides on and off, under a float and cleared.
+- `ColorPreviewTests` check each hex form, a name only in CSS, rejected near-misses, screen places, and that a pick is written back as one undo step and refused once the text changed. `ColorPreviewViewTests` check a bar's colour in pixels, no bar under a float, and the picker's queue with writes held open.
+- `StatusBarTests` use a hand-written lualine-style line to check runs, colours, cell places, one bar per split and one for `laststatus=3`, and nothing without lualine. `NativeStatusBarTests` check segments, pills, menu matching and click pass-through. The pinned lualine scenario checks the bar follows NORMAL to INSERT.
+- Window-animation tests hold the animation clock (`holdWindowMotion`) while they read a slide. Under load, a slide could otherwise move between two reads.
+
