@@ -279,6 +279,9 @@ package struct Preferences: Equatable, Sendable {
     package var holdToRepeat = true
     /// Regular, or a heavier or lighter face of the same family.
     package var fontWeight = FontWeight.regular
+    /// Join sequences such as `->` and `!=` with the font's ligatures. Off,
+    /// as in a terminal, because some people read code better without.
+    package var ligatures = false
     /// Space between the grid and the window edge, in points.
     package var padding = 4.0
     /// 1 is opaque. Lower values show the desktop through default backgrounds.
@@ -364,6 +367,7 @@ package struct Preferences: Equatable, Sendable {
             nativeSurfaces.formUnion(on.compactMap(NativeSurface.init).filter(NativeSurface.optIn.contains))
         }
         if let value = defaults.string(forKey: Stored.fontWeight).flatMap(FontWeight.init) { fontWeight = value }
+        if defaults.object(forKey: Stored.ligatures) != nil { ligatures = defaults.bool(forKey: Stored.ligatures) }
         func number(_ key: String, in range: ClosedRange<Double>) -> Double? {
             guard defaults.object(forKey: key) != nil else { return nil }
             let value = defaults.double(forKey: key)
@@ -404,6 +408,7 @@ package struct Preferences: Equatable, Sendable {
         defaults.set(holdToRepeat, forKey: Stored.holdToRepeat)
         defaults.set(shellInteractive, forKey: Stored.shellInteractive)
         defaults.set(fontWeight.rawValue, forKey: Stored.fontWeight)
+        defaults.set(ligatures, forKey: Stored.ligatures)
         defaults.set(padding, forKey: Stored.padding)
         defaults.set(opacity, forKey: Stored.opacity)
         defaults.set(blur, forKey: Stored.blur)
@@ -443,6 +448,7 @@ package struct Preferences: Equatable, Sendable {
         static let holdToRepeat = "HoldToRepeat"
         static let shellInteractive = "ShellInteractive"
         static let fontWeight = "FontWeight"
+        static let ligatures = "Ligatures"
         static let padding = "Padding"
         static let opacity = "Opacity"
         static let blur = "Blur"

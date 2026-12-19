@@ -342,7 +342,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     private func typography(_ preferences: Preferences) -> Typography {
         Typography(
             name: preferences.fontName, size: preferences.fontSize,
-            weight: Typography.weight(preferences.fontWeight), padding: preferences.padding)
+            weight: Typography.weight(preferences.fontWeight), padding: preferences.padding,
+            ligatures: preferences.ligatures)
     }
 
     private func look(_ preferences: Preferences) -> WindowLook {

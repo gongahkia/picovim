@@ -26,6 +26,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
     private let optionMeta = NSPopUpButton()
     private let weight = NSPopUpButton()
+    private let ligatures = NSButton(
+        checkboxWithTitle: "Ligatures, such as -> and != (in fonts that have them)", target: nil, action: nil)
     private let padding = NSTextField()
     private let paddingStepper = NSStepper()
     private let opacity = NSSlider(value: 1, minValue: 0.3, maxValue: 1, target: nil, action: nil)
@@ -92,6 +94,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         holdToRepeat.state = preferences.holdToRepeat ? .on : .off
         optionMeta.selectItem(withTitle: Self.optionLabels[preferences.optionKey] ?? "")
         weight.selectItem(withTitle: preferences.fontWeight.rawValue.capitalized)
+        ligatures.state = preferences.ligatures ? .on : .off
         padding.doubleValue = preferences.padding
         paddingStepper.doubleValue = preferences.padding
         opacity.doubleValue = preferences.opacity
@@ -163,6 +166,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             font, tabs, commandKeys, openFiles, shell, shellInteractive, quitLast, holdToRepeat, sizeStepper,
             optionMeta,
             weight,
+            ligatures,
             padding,
             paddingStepper, opacity, blur, useBackground, backgroundWell, animate, speed, trail,
         ] as [NSControl] {
@@ -233,6 +237,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         let appearance = grid([
             [label("Font:"), row(font, size, sizeStepper)],
             [label("Weight:"), weight],
+            [empty, ligatures],
             [empty, note("Your guifont option takes priority. ⌘+ and ⌘− zoom one window.")],
             [label("Padding:"), row(padding, paddingStepper, note("points"))],
             [label("Opacity:"), row(opacity, opacityValue)],
@@ -302,6 +307,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         next.holdToRepeat = holdToRepeat.state == .on
         next.optionKey = selected(optionMeta, Self.optionLabels, next.optionKey)
         next.fontWeight = Preferences.FontWeight(rawValue: weight.titleOfSelectedItem?.lowercased() ?? "") ?? .regular
+        next.ligatures = ligatures.state == .on
         let gap = (sender as? NSStepper) === paddingStepper ? paddingStepper.doubleValue : padding.doubleValue
         next.padding = min(Preferences.paddings.upperBound, max(Preferences.paddings.lowerBound, gap.rounded()))
         padding.doubleValue = next.padding

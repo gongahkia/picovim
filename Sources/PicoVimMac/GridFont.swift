@@ -13,8 +13,14 @@ package struct Typography: Equatable, Sendable {
     /// NSFontManager weight: 3 light, 5 regular, 6 medium, 8 semibold, 9 bold.
     package var weight: Int
     package var padding: Double
+    /// Shape text with the font's ligatures and contextual alternates.
+    package var ligatures: Bool
 
-    package init(name: String = "", size: Double = 14, zoom: Double = 0, weight: Int = 5, padding: Double = 4) {
+    package init(
+        name: String = "", size: Double = 14, zoom: Double = 0, weight: Int = 5, padding: Double = 4,
+        ligatures: Bool = false
+    ) {
+        self.ligatures = ligatures
         self.name = name
         self.size = size
         self.zoom = zoom
@@ -56,6 +62,10 @@ final class GridFont {
     }
 
     private let faces: [Face]
+    private let ligatures: Bool
+    /// Shaped ASCII runs: each glyph with the column it starts at and its
+    /// offset from that column. nil when shaping needed another font.
+    private var shaped: [Key: [(glyph: CGGlyph, column: Int, offset: CGFloat)]?] = [:]
     let base: NSFont
     private let advance: CGFloat
     private var lines: [Key: CTLine] = [:]
@@ -68,6 +78,7 @@ final class GridFont {
 
     init(option: String, typography: Typography = Typography()) {
         base = Self.select(option, typography: typography)
+        ligatures = typography.ligatures
         let font = base as CTFont
         let face = Face(font)
         let variants: [CTFontSymbolicTraits] = [.traitBold, .traitItalic, [.traitBold, .traitItalic]]
@@ -143,6 +154,18 @@ final class GridFont {
 
     /// Position every ASCII glyph explicitly. Font advances, kerning and
     /// ligatures must never displace the next Neovim cell.
+    private func shape(
+        cells: [Frame.Cell], columns: Range<Int>, face index: Int
+    ) -> [(glyph: CGGlyph, column: Int, offset: CGFloat)]? {
+        let text = String(columns.map { Character(cells[$0].text.isEmpty ? " " : cells[$0].text) })
+        let key = Key(face: index, text: text)
+        if let cached = shaped[key] { return cached }
+        if shaped.count > 4096 { shaped.removeAll(keepingCapacity: true) }
+        let result = Ligatures.shape(text, font: faces[index].font, advance: advance)
+        shaped[key] = .some(result)
+        return result
+    }
+
     func draw(
         cells: [Frame.Cell], columns: Range<Int>, ascii: Bool, style: Style,
         box: CGRect, geometry: GridGeometry, context: CGContext
@@ -163,7 +186,15 @@ final class GridFont {
         context.scaleBy(x: 1, y: -1)
         context.textMatrix = .identity
         context.textPosition = .zero
-        if ascii {
+        if ascii, ligatures, columns.count > 1, let run = shape(cells: cells, columns: columns, face: index) {
+            glyphs.removeAll(keepingCapacity: true)
+            positions.removeAll(keepingCapacity: true)
+            for item in run {
+                glyphs.append(item.glyph)
+                positions.append(CGPoint(x: CGFloat(item.column) * geometry.cell.width + item.offset, y: 0))
+            }
+            CTFontDrawGlyphs(face.font, glyphs, positions, glyphs.count, context)
+        } else if ascii {
             glyphs.removeAll(keepingCapacity: true)
             positions.removeAll(keepingCapacity: true)
             for column in columns {
@@ -223,5 +254,38 @@ final class GridFont {
         context.scaleBy(x: fit, y: fit)
         context.textPosition = .zero
         CTLineDraw(line, context)
+    }
+}
+
+/// Ligature shaping for the grid.
+package enum Ligatures {
+    /// Shapes an ASCII run with `font`'s ligatures and contextual alternates.
+    /// Every glyph keeps the column of the character it starts at, plus its
+    /// offset from where an unshaped glyph would be, so a ligature can never
+    /// move later text off the grid. nil when the font lacks a character and
+    /// Core Text substituted another font.
+    package static func shape(
+        _ text: String, font: CTFont, advance: CGFloat
+    ) -> [(glyph: CGGlyph, column: Int, offset: CGFloat)]? {
+        let line = CTLineCreateWithAttributedString(
+            NSAttributedString(string: text, attributes: [.font: font as NSFont]) as CFAttributedString)
+        var result: [(glyph: CGGlyph, column: Int, offset: CGFloat)] = []
+        for run in CTLineGetGlyphRuns(line) as? [CTRun] ?? [] {
+            let attributes = CTRunGetAttributes(run) as NSDictionary
+            guard let runFont = attributes[kCTFontAttributeName] as? NSFont, CFEqual(runFont as CTFont, font) else {
+                return nil
+            }
+            let count = CTRunGetGlyphCount(run)
+            var glyphs = [CGGlyph](repeating: 0, count: count)
+            var points = [CGPoint](repeating: .zero, count: count)
+            var indices = [CFIndex](repeating: 0, count: count)
+            CTRunGetGlyphs(run, CFRange(location: 0, length: count), &glyphs)
+            CTRunGetPositions(run, CFRange(location: 0, length: count), &points)
+            CTRunGetStringIndices(run, CFRange(location: 0, length: count), &indices)
+            for index in 0..<count where glyphs[index] != 0 {
+                result.append((glyphs[index], indices[index], points[index].x - CGFloat(indices[index]) * advance))
+            }
+        }
+        return result
     }
 }
