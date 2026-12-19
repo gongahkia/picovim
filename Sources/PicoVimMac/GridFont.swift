@@ -152,6 +152,13 @@ final class GridFont {
         context.saveGState()
         defer { context.restoreGState() }
         context.clip(to: box)
+        if !ascii, let shape = BoxGlyphs.shape(for: cells[columns.lowerBound].text, in: box, scale: geometry.scale) {
+            // The renderer has set the colour and any dimming alpha.
+            if shape.alpha < 1 { context.setAlpha(shape.alpha * (style.dim ? 0.5 : 1)) }
+            context.addPath(shape.path)
+            context.fillPath()
+            return
+        }
         context.translateBy(x: box.minX, y: box.minY + geometry.baseline)
         context.scaleBy(x: 1, y: -1)
         context.textMatrix = .identity

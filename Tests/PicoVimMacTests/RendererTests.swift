@@ -125,6 +125,51 @@ struct RendererTests {
         }
     }
 
+    @Test func boxDrawingJoinsAcrossCellsAndRows() async throws {
+        let profile = try Profile(config: "")
+        defer { withExtendedLifetime(profile) {} }
+        let editor = try await profile.launch()
+        do {
+            _ = try await editor.rpc.call(
+                "nvim_buf_set_lines",
+                [.int(0), .int(0), .int(-1), .bool(false), .array(["┌────┐", "│    │", "└────┘"].map { .string($0) })])
+            // Extra line spacing, where a font's own glyphs leave gaps between rows.
+            _ = try await editor.rpc.call("nvim_command", [.string("set linespace=8")])
+            let frame = try await nextMatch(in: editor.frames, "box") {
+                $0.rows.first?.first?.text == "┌" && $0.lineSpace == 8
+            }
+            let screen = try #require(Screen(frame))
+            let renderer = GridRenderer(scale: 2)
+            renderer.configure(frame: frame, scale: 2)
+            let geometry = renderer.geometry
+            let bitmap = try Bitmap(
+                size: geometry.viewport(for: GridSize(columns: frame.width, rows: frame.height)), scale: 2)
+            renderer.draw(screen, in: bitmap.context, bounds: bitmap.bounds, focused: false)
+            let background = screen.palette.normal.background
+            let pixel = 1 / bitmap.scale
+            // Some scanline across ─ in cells 1 to 4 has no background pixel at all: one unbroken line.
+            let top = geometry.rect(row: 0, column: 1, width: 4)
+            let lines = stride(from: top.minY, to: top.maxY, by: pixel).filter { y in
+                (try? bitmap.count(background, in: CGRect(x: top.minX, y: y, width: top.width, height: pixel))) == 0
+            }
+            #expect(!lines.isEmpty)
+            // Some pixel column of │ is unbroken from the top of row 0's ┌ to the bottom of row 2's └.
+            let left = geometry.rect(row: 0, column: 0, width: 1).union(geometry.rect(row: 2, column: 0, width: 1))
+            let columns = stride(from: left.midX, to: left.maxX, by: pixel).filter { x in
+                (try? bitmap.count(
+                    background,
+                    in: CGRect(
+                        x: x, y: left.midY - geometry.cell.height, width: pixel,
+                        height: geometry.cell.height * 2))) == 0
+            }
+            #expect(!columns.isEmpty)
+            try await editor.discardFixture()
+        } catch {
+            try? await editor.discardFixture()
+            throw error
+        }
+    }
+
     @Test func liveNeovimBitmapSmoke() async throws {
         let profile = try Profile.demo()
         defer { withExtendedLifetime(profile) {} }
