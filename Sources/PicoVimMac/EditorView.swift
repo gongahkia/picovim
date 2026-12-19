@@ -69,22 +69,53 @@ package final class EditorView: NSView {
     private var windowMotion: WindowMotion?
     private var windowMotionTimer: Timer?
 
-    private func beginWindowMotion(from old: Screen?, to next: Screen) {
-        guard windowAnimations, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let old,
-            old.frame.width == next.frame.width, old.frame.height == next.frame.height,
-            !fileLayout.slices.contains(where: { $0.offset != 0 })
+    /// Each split's box on screen in points, after file strips push it down,
+    /// as last drawn; and the grid size it was for.
+    private var windowBoxes: [Int: WindowMotion.Box] = [:]
+    private var windowBoxesGrid = (columns: 0, rows: 0)
+    /// The same in cells: only a change here (a split opened, closed or
+    /// resized) starts a slide. File strips folding away for a pop-up move
+    /// windows on screen without one, and only steer a slide under way.
+    private var windowCells: [Int: WindowMotion.Box] = [:]
+
+    private func displayBox(_ layer: Frame.GridPlacement) -> WindowMotion.Box {
+        var rect = pointRect(WindowMotion.Box(layer))
+        let probe = CGPoint(x: rect.minX + 1, y: rect.minY + 1)
+        rect.origin.y += fileLayout.displayPoint(probe).y - probe.y
+        return WindowMotion.Box(
+            row: Double(rect.minY), column: Double(rect.minX), width: Double(rect.width),
+            height: Double(rect.height))
+    }
+
+    /// Called whenever the frame or the file strips change: windows whose
+    /// place on screen changed start moving, or turn toward their new place.
+    private func updateWindowMotion() {
+        guard let frame = screen?.frame else { return }
+        let splits = frame.layers.filter(\.split)
+        let boxes = Dictionary(splits.map { ($0.grid, displayBox($0)) }) { first, _ in first }
+        let cells = Dictionary(splits.map { ($0.grid, WindowMotion.Box($0)) }) { first, _ in first }
+        let size = (frame.width, frame.height)
+        let relaid = cells != windowCells
+        defer {
+            windowBoxes = boxes
+            windowCells = cells
+            windowBoxesGrid = size
+        }
+        guard windowAnimations, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+            windowBoxesGrid == size
         else { return endWindowMotion() }
+        guard relaid || windowMotion != nil else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        guard
-            let motion = WindowMotion.between(
-                old.frame.layers, next.frame.layers, current: windowMotion, at: now)
-        else { return }
-        windowMotion = motion
-        guard windowMotionTimer == nil else { return }
+        if let motion = WindowMotion.between(windowBoxes, boxes, current: windowMotion, at: now) {
+            windowMotion = motion
+        }
+        placeMovingStrips()
+        guard windowMotion != nil, windowMotionTimer == nil else { return }
         let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, let motion = self.windowMotion else { return }
                 if motion.finished(at: ProcessInfo.processInfo.systemUptime) { self.endWindowMotion() }
+                self.placeMovingStrips()
                 self.needsDisplay = true
             }
         }
@@ -97,9 +128,34 @@ package final class EditorView: NSView {
         windowMotionTimer = nil
         if windowMotion != nil { needsDisplay = true }
         windowMotion = nil
+        placeMovingStrips()
     }
 
-    /// Where each moving window is drawn now, in cells, for tests.
+    /// Each moving window's file strip rides above it.
+    private func placeMovingStrips() {
+        let layers = screen?.frame.layers.filter(\.split) ?? []
+        let now = ProcessInfo.processInfo.systemUptime
+        for header in fileLayout.headers {
+            guard let strip = strips[header.window.id] else { continue }
+            var rect = header.rect
+            if let motion = windowMotion,
+                let layer = layers.first(where: { $0.row == header.window.row && $0.column == header.window.column }),
+                let box = motion.box(of: layer.grid, at: now)
+            {
+                rect = CGRect(
+                    x: CGFloat(box.column), y: CGFloat(box.row) - header.rect.height, width: CGFloat(box.width),
+                    height: header.rect.height)
+            }
+            if strip.frame != rect { strip.frame = rect }
+        }
+    }
+
+    /// Whether no window is still moving, for tests.
+    package var windowMotionSettled: Bool {
+        windowMotion?.finished(at: ProcessInfo.processInfo.systemUptime) ?? true
+    }
+
+    /// Where each moving window is drawn now, in points, for tests.
     package var windowMotionBoxes: [Int: WindowMotion.Box] {
         guard let motion = windowMotion else { return [:] }
         let now = ProcessInfo.processInfo.systemUptime
@@ -120,6 +176,15 @@ package final class EditorView: NSView {
         return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 
+    private func rect(_ box: WindowMotion.Box) -> CGRect {
+        let scale = renderer.geometry.scale
+        func snap(_ value: Double) -> CGFloat { (CGFloat(value) * scale).rounded() / scale }
+        let minX = snap(box.column)
+        let minY = snap(box.row)
+        return CGRect(
+            x: minX, y: minY, width: snap(box.column + box.width) - minX, height: snap(box.row + box.height) - minY)
+    }
+
     /// Draws moving windows where they are now over the final layout: their
     /// final places are cleared, each window's final content is drawn at its
     /// current place (anything it has not grown into yet stays blank), and
@@ -129,31 +194,31 @@ package final class EditorView: NSView {
         let now = ProcessInfo.processInfo.systemUptime
         let layers = Dictionary(screen.frame.layers.map { ($0.grid, $0) }) { first, _ in first }
         let canvas = canvasColor ?? NSColor.textBackgroundColor.cgColor
-        var moving: [(final: CGRect, now: CGRect)] = []
+        var moving: [(source: CGRect, final: CGRect, now: CGRect)] = []
         for move in motion.moves {
             guard let layer = layers[move.grid], let box = motion.box(of: move.grid, at: now) else { continue }
-            moving.append((pointRect(WindowMotion.Box(layer)), pointRect(box)))
+            moving.append((pointRect(WindowMotion.Box(layer)), rect(move.to), rect(box)))
         }
         guard !moving.isEmpty else { return }
         context.saveGState()
         context.setFillColor(canvas)
         for window in moving { context.fill(window.final) }
         for window in moving {
-            let shift = CGPoint(x: window.now.minX - window.final.minX, y: window.now.minY - window.final.minY)
+            let shift = CGPoint(x: window.now.minX - window.source.minX, y: window.now.minY - window.source.minY)
             context.saveGState()
             context.fill(window.now)
-            context.clip(to: window.now.intersection(window.final.offsetBy(dx: shift.x, dy: shift.y)))
+            context.clip(to: window.now.intersection(window.source.offsetBy(dx: shift.x, dy: shift.y)))
             context.translateBy(x: shift.x, y: shift.y)
-            renderer.draw(screen, in: context, bounds: window.final, focused: focused, cursor: false)
+            renderer.draw(screen, in: context, bounds: window.source, focused: focused, cursor: false)
             context.restoreGState()
         }
         let touched = moving.reduce(CGRect.null) { $0.union($1.final).union($1.now) }
         for layer in screen.frame.layers.reversed() where layer.floating {
-            let rect = pointRect(WindowMotion.Box(layer)).intersection(bounds)
+            let rect = rect(displayBox(layer)).intersection(bounds)
             guard rect.intersects(touched) else { continue }
             context.saveGState()
             context.clip(to: rect)
-            renderer.draw(screen, in: context, bounds: rect, focused: focused, cursor: false)
+            renderer.draw(screen, in: context, bounds: rect, focused: focused, layout: fileLayout, cursor: false)
             context.restoreGState()
         }
         context.restoreGState()
@@ -650,6 +715,7 @@ package final class EditorView: NSView {
         attachBreadcrumbs()
         placeScrollbars()
         placeFolds()
+        updateWindowMotion()
         if old != fileLayout.reserved { viewportChanged(gridSize) }
         if hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
         updateCursor(jump: false)
@@ -814,7 +880,6 @@ package final class EditorView: NSView {
             screen?.frame.width != next.frame.width || screen?.frame.height != next.frame.height
             || screen?.frame.mode.hasPrefix("cmdline") != next.frame.mode.hasPrefix("cmdline")
         beginScrollAnimation(from: screen, to: next)
-        beginWindowMotion(from: screen, to: next)
         screen = next
         if !next.frame.mouseEnabled {
             dragging = nil
@@ -841,6 +906,7 @@ package final class EditorView: NSView {
         }
         updateMetrics()
         if reflow && workspace != nil { layoutFiles() }
+        updateWindowMotion()
         if !foldStates.isEmpty { placeFolds() }
         if moved && hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
         updateCursor(jump: reflow)

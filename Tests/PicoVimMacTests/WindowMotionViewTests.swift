@@ -1,11 +1,11 @@
 import AppKit
 import Foundation
 import IsolatedNeovim
-import PicoVimMac
 import PicoVimPresentation
 import Testing
 
 @testable import PicoVimCore
+@testable import PicoVimMac
 
 @MainActor
 struct WindowMotionViewTests {
@@ -13,6 +13,60 @@ struct WindowMotionViewTests {
         let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: bitmap)
         return try #require(bitmap.tiffRepresentation)
+    }
+
+    @Test func stripsRideOnTheirMovingWindows() async throws {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        _ = NSApplication.shared
+        let profile = try Profile(config: "vim.o.shortmess = vim.o.shortmess .. 'I'")
+        defer { withExtendedLifetime(profile) {} }
+        let editor = try await profile.launch(width: 100, height: 30, multigrid: true)
+        do {
+            func lua(_ code: String) async throws {
+                _ = try await editor.rpc.call("nvim_exec_lua", [.string(code), .array([])])
+            }
+            try await editor.setNativeTabline(true)
+            try await lua("vim.cmd('edit one.txt') vim.api.nvim_buf_set_lines(0, 0, -1, false, {'one', 'two'})")
+            let single = try await nextMatch(in: editor.frames, "one file") {
+                $0.externalTabline && $0.layers.filter(\.split).count == 1
+                    && $0.rows[0].map(\.text).joined().hasPrefix("one")
+            }
+            let view = EditorView(demo: false, scale: 2)
+            let host = EditorHost(editor: view, fileTabs: true)
+            view.windowAnimations = true
+            view.display(try #require(Screen(single) as Screen?))
+            host.update(WorkspaceProjection(try await editor.state()))
+            host.layoutSubtreeIfNeeded()
+            // A strip appearing moves the window on screen, not in the grid: no slide.
+            #expect(view.windowMotionBoxes.isEmpty)
+            let strip = try #require(view.subviews.compactMap { $0 as? TabStrip }.first)
+            let before = strip.frame
+            let first = single.layers.first { $0.split }
+            let window = try #require(first)
+
+            try await lua("vim.cmd('vsplit')")
+            let split = try await nextMatch(in: editor.frames, "split") { $0.layers.filter(\.split).count == 2 }
+            let state = try await editor.state()
+            view.display(try #require(Screen(split) as Screen?))
+            host.update(WorkspaceProjection(state))
+            let strips = view.subviews.compactMap { $0 as? TabStrip }
+            try #require(strips.count == 2)
+            let box = try #require(view.windowMotionBoxes[window.grid])
+            // The moving window's strip is where the window is, not where it ends.
+            let riding = try #require(strips.first { abs($0.frame.minX - CGFloat(box.column)) < 3 })
+            #expect(abs(riding.frame.maxY - CGFloat(box.row)) < 3)
+            #expect(riding.frame.minX < before.minX + before.width / 2)
+            try await Task.sleep(for: .milliseconds(400))
+            #expect(view.windowMotionSettled)
+            view.display(try #require(Screen(split) as Screen?))
+            #expect(
+                riding.frame.minX > before.minX + before.width / 3 && riding.frame.minY == before.minY,
+                "\(before) \(riding.frame) \(strips.map(\.frame))")
+            try await editor.discardFixture()
+        } catch {
+            try? await editor.discardFixture()
+            throw error
+        }
     }
 
     @Test func aSplitSlidesTheOldWindowToItsNewPlace() async throws {
@@ -43,10 +97,12 @@ struct WindowMotionViewTests {
             let screen = try #require(Screen(split) as Screen?)
             view.display(screen)
             let start = try #require(view.windowMotionBoxes[window.grid])
-            #expect(start.column < Double(moved.column) / 2 && start.width > Double(window.width + moved.width) / 2)
+            let was = view.cellsRect(row: 0, column: window.column, width: window.width)
+            let now = view.cellsRect(row: 0, column: moved.column, width: moved.width)
+            #expect(start.column < Double(was.minX + now.minX) / 2 && start.width > Double(was.width + now.width) / 2)
             let moving = try pixels(view)
             try await Task.sleep(for: .milliseconds(400))
-            #expect(view.windowMotionBoxes.isEmpty)
+            #expect(view.windowMotionSettled)
             let settled = try pixels(view)
             view.windowAnimations = false
             view.display(screen)

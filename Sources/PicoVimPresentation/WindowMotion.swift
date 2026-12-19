@@ -51,16 +51,22 @@ package struct WindowMotion: Sendable, Equatable {
     package static func between(
         _ old: [Frame.GridPlacement], _ new: [Frame.GridPlacement], current: WindowMotion?, at time: TimeInterval
     ) -> WindowMotion? {
-        let before = Dictionary(old.filter(\.split).map { ($0.grid, Box($0)) }) { first, _ in first }
-        let after = new.filter(\.split)
-        guard after.contains(where: { layer in before[layer.grid].map { $0 != Box(layer) } ?? false }) else {
-            return nil
+        func boxes(_ layers: [Frame.GridPlacement]) -> [Int: Box] {
+            Dictionary(layers.filter(\.split).map { ($0.grid, Box($0)) }) { first, _ in first }
         }
-        let moves = after.compactMap { layer -> Move? in
-            guard let was = before[layer.grid] else { return nil }
-            let target = Box(layer)
-            let from = current?.box(of: layer.grid, at: time) ?? was
-            return from == target ? nil : Move(grid: layer.grid, from: from, to: target)
+        return between(boxes(old), boxes(new), current: current, at: time)
+    }
+
+    /// The same for boxes in any unit, such as points on screen where file
+    /// strips push windows down: each grid's box before and after.
+    package static func between(
+        _ old: [Int: Box], _ new: [Int: Box], current: WindowMotion?, at time: TimeInterval
+    ) -> WindowMotion? {
+        guard new.contains(where: { grid, box in old[grid].map { $0 != box } ?? false }) else { return nil }
+        let moves = new.sorted { $0.key < $1.key }.compactMap { grid, target -> Move? in
+            guard let was = old[grid] else { return nil }
+            let from = current?.box(of: grid, at: time) ?? was
+            return from == target ? nil : Move(grid: grid, from: from, to: target)
         }
         return moves.isEmpty ? nil : WindowMotion(moves: moves, start: time)
     }
