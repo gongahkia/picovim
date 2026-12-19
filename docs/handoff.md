@@ -54,7 +54,9 @@ The historical M2B checkpoint predates M3–M5 and passed 58 portable tests. Its
 
 The full suite passed in both modes; strict lint passed. **Not yet seen in the app:** all of batch 3. Multigrid is the one to look at most carefully, with the owner's own plugins: pickers, which-key, file strips, folds and the scrollbars all read grid-1 geometry, and the tests say they still agree, but nobody has looked.
 
-**Multigrid, next stage:** blur behind floats.
+- **Blur behind see-through floats** (`bfdda7a`): the grid set keeps the cells beneath each float with `winblend`/`pumblend` and the float's own cells; the view draws the beneath blurred (Core Image, offscreen at the display scale), the float's backgrounds as a tint at its blend and its text crisp, then floats stacked above. `FloatBlurTests` measure the loss of sharpness in a blank float row, crisp own text and an unchanged outside; a rendered image was checked by eye too. Full suite 331 in both modes and the pinned plugins with multigrid. Two timing tests (a 5 s budget and a first-frame wait) failed once each with the Mac at a load average of 24 and passed on rerun.
+
+The multigrid plan from batch 3 is complete. What it most needs now is someone using it with a real config.
 
 ### 19 December 2026 · features from other Neovim apps, batch 2
 
@@ -220,7 +222,7 @@ Built: to-do items 3 to 23, 25 to 27 and 29 of the [running to-do](native-ui.md#
 **Next, in order.**
 
 1. **With the owner away from the Mac:** look at batches 1 to 3 in the app (see those session records), run the pinned-plugin suite, and attribute Neovim's growth in the soak (the app's run opens a window). For the soak, run both for 30 minutes at once and compare the "MiB per 100 cycles" lines: `Scripts/soak-macos --plugins .toolchain/plugins --minutes 30` and the same with `--terminal`. Similar growth means Neovim and its plugins; faster growth in the app means PicoVim's observers.
-2. **Multigrid, next stages** (see the batch 3 session record): blur behind floats. Look at stage one in the app first. Automatic updates wait for published releases.
+2. **Multigrid:** look at it in the app with a real config (manual checks), then decide whether it can become the default. Automatic updates wait for published releases.
 3. **24, the rest:** a gutter lightbulb when code actions exist. It needs a `textDocument/codeAction` probe on CursorHold, which costs a request per pause, so measure it first.
 4. **28, 30–32.**
 5. **The owner's own checks** in [manual checks](manual-checks.md), with their real configuration.
