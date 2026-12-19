@@ -13,6 +13,8 @@ struct WindowConfiguration {
     var look = WindowLook()
     /// From preferences. nil searches PATH, or honors PICOVIM_NVIM.
     var executable: URL?
+    /// Join other PicoVim windows as macOS window tabs.
+    var windowTabs = false
     /// Resolved just before launch, so a slow login shell never delays the window.
     var environment: @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment }
 }
@@ -130,7 +132,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         super.init(window: window)
         window.isReleasedWhenClosed = false
         window.collectionBehavior.insert(.fullScreenPrimary)
-        window.tabbingMode = .disallowed
+        window.tabbingIdentifier = "PicoVim"
+        window.tabbingMode = configuration.windowTabs ? .preferred : .disallowed
         if mode == .normal {
             // The system's light or dark mode, as a terminal's colours tell terminal Neovim.
             appearanceWatch = NSApp.observe(\.effectiveAppearance, options: [.initial, .new]) { [weak self] _, _ in

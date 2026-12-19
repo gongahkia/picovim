@@ -19,6 +19,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         checkboxWithTitle: "Include interactive startup files such as .zshrc", target: nil, action: nil)
     private let openFiles = NSPopUpButton()
     private let quitLast = NSButton(checkboxWithTitle: "Quit when the last window closes", target: nil, action: nil)
+    private let windowTabs = NSButton(
+        checkboxWithTitle: "Open new windows as tabs of the front window", target: nil, action: nil)
     private let holdToRepeat = NSButton(
         checkboxWithTitle: "Hold a key to repeat it (instead of the accent menu)", target: nil, action: nil)
     private let surfaces: [(NativeSurface, NSButton)] = NativeSurface.allCases.map {
@@ -91,6 +93,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         shellInteractive.isEnabled = preferences.shellEnvironment
         openFiles.selectItem(withTitle: Self.openLabels[preferences.openFiles] ?? "")
         quitLast.state = preferences.quitWithLastWindow ? .on : .off
+        windowTabs.state = preferences.windowTabs ? .on : .off
         for (surface, box) in surfaces { box.state = preferences.nativeSurfaces.contains(surface) ? .on : .off }
         holdToRepeat.state = preferences.holdToRepeat ? .on : .off
         optionMeta.selectItem(withTitle: Self.optionLabels[preferences.optionKey] ?? "")
@@ -165,7 +168,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         backgroundWell.widthAnchor.constraint(equalToConstant: 44).isActive = true
         let ghostty = NSButton(title: "Import from Ghostty", target: self, action: #selector(importGhostty(_:)))
         for control in [
-            font, tabs, commandKeys, openFiles, shell, shellInteractive, quitLast, holdToRepeat, sizeStepper,
+            font, tabs, commandKeys, openFiles, shell, shellInteractive, quitLast, windowTabs, holdToRepeat,
+            sizeStepper,
             optionMeta,
             weight,
             ligatures,
@@ -231,6 +235,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             ],
             [label("Open files in:"), openFiles],
             [label("Windows:"), quitLast],
+            [empty, windowTabs],
             [label("Keys:"), holdToRepeat],
             [empty, note("Tab, Neovim and environment changes apply to new windows.")],
         ])
@@ -306,6 +311,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         next.shellInteractive = shellInteractive.state == .on
         shellInteractive.isEnabled = next.shellEnvironment
         next.quitWithLastWindow = quitLast.state == .on
+        next.windowTabs = windowTabs.state == .on
         next.nativeSurfaces = Set(surfaces.filter { $0.1.state == .on }.map(\.0))
         next.holdToRepeat = holdToRepeat.state == .on
         next.optionKey = selected(optionMeta, Self.optionLabels, next.optionKey)

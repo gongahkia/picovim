@@ -96,6 +96,9 @@ struct PreferencesTests {
         custom.nativeNotifications = false
         custom.nativeSurfaces.remove(.packages)
         custom.holdToRepeat = false
+        custom.windowTabs = true
+        custom.ligatures = true
+        custom.smoothScroll = true
         custom.save(to: defaults)
         #expect(Preferences(defaults) == custom)
         defaults.set(400.0, forKey: "FontSize")

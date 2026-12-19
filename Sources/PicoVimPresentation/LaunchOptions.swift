@@ -283,6 +283,8 @@ package struct Preferences: Equatable, Sendable {
     package var shellInteractive = true
     package var openFiles = OpenTarget.newWindow
     package var quitWithLastWindow = true
+    /// New windows join the front window as macOS window tabs.
+    package var windowTabs = false
     /// Native surfaces the user keeps. Each one can be switched off, which
     /// removes its menu item and shortcut and leaves Neovim's own behaviour.
     package var nativeSurfaces = Set(NativeSurface.allCases).subtracting(NativeSurface.optIn)
@@ -369,6 +371,7 @@ package struct Preferences: Equatable, Sendable {
             shellEnvironment = defaults.bool(forKey: Stored.shellEnvironment)
         }
         if let value = defaults.string(forKey: Stored.openFiles).flatMap(OpenTarget.init) { openFiles = value }
+        if defaults.object(forKey: Stored.windowTabs) != nil { windowTabs = defaults.bool(forKey: Stored.windowTabs) }
         if defaults.object(forKey: Stored.quitWithLastWindow) != nil {
             quitWithLastWindow = defaults.bool(forKey: Stored.quitWithLastWindow)
         }
@@ -418,6 +421,7 @@ package struct Preferences: Equatable, Sendable {
         defaults.set(shellEnvironment, forKey: Stored.shellEnvironment)
         defaults.set(openFiles.rawValue, forKey: Stored.openFiles)
         defaults.set(quitWithLastWindow, forKey: Stored.quitWithLastWindow)
+        defaults.set(windowTabs, forKey: Stored.windowTabs)
         defaults.set(
             NativeSurface.allCases.filter { !nativeSurfaces.contains($0) && !NativeSurface.optIn.contains($0) }
                 .map(\.rawValue),
@@ -465,6 +469,7 @@ package struct Preferences: Equatable, Sendable {
         static let shellEnvironment = "ShellEnvironment"
         static let openFiles = "OpenFiles"
         static let quitWithLastWindow = "QuitWithLastWindow"
+        static let windowTabs = "WindowTabs"
         static let nativeSurfacesOff = "NativeSurfacesOff"
         static let nativeSurfacesOn = "NativeSurfacesOn"
         static let holdToRepeat = "HoldToRepeat"

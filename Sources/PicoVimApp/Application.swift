@@ -335,6 +335,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             result.look.cursorMotion = .off
         }
         result.executable = preferences.executable(windowEnvironment)
+        result.windowTabs = preferences.windowTabs && options.mode == .normal
         if let environment {
             result.environment = { environment }
         } else if needsShellEnvironment {
@@ -416,7 +417,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         }
         if let window = controller.window {
             let isolated = configuration.options.mode.isolated
-            if let frame = (NSApp.keyWindow?.windowController as? EditorWindowController)?.window?.frame {
+            if configuration.windowTabs, let front = frontEditor?.window, front.tabbingMode != .disallowed {
+                front.addTabbedWindow(window, ordered: .above)
+            } else if let frame = (NSApp.keyWindow?.windowController as? EditorWindowController)?.window?.frame {
                 window.setFrame(frame, display: false)
                 window.setFrameTopLeftPoint(window.cascadeTopLeft(from: NSPoint(x: frame.minX, y: frame.maxY)))
             } else if !isolated, let frame = lastWindowFrame {
@@ -650,6 +653,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         openWindow(configuration(options))
     }
 
+    /// The + button in a window's tab bar.
+    @objc func newWindowForTab(_ sender: Any?) { newWindow(sender) }
+
     @objc func newWindow(_ sender: Any?) {
         var options = LaunchOptions()
         var next = configuration(options)
@@ -838,6 +844,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
                 }
                 continue
             }
+            controller.window?.tabbingMode = next.windowTabs ? .preferred : .disallowed
             var typography = typography(next)
             typography.zoom = controller.typography.zoom
             controller.typography = typography
