@@ -229,7 +229,7 @@ Two `Scripts/soak-macos` runs side by side for 30 minutes on the same Mac with t
 | Neovim in a terminal | 24 → 83 MiB | 13.90 MiB | 243 |
 | PicoVim itself | 54 → 180 MiB | 0.94 MiB | 242 |
 
-About 88% of Neovim's growth happens without PicoVim. The remaining 1.85 MiB per 100 cycles is within what one pair of runs can show, so it is not evidence of a leak in the observers. The app levelled off at about 180 MiB.
+About 88% of Neovim's growth happens without PicoVim. One pair of runs cannot tell whether the remaining 1.85 MiB per 100 cycles is noise or PicoVim's observers. The app levelled off at about 180 MiB.
 
 ## Apple silicon soak · 17 December 2026
 
@@ -247,7 +247,7 @@ An Apple silicon MacBook with 16 GB, macOS 26.5.2, Swift 6.3.3 release bundle, N
 | Neovim, second-half growth | +73 MiB/hour | +24 MiB/hour |
 | Workload cycles | 721 | 185 |
 
-The app settles at about 155–160 MiB after its first minute and stays there. The buffers end where they started (no workload drift). Neovim grows steadily in both profiles. Part of that is expected: every cycle adds undo states, and undo trees are kept while buffers stay loaded. The heavy profile triples the rate, so most of the rest arrives with the plugins. Whether PicoVim's observers add to it is not yet known: run the same cycle in terminal Neovim with the heavy profile and compare.
+The app settles at about 155–160 MiB after its first minute and stays there. The buffers end where they started (no workload drift). Neovim grows steadily in both profiles. Part of that is expected: every cycle adds undo states, and undo trees are kept while buffers stay loaded. The heavy profile triples the rate, so most of the rest arrives with the plugins. The [comparison with terminal Neovim](#app-against-terminal-22-december-2026) shows most of it happens without PicoVim.
 
 ## Mac acceptance plan
 
