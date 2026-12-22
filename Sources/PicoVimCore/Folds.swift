@@ -60,14 +60,46 @@ package struct FoldWindow: Equatable, Sendable {
 }
 
 package struct FoldSnapshot: Equatable, Sendable {
-    package let windows: [FoldWindow]
+    /// Cells a float or the completion menu covers, 0-based.
+    package struct Cover: Equatable, Sendable {
+        package let row: Int
+        package let column: Int
+        package let width: Int
+        package let height: Int
 
-    package init(windows: [FoldWindow]) { self.windows = windows }
+        package init(row: Int, column: Int, width: Int, height: Int) {
+            self.row = row
+            self.column = column
+            self.width = width
+            self.height = height
+        }
+    }
+
+    package let windows: [FoldWindow]
+    package let covers: [Cover]
+
+    package init(windows: [FoldWindow], covers: [Cover] = []) {
+        self.windows = windows
+        self.covers = covers
+    }
 
     init(_ info: [String: Value]) {
         var windows: [FoldWindow] = []
         if case .array(let values)? = info["windows"] { windows = values.compactMap(FoldWindow.init) }
-        self.init(windows: windows)
+        var covers: [Cover] = []
+        // Each cover as [row, column, width, height].
+        if case .array(let values)? = info["covers"] {
+            covers = values.prefix(200).compactMap { value in
+                guard case .array(let parts) = value, parts.count == 4,
+                    case .int(let row) = parts[0], case .int(let column) = parts[1],
+                    case .int(let width) = parts[2], case .int(let height) = parts[3]
+                else { return nil }
+                return Cover(
+                    row: Int(clamping: row), column: Int(clamping: column), width: Int(clamping: width),
+                    height: Int(clamping: height))
+            }
+        }
+        self.init(windows: windows, covers: covers)
     }
 }
 
@@ -200,6 +232,35 @@ extension NeovimSession {
           end)
         end
 
+        -- What lies over the ordinary windows, borders included.
+        local function covers()
+          local result = {}
+          for _, window in ipairs(api.nvim_tabpage_list_wins(0)) do
+            local config = api.nvim_win_get_config(window)
+            if config.relative ~= '' and not config.hide then
+              local border = type(config.border) == 'table' and config.border or {}
+              local function side(index)
+                if #border == 0 then return 0 end
+                local part = border[(index - 1) % #border + 1]
+                if type(part) == 'table' then part = part[1] end
+                return part ~= '' and 1 or 0
+              end
+              local position = api.nvim_win_get_position(window)
+              result[#result + 1] = {
+                position[1], position[2],
+                api.nvim_win_get_width(window) + side(4) + side(8),
+                api.nvim_win_get_height(window) + side(2) + side(6),
+              }
+            end
+          end
+          local menu = vim.fn.pum_getpos()
+          if menu.row then
+            -- The menu pads its text with a column on each side.
+            result[#result + 1] = { menu.row, menu.col - 1, menu.width + 2, menu.height }
+          end
+          return result
+        end
+
         local last = nil
         local function send()
           if _G[key] ~= generation then return end
@@ -232,7 +293,7 @@ extension NeovimSession {
               end
             end
           end
-          local payload = { windows = windows }
+          local payload = { windows = windows, covers = #windows > 0 and covers() or {} }
           if last and vim.deep_equal(last, payload) then return end
           last = payload
           notify(payload)
@@ -257,7 +318,7 @@ extension NeovimSession {
           end,
         })
         api.nvim_create_autocmd({ 'WinScrolled', 'WinResized', 'BufWinEnter', 'TabEnter', 'TextChanged',
-          'InsertLeave', 'OptionSet', 'VimResized' }, {
+          'InsertLeave', 'OptionSet', 'VimResized', 'WinNew', 'WinClosed', 'CompleteChanged', 'CompleteDone' }, {
           group = group, callback = function() soon(30) end,
         })
         send()

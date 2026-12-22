@@ -605,7 +605,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             return
         }
         if case .folds(let snapshot) = notice {
-            editorView.showFolds(currentLook.folding ? snapshot.windows : [])
+            editorView.showFolds(currentLook.folding ? snapshot.windows : [], covers: snapshot.covers)
             return
         }
         if case .scroll(let snapshot) = notice {

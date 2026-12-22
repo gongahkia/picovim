@@ -1096,16 +1096,21 @@ package final class EditorView: NSView {
 
     private var foldGutters: [Int: FoldGutter] = [:]
     private var foldStates: [FoldWindow] = []
+    private var foldCovers: [FoldSnapshot.Cover] = []
 
     /// A fold triangle was clicked: the window, the fold's line, and whether
     /// Option asked for the folds inside it too.
     package var foldToggled: (_ window: Int, _ line: Int, _ recursive: Bool) -> Void = { _, _, _ in }
 
     /// Shows fold triangles over each window's fold column; an empty list clears them.
-    package func showFolds(_ windows: [FoldWindow]) {
+    package func showFolds(_ windows: [FoldWindow], covers: [FoldSnapshot.Cover] = []) {
         foldStates = windows
+        foldCovers = covers
         placeFolds()
     }
+
+    /// Rows whose fold column Neovim's text is hidden in, for tests.
+    package var hiddenFoldRows: [Int] { renderer.hiddenText.keys.sorted() }
 
     private func placeFolds() {
         let wanted = Set(foldStates.map(\.window))
@@ -1122,6 +1127,19 @@ package final class EditorView: NSView {
         }
         guard let screen else { return }
         let frame = screen.frame
+        // A float over the column shows whole, with no triangles on it. Under
+        // multigrid its place is in the frame; otherwise Neovim reports it.
+        let covers =
+            frame.layers.isEmpty
+            ? foldCovers
+            : frame.layers.filter { $0.floating || $0.message }.map {
+                FoldSnapshot.Cover(row: $0.row, column: $0.column, width: $0.width, height: $0.height)
+            }
+        func covered(_ row: Int, _ column: Int) -> Bool {
+            covers.contains {
+                row >= $0.row && row < $0.row + $0.height && column >= $0.column && column < $0.column + $0.width
+            }
+        }
         for reported in foldStates {
             // Under multigrid, the window's place comes from its grid, which
             // is current before the observer reports a new layout.
@@ -1140,7 +1158,12 @@ package final class EditorView: NSView {
                 foldGutters.removeValue(forKey: state.window)?.removeFromSuperview()
                 continue
             }
-            for row in state.row..<(state.row + state.height) { hidden[row, default: []].append(state.column) }
+            for row in state.row..<(state.row + state.height) where !covered(row, state.column) {
+                hidden[row, default: []].append(state.column)
+            }
+            state = FoldWindow(
+                window: state.window, row: state.row, column: state.column, height: state.height,
+                folds: state.folds.filter { !covered($0.row, state.column) })
             let view = foldGutters[state.window] ?? FoldGutter()
             if view.superview == nil {
                 addSubview(view)
