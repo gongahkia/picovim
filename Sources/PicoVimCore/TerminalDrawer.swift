@@ -122,7 +122,8 @@ extension NeovimSession {
           end
           local function start(window)
             api.nvim_set_current_win(window)
-            local buffer = api.nvim_create_buf(true, false)
+            -- Unlisted, so :bnext and the file strips pass over the drawer.
+            local buffer = api.nvim_create_buf(false, false)
             api.nvim_win_set_buf(window, buffer)
             fn.jobstart(vim.o.shell, { term = true })
             vim.b[buffer].picovim_drawer = true

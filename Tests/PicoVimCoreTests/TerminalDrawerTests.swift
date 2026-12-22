@@ -44,6 +44,7 @@ struct TerminalDrawerTests {
             #expect(layout == .array([.int(8), .int(15), .int(2), .string("terminal")]))
             #expect(open.row == 22 && open.column == 0 && open.width == 80 && open.focused)
             #expect(try await editor.lua("return vim.api.nvim_get_mode().mode") == .string("t"))
+            #expect(try await editor.lua("return vim.bo.buflisted") == .bool(false), ":bnext passes over it")
 
             // Hiding keeps the shell; showing again brings the same one back.
             #expect(try await editor.terminal(.toggle) == nil)
