@@ -52,6 +52,7 @@ A copy of the release bundle with its own bundle identifier and settings ran on 
 - **Frame times** while scrolling with multigrid: median 0.8 ms, p95 1.2 ms against a 16.7 ms budget (60 Hz), on a loaded machine. No case for a Metal renderer on this evidence.
 - **Memory:** about 88% of Neovim's growth also happens in a terminal, without PicoVim; one pair of runs cannot settle the rest ([measurements](performance.md#app-against-terminal-22-december-2026)).
 - **Tests:** 371 passed in both modes, and the pinned `neotest`, `tinyinline` and `toggleterm` scenarios. Other full runs, at load averages of 22 to 85, timed out in up to four timing tests (most often `liveWorkspaceBarDefersToCustomTablineAndResumes`), with and without the new tests; those pass alone.
+- **Workspace bar:** at the owner's request it now stays hidden with one workspace (`TabStripTests`), and a file tab's menu gained Open in New Workspace. Not yet seen in the app.
 - **Not looked at:** window animations in motion, smooth scrolling, ligatures, window tabs, the Markdown and HTML previews, light and dark switching, Services, Shift-drop, and attaching. The owner came back to the Mac, so the pass stopped.
 
 ### 19 December 2026 · four more panels and the plugin page
@@ -257,10 +258,9 @@ Built: to-do items 3 to 36 of the [running to-do](native-ui.md#running-to-do-17-
 
 **Next, in order.**
 
-1. **Workspace bar with one workspace:** the owner asked why two tab bars show the same name. Hide the top row until there is a second workspace, if they agree.
-2. **With the owner away from the Mac:** the surfaces listed as not looked at in the 22 December record.
-3. **Multigrid:** use it with a real configuration (manual checks), then decide whether it can become the default. Automatic updates wait for published releases.
-4. **The owner's own checks** in [manual checks](manual-checks.md), with their real configuration.
+1. **With the owner away from the Mac:** the surfaces listed as not looked at in the 22 December record.
+2. **Multigrid:** use it with a real configuration (manual checks), then decide whether it can become the default. Automatic updates wait for published releases.
+3. **The owner's own checks** in [manual checks](manual-checks.md), with their real configuration.
 
 **Each item ends with the same steps:**
 - its switch in Settings ▸ Native UI;
@@ -276,4 +276,4 @@ Built: to-do items 3 to 36 of the [running to-do](native-ui.md#running-to-do-17-
 - The distribution channel.
 - A week of real editing before calling V1 ready.
 
-**Next action.** Step 1 once the owner answers, then step 2 when they are away. Nothing from this session is pushed; publication requires fresh authorization.
+**Next action.** Step 1 when the owner is away from the Mac. Nothing from this session is pushed; publication requires fresh authorization.

@@ -3,7 +3,8 @@ import PicoVimCore
 import PicoVimPresentation
 
 /// The workspace strip consumes actual viewport height. Its visibility follows
-/// the negotiated tabline capability, never the text of a screen row.
+/// the negotiated tabline capability, never the text of a screen row. With one
+/// workspace it stays hidden, as Neovim's own tabline does by default.
 @MainActor
 package final class EditorHost: NSView {
     private let editor: EditorView
@@ -41,7 +42,7 @@ package final class EditorHost: NSView {
     }
 
     package func update(_ projection: WorkspaceProjection?) {
-        bar.isHidden = projection == nil
+        bar.isHidden = (projection?.tabs.count ?? 0) < 2
         bar.update(projection)
         if fileTabs { editor.updateFiles(projection) }
         needsLayout = true

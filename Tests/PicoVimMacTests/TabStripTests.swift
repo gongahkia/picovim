@@ -230,6 +230,18 @@ struct TabStripTests {
             #expect(current.windows.map(\.buffer) == [buffer])
             #expect(after.buffers.count == model.state.buffers.count)
 
+            // The menu does the same without a bar to drop on.
+            let click = try #require(
+                NSEvent.mouseEvent(
+                    with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            let entry = try #require(tab.menu(for: click)?.items.first { $0.title == "Open in New Workspace" })
+            guard case .newWorkspace(let chosen)? = entry.representedObject as? WorkspaceAction else {
+                Issue.record("expected the menu to open a new workspace")
+                return
+            }
+            #expect(chosen == buffer)
+
             // Out and back in again: an ordinary reorder, here to the same place.
             let before = submitted.count
             #expect(strip.beginDrag(tab, at: home.midX))
@@ -422,6 +434,19 @@ struct TabStripTests {
             host.update(nil)
             host.layoutSubtreeIfNeeded()
             #expect(bar.isHidden && view.frame.height == original)
+
+            // One workspace needs no bar; a second brings it back.
+            host.update(model)
+            for tab in model.tabs.dropFirst() { try await editor.perform(.close(tab.id)) }
+            let single = try #require(WorkspaceProjection(try await editor.state()))
+            try #require(single.tabs.count == 1)
+            host.update(single)
+            host.layoutSubtreeIfNeeded()
+            #expect(bar.isHidden && view.frame.height == original)
+            try await editor.perform(.newWorkspace(single.files[0].id))
+            host.update(WorkspaceProjection(try await editor.state()))
+            host.layoutSubtreeIfNeeded()
+            #expect(!bar.isHidden && view.frame.height == original - 30)
             try await editor.shutdown()
         } catch {
             try? await editor.discardFixture()

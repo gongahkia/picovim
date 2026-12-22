@@ -679,8 +679,10 @@ final class TabButton: NSButton {
             item("Move Right", moveRight ?? .create, enabled: moveRight != nil)
             menu.addItem(.separator())
         }
-        if case .show = selection, let selection {
+        if case .show(let buffer, _) = selection, let selection {
             item("Show in This Split", selection)
+            // The workspace bar to drop it on is hidden with one workspace.
+            item("Open in New Workspace", .newWorkspace(buffer))
             menu.addItem(.separator())
         }
         if let deletion {
