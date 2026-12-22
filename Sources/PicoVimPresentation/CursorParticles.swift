@@ -135,5 +135,13 @@ package struct CursorParticles: Sendable {
         }
     }
 
+    /// The area the particles cover at `time`, or nil when there are none.
+    package func bounds(at time: TimeInterval) -> CGRect? {
+        let boxes = particles(at: time).map {
+            CGRect(x: $0.center.x, y: $0.center.y, width: 0, height: 0).insetBy(dx: -$0.radius, dy: -$0.radius)
+        }
+        return boxes.isEmpty ? nil : boxes.reduce(.null) { $0.union($1) }
+    }
+
     package func alive(at time: TimeInterval) -> Bool { seeds.contains { time - $0.born < Self.lifetime } }
 }

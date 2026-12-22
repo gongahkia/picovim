@@ -41,6 +41,10 @@ package final class EditorView: NSView {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? .off : particleMode
     }
 
+    /// Where particles were drawn since they were last all gone. Each tick
+    /// redraws it, so none stays behind once the cursor has landed.
+    private var drawnParticles = CGRect.null
+
     private func drawParticles(_ screen: Screen, context: CGContext) {
         let now = ProcessInfo.processInfo.systemUptime
         guard particles.alive(at: now), let color = renderer.cursorColor(screen) else { return }
@@ -48,7 +52,11 @@ package final class EditorView: NSView {
         defer { context.restoreGState() }
         context.setFillColor(color)
         context.setStrokeColor(color)
-        context.setLineWidth(max(1, renderer.geometry.cell.width / 6))
+        let stroke = max(1, renderer.geometry.cell.width / 6)
+        context.setLineWidth(stroke)
+        if let bounds = particles.bounds(at: now) {
+            drawnParticles = drawnParticles.union(bounds.insetBy(dx: -stroke, dy: -stroke))
+        }
         for particle in particles.particles(at: now) {
             context.setAlpha(particle.alpha)
             let box = CGRect(
@@ -890,12 +898,19 @@ package final class EditorView: NSView {
         cursorTimer = nil
     }
 
+    /// What an animation tick at `now` must redraw: the cursor where it was
+    /// drawn and where it is, and the particles likewise.
+    package func animatedAreas(at now: TimeInterval) -> [CGRect] {
+        [
+            drawnCursor.union(animator.quad(at: now).bounds),
+            drawnParticles.union(particles.bounds(at: now) ?? .null),
+        ].filter { !$0.isNull }.map { $0.insetBy(dx: -2, dy: -2) }
+    }
+
     private func invalidateCursor() {
         let now = ProcessInfo.processInfo.systemUptime
-        let shape = animator.quad(at: now).bounds
-        let dirty = drawnCursor.union(shape)
-        guard !dirty.isNull else { return }
-        setNeedsDisplay(dirty.insetBy(dx: -2, dy: -2))
+        for area in animatedAreas(at: now) { setNeedsDisplay(area) }
+        if !particles.alive(at: now) { drawnParticles = .null }
     }
 
     /// Focus changes redraw the outline and restart the blink.
