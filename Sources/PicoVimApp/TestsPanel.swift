@@ -22,6 +22,9 @@ final class TestsPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
     private var timer: Timer?
     private var error: String?
     private(set) var tree = TestTree()
+    /// The error drawn with `tree`; not `shown` until the first one is, which
+    /// may equal the empty one the panel starts with.
+    private var drawn: (error: String?, shown: Bool) = (nil, false)
 
     override init() {
         super.init()
@@ -87,7 +90,8 @@ final class TestsPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
 
     /// Fills the list, keeping the selected test selected; for tests too.
     func show(_ tree: TestTree) {
-        guard tree != self.tree || table.numberOfRows != tree.items.count else { return }
+        if drawn.shown, drawn.error == error, tree == self.tree { return }
+        drawn = (error, true)
         let selectedID = selected?.id
         self.tree = tree
         table.reloadData()
@@ -100,17 +104,7 @@ final class TestsPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
         summary.stringValue = parts.joined(separator: " · ")
         stop.isEnabled = counts.running > 0
         runAll.isEnabled = tree.loaded && tree.ready
-        if let error {
-            note.stringValue = error
-        } else if !tree.loaded {
-            note.stringValue = "neotest is not installed. Switch this panel off in Settings ▸ Native UI."
-        } else if !tree.ready {
-            note.stringValue = "neotest is installed but its setup() has not run."
-        } else if tree.items.isEmpty {
-            note.stringValue = "neotest looks for tests once one runs. ⌘R runs them all."
-        } else {
-            note.stringValue = "Return runs · ⌘O output · double-click goes to the test"
-        }
+        note.stringValue = error ?? tree.hint
         let row = tree.items.firstIndex { $0.id == selectedID } ?? (tree.items.isEmpty ? -1 : 0)
         if row >= 0, table.selectedRow != row { table.selectRowIndexes([row], byExtendingSelection: false) }
     }

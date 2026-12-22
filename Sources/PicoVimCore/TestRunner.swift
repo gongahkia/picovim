@@ -79,6 +79,20 @@ package struct TestTree: Sendable, Equatable {
         self.counts = counts
     }
 
+    /// One line on what to do next, or why there is nothing to do.
+    package var hint: String {
+        if !loaded { return "neotest is not installed. Switch this panel off in Settings ▸ Native UI." }
+        if !ready { return "neotest is installed but its setup() has not run." }
+        if items.isEmpty { return "neotest looks for tests once one runs. ⌘R runs them all." }
+        // neotest marks tests only in open files, so its totals can count
+        // results no row here shows.
+        let marked = items.count { $0.kind == "test" && [.passed, .failed, .skipped].contains($0.status) }
+        if counts.running == 0, counts.passed + counts.failed + counts.skipped > marked {
+            return "A test shows its result once its file is open. Double-click goes to it."
+        }
+        return "Return runs · ⌘O output · double-click goes to the test"
+    }
+
     /// Gives each file and folder the most telling status of the items
     /// below it, in the depth-first order neotest lists them.
     private static func rollUp(_ items: [Item]) -> [Item] {
