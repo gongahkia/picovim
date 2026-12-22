@@ -148,7 +148,7 @@ Off by default, and only with lualine. With **Native status bar** on, each statu
 
 ## Diagnostic callouts
 
-Off by default. With **Diagnostic callouts** on, each line with diagnostics gets a rounded note after its text, as Xcode shows them: the symbol and first line of its most severe message, how many more there are, in your colour scheme's colour for that severity. Click a note for every message on the line with its source and code. Notes keep clear of text, other plugins' end-of-line text, floats and the completion menu, and hide while you type in Insert mode. If you turn on Neovim's own virtual text or virtual lines, or load lsp_lines or tiny-inline-diagnostic, PicoVim draws nothing.
+Off by default. With **Diagnostic callouts** on, each line with diagnostics gets a rounded note after its text, as Xcode shows them: the symbol and first line of its most severe message, how many more there are, in your colour scheme's colour for that severity. Click a note for every message on the line with its source and code. Notes keep clear of text, other plugins' end-of-line text, floats and the completion menu, and hide while you type in Insert mode. They move with their lines as you edit, before the language server or linter reports again, and hide when you switch diagnostics off. If you turn on Neovim's own virtual text or virtual lines, or load lsp_lines or tiny-inline-diagnostic, PicoVim draws nothing.
 
 ## Minimap
 
@@ -160,7 +160,7 @@ With neotest set up, **View ▸ Tests…** (⌃⌘T) lists your tests by folder,
 
 ## Terminal drawer
 
-**View ▸ Terminal** (⌃\`) opens a terminal along the bottom of the window and hides it again, with the shell still running; **New Terminal** (⌃⇧\`) starts another. The terminals are Neovim's own, so your shell, keys and colours work as usual. A bar over the drawer's status line has a tab for each terminal and buttons to start, close or hide one. With toggleterm installed, ⌃\` is toggleterm's own toggle.
+**View ▸ Terminal** (⌃\`) opens a terminal along the bottom of the window and hides it again, with the shell still running; **New Terminal** (⌃⇧\`) starts another. The terminals are Neovim's own, so your shell, keys and colours work as usual. They are unlisted, so `:bnext` and the file strips pass over them. A bar over the drawer's status line has a tab for each terminal and buttons to start, close or hide one. With toggleterm installed, ⌃\` is toggleterm's own toggle.
 ## Reopening a folder
 
 Open a folder with no files (`picovim ~/Code/app`, `picovim --cwd ~/Code/app`, a folder from Finder, or `picovim` in a terminal inside it) and PicoVim reopens the files, splits and tabs you had there last time, then says how many files it reopened. It saves them as Neovim quits, one session per folder, in `~/Library/Application Support/PicoVim/Sessions`; quitting with no files open removes it. Opening files, or passing `-c` or `+cmd`, never reopens anything, and neither does a window where you already opened or changed something. Sessions keep files, windows, tabs, folds and the folder, never options or variables, so your configuration always wins. A start-up dashboard (alpha, dashboard-nvim, Snacks) gives way to the session.

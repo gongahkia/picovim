@@ -2,7 +2,7 @@
 
 ## Start here
 
-**State on 19 December 2026.** Work is on local `main`, ahead of `origin/main` and not pushed. Sessions ran on an Apple silicon MacBook (macOS 26.5, Xcode 26.6, Swift 6.3.3, Neovim 0.13.0). Since 17 December they built the whole running to-do, features from other Neovim apps in three batches with multigrid, and on 19 December four more panels at the owner's request: diagnostic callouts, a minimap, a Tests panel for neotest and a terminal drawer. None of the 19 December work has been seen in the app yet. The [session record](#session-record) lists evidence, untested items and the next action, and [Left to do](#left-to-do-19-december-2026) lists what remains. What the owner still has to try by hand is gathered in [manual checks](manual-checks.md); read its Findings first and fix what is listed there. Further publication and releases need the owner's fresh authorization.
+**State on 22 December 2026.** Work is on local `main`, ahead of `origin/main` and not pushed. Sessions ran on an Apple silicon MacBook (macOS 26.5, Xcode 26.6, Swift 6.3.3, Neovim 0.13.0). Since 17 December they built the whole running to-do, features from other Neovim apps in three batches with multigrid, and on 19 December four more panels at the owner's request: diagnostic callouts, a minimap, a Tests panel for neotest and a terminal drawer. Most of it was looked at in the app with a test profile on 22 December, not yet with the owner's configuration. The [session record](#session-record) lists evidence, untested items and the next action, and [Left to do](#left-to-do-22-december-2026) lists what remains. What the owner still has to try by hand is gathered in [manual checks](manual-checks.md); read its Findings first and fix what is listed there. Further publication and releases need the owner's fresh authorization.
 
 Pick the section for the device you are on.
 
@@ -42,6 +42,17 @@ PicoVim should earn daily use over terminal Neovim in Ghostty on an 8 GB MacBook
 The historical M2B checkpoint predates M3–M5 and passed 58 portable tests. Its recovery archive had SHA-256 `04676a62cefb422a1c8d90d7ad134af7a01370424cbaaae6818b3c69aa55987b`. Use Git history for current work.
 
 ## Session record
+
+### 22 December 2026 · in-app pass and memory comparison
+
+A copy of the release bundle with its own bundle identifier and settings ran on a disposable profile (neotest with the fixture adapter, lualine, the fixture language server), so the owner's settings were never touched.
+
+- **Seen working:** the Tests panel through a run, the terminal drawer with two shells, callouts, minimap, lightbulb, indent guides, colour previews, scope header, native status bar, fold triangles; under multigrid, file strips, per-window scrollbars, float blur and shadow; box drawing with `linespace=4`. Quick Info opened when the app was in front, but its popover could not be captured.
+- **Found and fixed**, each with a test except the overlay and the panel's redraw: the Tests panel's blank first view, particles left on screen, callouts left behind by edits (and shown with diagnostics switched off), the drawer's shells in the file strips, the scope header over the frame-time overlay.
+- **Frame times** while scrolling with multigrid: median 0.8 ms, p95 1.2 ms against a 16.7 ms budget (60 Hz), on a loaded machine. No case for a Metal renderer on this evidence.
+- **Memory:** Neovim's growth is its own and its plugins', not PicoVim's observers ([measurements](performance.md#app-against-terminal-22-december-2026)).
+- **Tests:** 371 passed in both modes, and the pinned `neotest`, `tinyinline` and `toggleterm` scenarios. Other full runs, at load averages of 22 to 85, timed out in up to four timing tests (most often `liveWorkspaceBarDefersToCustomTablineAndResumes`), with and without the new tests; those pass alone.
+- **Not looked at:** window animations in motion, smooth scrolling, ligatures, window tabs, the Markdown and HTML previews, light and dark switching, Services, Shift-drop, and attaching. The owner came back to the Mac, so the pass stopped.
 
 ### 19 December 2026 · four more panels and the plugin page
 
@@ -240,15 +251,15 @@ The owner asked for M7 implementation before desktop acceptance. Desktop accepta
 - Checks: full suite 247/247 with warnings as errors (peak 137 MB), pinned plugins in native and composed modes (peaks 65 MB), strict lint and `git diff --check`. New suites `MarkdownTests`, `MarkdownPreviewTests`, `BlameTests`; new cases in `WorkspaceTests`, `TabStripTests` and `MenuKeysTests`. Tests found and fixed: strings compared as one msgpack case, relative links resolving one folder up, an unsized preview text view, and parsed hard breaks.
 - Not seen on screen (no screen control this session): all four. Each has a [manual check](manual-checks.md). SwiftPM's planning step hung once after a test run was stopped mid-way; a plain rebuild cleared it.
 
-## Left to do · 19 December 2026
+## Left to do · 22 December 2026
 
 Built: to-do items 3 to 36 of the [running to-do](native-ui.md#running-to-do-17-december-2026). Item 12 covers Telescope and Snacks; fzf-lua keeps its results inside the fzf process, so it stays terminal-drawn.
 
 **Next, in order.**
 
-1. **With the owner away from the Mac:** look at batches 1 to 3 in the app (see those session records), run the pinned-plugin suite, and attribute Neovim's growth in the soak (the app's run opens a window). For the soak, run both for 30 minutes at once and compare the "MiB per 100 cycles" lines: `Scripts/soak-macos --plugins .toolchain/plugins --minutes 30` and the same with `--terminal`. Similar growth means Neovim and its plugins; faster growth in the app means PicoVim's observers.
-2. **Multigrid:** look at it in the app with a real config (manual checks), then decide whether it can become the default. Automatic updates wait for published releases.
-3. **The surfaces built on 19 December** (24's lightbulb, 28, 30–32, and 33–36: callouts, minimap, Tests panel, terminal drawer): look at each in the app with a real configuration, the Tests panel first since it has no view test. They are listed in manual checks.
+1. **Workspace bar with one workspace:** the owner asked why two tab bars show the same name. Hide the top row until there is a second workspace, if they agree.
+2. **With the owner away from the Mac:** the surfaces listed as not looked at in the 22 December record.
+3. **Multigrid:** use it with a real configuration (manual checks), then decide whether it can become the default. Automatic updates wait for published releases.
 4. **The owner's own checks** in [manual checks](manual-checks.md), with their real configuration.
 
 **Each item ends with the same steps:**
@@ -265,4 +276,4 @@ Built: to-do items 3 to 36 of the [running to-do](native-ui.md#running-to-do-17-
 - The distribution channel.
 - A week of real editing before calling V1 ready.
 
-**Next action.** When the owner is away from the Mac: step 1, starting with Quick Info in the app, in front, then step 3. Otherwise, with the to-do built, ask the owner what comes next; the frame-time overlay's numbers from step 1 decide whether a Metal renderer is worth building. Nothing from this session is pushed; publication requires fresh authorization.
+**Next action.** Step 1 once the owner answers, then step 2 when they are away. Nothing from this session is pushed; publication requires fresh authorization.

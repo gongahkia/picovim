@@ -125,7 +125,7 @@ The pinned gitsigns scenario finds the changed hunk through the popover's query 
 
 ## Diagnostic callouts
 
-`DiagnosticCalloutTests` sets diagnostics by hand and checks each line's place after its text and the sign column, the order (most severe first), source and code, the colour scheme's colour, room taken by another plugin's end-of-line virtual text, none in Insert mode or on closed folds or on lines too long to leave room, and stepping aside for Neovim's own virtual text and for lsp_lines. `DiagnosticCalloutViewTests` places the notes over real text and hides one under a float. The pinned `tinyinline` scenario loads tiny-inline-diagnostic after the callouts show and checks that they clear.
+`DiagnosticCalloutTests` sets diagnostics by hand and checks each line's place after its text and the sign column, the order (most severe first), source and code, the colour scheme's colour, room taken by another plugin's end-of-line virtual text, none in Insert mode or on closed folds or on lines too long to leave room, and stepping aside for Neovim's own virtual text and for lsp_lines. It also inserts, deletes and undoes lines above and on a diagnostic and checks that the notes move with them, that another source's report leaves them in place and that switching diagnostics off hides them. `DiagnosticCalloutViewTests` places the notes over real text and hides one under a float. The pinned `tinyinline` scenario loads tiny-inline-diagnostic after the callouts show and checks that they clear.
 
 ## Minimap
 
@@ -133,11 +133,11 @@ The pinned gitsigns scenario finds the changed hunk through the popover's query 
 
 ## Tests panel
 
-`TestRunnerTests` checks the answers without neotest and with neotest installed but not set up, and how files and folders take the most telling status below them. The pinned `neotest` scenario drives the real neotest with a fake adapter (files named `*_spec.txt`, each `test NAME` line a test, run with `sleep`): nothing listed before neotest is asked, then a file's run lists the tree with a pass and a failure rolled up to the file, a rerun shows in the running count and clears, and run last, stop, output and going to a test all go through.
+`TestRunnerTests` checks the answers without neotest and with neotest installed but not set up, how files and folders take the most telling status below them, and the hint line for each state. The pinned `neotest` scenario drives the real neotest with a fake adapter (files named `*_spec.txt`, each `test NAME` line a test, run with `sleep`): nothing listed before neotest is asked, then a file's run lists the tree with a pass and a failure rolled up to the file, a rerun shows in the running count and clears, and run last, stop, output and going to a test all go through.
 
 ## Terminal drawer
 
-`TerminalDrawerTests` runs `/bin/sh` in the drawer: ⌃\` opens a terminal a third of the screen tall in Terminal mode with its bar's row just below, hides it with the shell running and brings the same one back; a second terminal is named `sh 2`; selecting and closing switch the drawer; `exit` closes the terminal and the drawer; `laststatus=3` leaves no row for the bar; a plain `:terminal` is not the drawer's. `TerminalBarTests` places the bar over the status line and checks what each tab and button chooses. The pinned `toggleterm` scenario checks that ⌃\` brings back toggleterm's own float and no drawer bar appears.
+`TerminalDrawerTests` runs `/bin/sh` in the drawer: ⌃\` opens a terminal a third of the screen tall in Terminal mode with its bar's row just below, hides it with the shell running and brings the same one back, unlisted; a second terminal is named `sh 2`; selecting and closing switch the drawer; `exit` closes the terminal and the drawer; `laststatus=3` leaves no row for the bar; a plain `:terminal` is not the drawer's. `TerminalBarTests` places the bar over the status line and checks what each tab and button chooses. The pinned `toggleterm` scenario checks that ⌃\` brings back toggleterm's own float and no drawer bar appears.
 
 ## Undo history
 

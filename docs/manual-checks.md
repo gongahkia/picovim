@@ -107,6 +107,9 @@ Each panel can be switched off in Settings ▸ Native UI. Try each one on, then 
 
 Add one line per problem, newest first.
 
+- 22 December 2026, test profile. **Fold triangles trail fast scrolling.** While scrolling quickly the triangles can sit a row off until the next report, then settle. Open.
+- 22 December 2026, test profile. **Two tab bars look alike with one file.** With Tabs set to workspaces and file strips, one workspace and one file show the same name in both rows. The owner asked why; hiding the workspace bar until there are two is an open choice.
+- 22 December 2026, test profile. Fixed: the Tests panel opened blank, with Stop enabled, before any test had run; cursor particles stayed on screen after a jump; diagnostic callouts stayed on the old line after an edit above them; the terminal drawer's shells appeared in the file strips and `:bnext`; the scope header covered the frame-time overlay.
 - 19 December 2026, test profile. **Banners refused for unsigned builds.** macOS refuses notifications to the ad-hoc signed bundle ("Notifications are not allowed for this application"), so a command finishing in the background now bounces the Dock icon instead. A signed build should show the banner; check it then.
 - 19 December 2026, test profile. **Pickers needing two Escapes.** In the native Snacks and Telescope pickers the first Escape leaves the prompt's Insert mode and the second closes, as in the plugins' own windows. Faithful, but a Mac user may expect one.
 - 19 December 2026, test profile. **Telescope preview empty in a narrow window.** Telescope hides its preview below 120 columns (`preview_cutoff`), so the native panel's preview is empty in a 106-column window. Telescope's choice; widen the window or lower the cutoff.

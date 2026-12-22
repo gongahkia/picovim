@@ -219,6 +219,18 @@ Headless Neovim with the same `init.lua` took 425–711 ms (median 516) to reach
 
 Not measured here: visible input-to-pixel latency, frame pacing during trackpad scroll, the app (rather than the probe) with a plugin-heavy profile, and multi-hour sessions. These still need Instruments on the reference Mac, as the plan below describes.
 
+## App against terminal · 22 December 2026
+
+Two `Scripts/soak-macos` runs side by side for 30 minutes on the same Mac with the same plugins, one in PicoVim.app and one with Neovim's own terminal interface (`--terminal`). Other work kept the load average between about 10 and 100.
+
+| | Start → end | Second-half growth per 100 cycles | Cycles |
+| --- | --- | --- | --- |
+| Neovim in PicoVim | 28 → 87 MiB | 15.75 MiB | 242 |
+| Neovim in a terminal | 24 → 83 MiB | 13.90 MiB | 243 |
+| PicoVim itself | 54 → 180 MiB | 0.94 MiB | 242 |
+
+About 88% of Neovim's growth happens without PicoVim. The remaining 1.85 MiB per 100 cycles is within what one pair of runs can show, so it is not evidence of a leak in the observers. The app levelled off at about 180 MiB.
+
 ## Apple silicon soak · 17 December 2026
 
 An Apple silicon MacBook with 16 GB, macOS 26.5.2, Swift 6.3.3 release bundle, Neovim 0.13.0. `Scripts/soak-macos` drives the bundled app through its editing cycle (open, scroll, insert and undo, write, split, a 5,000-line file in a new tab, search, close) about 12 times a minute. Test suites ran alongside at times, so treat CPU as an upper bound.
