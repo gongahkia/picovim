@@ -67,6 +67,63 @@ package final class EditorView: NSView {
         }
     }
 
+    /// Settings ▸ Cursor ▸ Copying. macOS Reduce Motion turns it off.
+    package var copyShine = false {
+        didSet { if !copyShine { endShine() } }
+    }
+    private var shine: CopyShine?
+    /// The frame the shine's cells belong to; a later scroll moves the text.
+    private var shineSequence = 0
+
+    /// Sweeps a band of light across text that was just yanked.
+    package func showYank(_ spans: [YankSnapshot.Span]) {
+        endShine()
+        guard copyShine, let screen, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let frame = screen.frame
+        let rects = spans.filter {
+            frame.rows.indices.contains($0.row) && $0.column >= 0 && $0.width > 0
+                && $0.column + $0.width <= frame.width
+        }.map { cellsRect(row: $0.row, column: $0.column, width: $0.width) }
+        shine = CopyShine(rects, at: ProcessInfo.processInfo.systemUptime)
+        shineSequence = frame.sequence
+        scheduleCursor()
+        invalidateCursor()
+    }
+
+    private func endShine() {
+        guard let shine else { return }
+        self.shine = nil
+        setNeedsDisplay(shine.bounds.insetBy(dx: -2, dy: -2))
+    }
+
+    private func drawShine(_ screen: Screen, context: CGContext) {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard let shine, shine.alive(at: now) else { return }
+        // Light on a dark background; on a light one, a shade of the text.
+        let normal = screen.palette.normal
+        let luminance =
+            0.299 * Double((normal.background >> 16) & 255) + 0.587 * Double((normal.background >> 8) & 255)
+            + 0.114 * Double(normal.background & 255)
+        let rgb = luminance < 128 ? 0xff_ffff : normal.foreground
+        func color(_ alpha: Double) -> CGColor {
+            CGColor(
+                srgbRed: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                blue: CGFloat(rgb & 255) / 255, alpha: alpha)
+        }
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.clip(to: shine.rects)
+        context.setFillColor(color(shine.glow(at: now)))
+        context.fill(shine.bounds)
+        let band = shine.band(at: now)
+        guard
+            let gradient = CGGradient(
+                colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
+                colors: [color(0), color(0.45), color(0)] as CFArray, locations: [0, 0.5, 1])
+        else { return }
+        context.drawLinearGradient(gradient, start: band.start, end: band.end, options: [])
+    }
+
     /// Settings ▸ Smooth scrolling. macOS Reduce Motion turns it off.
     package var smoothScroll = false {
         didSet { if !smoothScroll { endScrollAnimation() } }
@@ -865,7 +922,7 @@ package final class EditorView: NSView {
     private func scheduleCursor() {
         let now = ProcessInfo.processInfo.systemUptime
         var delay = Double.infinity
-        if !animator.settled(at: now) || particles.alive(at: now) { delay = 1.0 / 120 }
+        if !animator.settled(at: now) || particles.alive(at: now) || shine != nil { delay = 1.0 / 120 }
         if let cursor = screen?.cursor, window?.isKeyWindow == true {
             let blink = CursorBlink(wait: cursor.style.blinkWait, on: cursor.style.blinkOn, off: cursor.style.blinkOff)
             let phase = blink.phase(after: now - cursorMoved)
@@ -905,6 +962,7 @@ package final class EditorView: NSView {
         [
             drawnCursor.union(animator.quad(at: now).bounds),
             drawnParticles.union(particles.bounds(at: now) ?? .null),
+            shine?.bounds ?? .null,
         ].filter { !$0.isNull }.map { $0.insetBy(dx: -2, dy: -2) }
     }
 
@@ -912,6 +970,8 @@ package final class EditorView: NSView {
         let now = ProcessInfo.processInfo.systemUptime
         for area in animatedAreas(at: now) { setNeedsDisplay(area) }
         if !particles.alive(at: now) { drawnParticles = .null }
+        // This tick erases it.
+        if shine?.alive(at: now) == false { shine = nil }
     }
 
     /// Focus changes redraw the outline and restart the blink.
@@ -1559,6 +1619,7 @@ package final class EditorView: NSView {
         updateWindowMotion()
         if viewportScrollbars, !next.frame.layers.isEmpty { placeScrollbars() }
         if !foldStates.isEmpty { placeFolds() }
+        if shine != nil, reflow || next.frame.scrolls.contains(where: { $0.sequence > shineSequence }) { endShine() }
         if moved && hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
         updateCursor(jump: reflow)
         needsDisplay = true
@@ -1699,6 +1760,7 @@ package final class EditorView: NSView {
                     context: context)
                 drawnCursor = shape.bounds
             }
+            drawShine(screen, context: context)
             drawParticles(screen, context: context)
             if hasMarkedText() { drawComposition() }
             didDraw?(screen)

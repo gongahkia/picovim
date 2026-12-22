@@ -45,6 +45,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         checkboxWithTitle: "Draw each Neovim window separately (experimental, new windows)", target: nil,
         action: nil)
     private let particles = NSPopUpButton()
+    private let copyShine = NSButton(checkboxWithTitle: "Shine across text as you copy it", target: nil, action: nil)
     private let floatShadows = NSButton(
         checkboxWithTitle: "Shadows under floating windows (with separate windows)", target: nil, action: nil)
     private let floatBlur = NSButton(
@@ -131,6 +132,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         floatShadows.state = preferences.floatShadows ? .on : .off
         windowAnimations.state = preferences.windowAnimations ? .on : .off
         floatBlur.state = preferences.floatBlur ? .on : .off
+        copyShine.state = preferences.copyShine ? .on : .off
         particles.selectItem(withTitle: preferences.cursorParticles.title)
         iconColors.colors = preferences.iconColors
         iconColors.theme = preferences.iconTheme
@@ -192,7 +194,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
             ligatures,
             padding,
             paddingStepper, opacity, blur, useBackground, backgroundWell, animate, smoothScroll, multigrid,
-            floatShadows, floatBlur, windowAnimations, particles,
+            floatShadows, floatBlur, windowAnimations, particles, copyShine,
             speed,
             trail, iconColors, iconTheme,
         ] as [NSControl] {
@@ -274,6 +276,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
                     "Trail", items: [sized(note("Rigid")), sized(trail, 220), sized(note("Long"))],
                     keywords: "cursor animation"),
                 SettingsRow("Particles", [particles], keywords: "cursor effects animation"),
+                SettingsRow("Copying", [copyShine], keywords: "yank copy animation flash highlight effect"),
                 SettingsRow("Scrolling", [smoothScroll], keywords: "animation"),
                 SettingsRow("Separate windows", [multigrid], keywords: "multigrid"),
                 SettingsRow("Separate windows", [floatShadows], keywords: "multigrid popup"),
@@ -349,6 +352,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         next.floatShadows = floatShadows.state == .on
         next.windowAnimations = windowAnimations.state == .on
         next.floatBlur = floatBlur.state == .on
+        next.copyShine = copyShine.state == .on
         next.cursorParticles =
             ParticleMode.allCases.first { $0.title == particles.titleOfSelectedItem } ?? next.cursorParticles
         next.iconColors = iconColors.colors

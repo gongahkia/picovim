@@ -133,6 +133,15 @@ package final class WindowSession {
         }
     }
 
+    /// Sends `picovim_yank` for the shine across copied text. Live.
+    package var copyShine = false {
+        didSet {
+            guard copyShine != oldValue, phase == .running, let editor else { return }
+            let shine = copyShine
+            Task { try? await editor.watchYanks(enabled: shine) }
+        }
+    }
+
     /// Sends `picovim_folds` for the fold gutter. Live.
     package var nativeFolds = false {
         didSet {
@@ -573,6 +582,7 @@ package final class WindowSession {
                 // Read now, so a sidebar opened during startup is not missed.
                 if self?.nativeOutline == true { try await editor.watchOutline(enabled: true) }
                 if self?.nativeScrollbars == true { try await editor.watchScrollbars(enabled: true) }
+                if self?.copyShine == true { try await editor.watchYanks(enabled: true) }
                 if self?.nativeFolds == true { try await editor.watchFolds(enabled: true) }
                 if self?.nativeLightbulb == true { try await editor.watchLightbulb(enabled: true) }
                 if self?.nativeScope == true { try await editor.watchScope(enabled: true) }

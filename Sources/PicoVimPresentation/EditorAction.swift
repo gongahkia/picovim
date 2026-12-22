@@ -37,7 +37,12 @@ package enum EditorAction: Sendable {
             guard clipboard?.write(selection.text) == true else {
                 throw NeovimError.incompatible("Could not write to the clipboard")
             }
-            if cutting { try await editor.cut(selection) }
+            if cutting {
+                try await editor.cut(selection)
+            } else {
+                // Decoration only: the copy has already succeeded.
+                try? await editor.reportCopiedSelection()
+            }
         case .paste:
             guard let text = clipboard?.read(), !text.isEmpty else { return }
             try await editor.edit(.paste(text))

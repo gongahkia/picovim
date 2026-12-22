@@ -32,6 +32,7 @@ struct WindowLook: Equatable {
     var floatShadows = true
     var windowAnimations = true
     var floatBlur = true
+    var copyShine = true
     var opacity = 1.0
     var blur = true
     var background: Int?
@@ -445,6 +446,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         editorView.floatShadows = look.floatShadows
         editorView.windowAnimations = look.windowAnimations
         editorView.floatBlur = look.floatBlur
+        editorView.copyShine = look.copyShine
+        session.copyShine = look.copyShine
         editorView.optionKey = look.optionKey
         editorView.fallbackBackground = look.background
         editorView.opacity = look.opacity
@@ -602,6 +605,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         if case .lightbulb(let bulb) = notice {
             editorView.showLightbulb(currentLook.lightbulb ? bulb : nil)
+            return
+        }
+        if case .yank(let snapshot) = notice {
+            editorView.showYank(snapshot.spans)
             return
         }
         if case .folds(let snapshot) = notice {

@@ -314,6 +314,8 @@ package struct Preferences: Equatable, Sendable {
     /// Ease scrolled text into place instead of jumping. Off by default.
     package var smoothScroll = false
     package var cursorParticles = ParticleMode.off
+    /// A band of light across text as it is yanked.
+    package var copyShine = true
     /// Experimental: attach new windows with `ext_multigrid`, so PicoVim
     /// composes Neovim's windows itself. `PICOVIM_MULTIGRID=1` or `0` overrides.
     package var multigrid = false
@@ -432,6 +434,7 @@ package struct Preferences: Equatable, Sendable {
         floatShadows = flag(Stored.floatShadows) ?? floatShadows
         windowAnimations = flag(Stored.windowAnimations) ?? windowAnimations
         floatBlur = flag(Stored.floatBlur) ?? floatBlur
+        copyShine = flag(Stored.copyShine) ?? copyShine
         if let value = defaults.string(forKey: Stored.cursorParticles).flatMap(ParticleMode.init) {
             cursorParticles = value
         }
@@ -478,6 +481,7 @@ package struct Preferences: Equatable, Sendable {
         defaults.set(floatShadows, forKey: Stored.floatShadows)
         defaults.set(windowAnimations, forKey: Stored.windowAnimations)
         defaults.set(floatBlur, forKey: Stored.floatBlur)
+        defaults.set(copyShine, forKey: Stored.copyShine)
         defaults.set(cursorParticles.rawValue, forKey: Stored.cursorParticles)
         defaults.set(cursorDuration, forKey: Stored.cursorDuration)
         defaults.set(cursorTrail, forKey: Stored.cursorTrail)
@@ -527,6 +531,7 @@ package struct Preferences: Equatable, Sendable {
         static let floatShadows = "FloatShadows"
         static let windowAnimations = "WindowAnimations"
         static let floatBlur = "FloatBlur"
+        static let copyShine = "CopyShine"
         static let cursorParticles = "CursorParticles"
         static let cursorDuration = "CursorDuration"
         static let cursorTrail = "CursorTrail"

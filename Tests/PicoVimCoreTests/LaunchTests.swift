@@ -104,6 +104,7 @@ struct PreferencesTests {
         custom.windowAnimations = false
         custom.floatShadows = false
         custom.floatBlur = false
+        custom.copyShine = false
         custom.save(to: defaults)
         #expect(Preferences(defaults) == custom)
         defaults.set(400.0, forKey: "FontSize")

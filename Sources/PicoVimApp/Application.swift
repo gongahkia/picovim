@@ -402,6 +402,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             cursorMotion: preferences.cursorMotion, smoothScroll: preferences.smoothScroll,
             particles: preferences.cursorParticles, floatShadows: preferences.floatShadows,
             windowAnimations: preferences.windowAnimations, floatBlur: preferences.floatBlur,
+            copyShine: preferences.copyShine,
             opacity: preferences.opacity,
             blur: preferences.blur,
             background: preferences.backgroundRGB, optionKey: preferences.optionKey,

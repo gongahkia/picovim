@@ -76,7 +76,8 @@ package struct NoticeCenter: Equatable, Sendable {
         switch notice {
         case .notification(let note): notify(note, at: now)
         case .progress(let progress): update(progress, at: now)
-        case .problems, .debug, .select, .input, .outline, .scroll, .markdown, .line, .picker, .messagesTaken, .folds,
+        case .problems, .debug, .select, .input, .outline, .scroll, .markdown, .line, .picker, .messagesTaken, .yank,
+            .folds,
             .scope, .indent, .colors, .statusBars, .callouts, .minimap, .terminals,
             .lightbulb,
             .keyHints:

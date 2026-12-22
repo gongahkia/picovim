@@ -113,6 +113,7 @@ The owner asked for PicoVim to cover what Neovide, VimR, Veil and Nvmm offer, on
 - **Automatic updates: not until releases are published.** Sparkle needs a signed, notarized build and a hosted feed; while PicoVim is built from source, updating stays `git pull` and rebuild.
 - **Native macOS window tabs: as an option.** PicoVim's own tab bar and file strips stay the default.
 - **Cursor particle effects: opt-in**, off by default.
+- **Shine on copy: on by default** (22 December 2026, asked for by the owner). Modelled on [Rex's setting](https://www.superlogical.com/rex/docs/reference/mac-settings), which its docs describe only as a shine across the selection; the colours, angle and timing are PicoVim's own. PicoVim draws it from `TextYankPost` and changes no highlight or option.
 
 Building the rest of the native-UI to-do the same day:
 
