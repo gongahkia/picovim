@@ -110,6 +110,9 @@ Each panel can be switched off in Settings ▸ Native UI. Try each one on, then 
 
 Add one line per problem, newest first.
 
+- 22 December 2026, test profile with a transparent Normal at 90% opacity. Fixed: the native command line was black, and with separate windows on, see-through floats were tinted with black and could miss their colours until another highlight changed. Looked at and right: plain text, Oil, splits, the terminal drawer, sidebar, file strips, messages, which-key hints, completion, floats, callouts, scope header, minimap, status bar, palette and Problems. Not looked at: the Markdown preview.
+- 22 December 2026, same profile. **See-through floats stay darker without separate windows.** Neovim blends them itself, against black, and sends only the result. Turn on separate windows to get the chosen background. Neovim's limit.
+- 22 December 2026, same profile. **Floats over the fold column have a gap.** With separate windows off, a float covering the fold column loses its border and text in that column, and fold triangles show on top of it. Not checked with separate windows on. Open.
 - 22 December 2026, test profile. **Fold triangles trail fast scrolling.** While scrolling quickly the triangles can sit a row off until the next report, then settle. Open.
 - 22 December 2026, test profile. Fixed: two tab bars showed the same name with one workspace and one file. The workspace bar now stays hidden until there are two workspaces.
 - 22 December 2026, test profile. Fixed: the Tests panel opened blank, with Stop enabled, before any test had run; cursor particles stayed on screen after a jump; diagnostic callouts stayed on the old line after an edit above them; the terminal drawer's shells appeared in the file strips and `:bnext`; the scope header covered the frame-time overlay.

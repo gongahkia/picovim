@@ -8,7 +8,8 @@ import PicoVimPresentation
 package final class EditorView: NSView {
     let renderer: GridRenderer
     private let demo: Bool
-    private var screen: Screen?
+    /// The screen as drawn, with the fallback background in its palette.
+    package private(set) var screen: Screen?
     private var background: Int?
     private var dragging: MouseInput.Button?
     private var scroll = ScrollAccumulator()

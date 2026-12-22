@@ -171,8 +171,9 @@ struct GridSet {
         guard let base = grids[1] else { return }
         if blendRevision != frame.highlightRevision {
             blends.removeAll()
-            blendRevision = frame.highlightRevision
         }
+        // Defining a blend is a change too, but not one that outdates the rest.
+        defer { blendRevision = frame.highlightRevision }
         var rows = base
         let height = rows.count
         let width = rows.first?.count ?? 0
@@ -285,7 +286,7 @@ struct GridSet {
             ? nil : (through ? mix(ratio, b.special, f.background) : mix(ratio / 2, b.background, f.special))
         return Frame.Highlight(
             foreground: foreground, background: mix(ratio, b.background, f.background), special: special, blend: nil,
-            traits: traits)
+            traits: traits, mix: .init(back: back, front: front, ratio: ratio, through: through))
     }
 
     private func stacked() -> [(Int, Placement)] {

@@ -2187,7 +2187,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         switch event {
         case .display(let screen):
             editorView.display(screen)
-            external?.show(screen, font: editorView.gridFont)
+            // As drawn, so the command line has the editor's background too.
+            external?.show(editorView.screen ?? screen, font: editorView.gridFont)
             if LaunchTrace.enabled {
                 LaunchTrace.mark("first screen")
                 editorView.displayIfNeeded()

@@ -3,6 +3,7 @@ import IsolatedNeovim
 import Testing
 
 @testable import PicoVimCore
+@testable import PicoVimPresentation
 
 /// ext_multigrid composed by PicoVim must show exactly what Neovim's own
 /// composition (ext_linegrid alone) shows, cell for cell.
@@ -67,6 +68,43 @@ struct MultigridTests {
             try await Task.sleep(for: .milliseconds(50))
         }
         return try #require(await watcher.latest()?.frame)
+    }
+
+    @Test func seeThroughFloatsMixInTheChosenBackground() async throws {
+        // transparent.nvim: Normal has no background, so Neovim reports black.
+        let config = "vim.o.background = 'dark'; vim.api.nvim_set_hl(0, 'Normal', { fg = '#d8dee9' })"
+        try await withProfile(config: config) { profile in
+            let editor = try await profile.launch(width: 40, height: 10, multigrid: true)
+            defer { Task { try? await editor.discardFixture() } }
+            _ = try await editor.lua(
+                """
+                vim.api.nvim_set_hl(0, 'NormalFloat', { bg = '#404040' })
+                vim.api.nvim_buf_set_lines(0, 0, -1, false, { '', '', '', '', '', 'coloured text' })
+                vim.api.nvim_set_hl(0, 'Coloured', { fg = '#ff8800' })
+                vim.fn.matchadd('Coloured', 'coloured text')
+                vim.cmd.redraw()
+                local window = vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), false,
+                  { relative = 'editor', row = 2, col = 4, width = 10, height = 2, style = 'minimal' })
+                vim.wo[window].winblend = 50
+                """)
+            let frame = try await nextMatch(in: editor.frames, "blended float") { !$0.underlays.isEmpty }
+            let id = frame.rows[2][5].highlight
+            #expect(Palette(frame)[id].background == 0x202020, "half of black, as Neovim reports")
+            #expect(Palette(frame, background: 0x808080)[id].background == 0x606060)
+            // Over text whose colour Neovim defined long ago, only PicoVim's
+            // own blend is new. Cached palettes must still learn of it.
+            _ = try await editor.lua(
+                """
+                for _, window in ipairs(vim.api.nvim_list_wins()) do
+                  if vim.api.nvim_win_get_config(window).relative ~= '' then
+                    vim.api.nvim_win_set_config(window, { relative = 'editor', row = 5, col = 0 })
+                  end
+                end
+                """)
+            let moved = try await nextMatch(in: editor.frames, "moved float") { $0.underlays.first?.row == 5 }
+            #expect(moved.rows[5][0].highlight != id)
+            #expect(moved.highlightRevision > frame.highlightRevision)
+        }
     }
 
     @Test func composedGridsMatchNeovimsOwnComposition() async throws {

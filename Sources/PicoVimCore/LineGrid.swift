@@ -47,6 +47,15 @@ public struct Frame: Sendable, Equatable {
         public let special: Int?
         public let blend: Int?
         public let traits: Set<String>
+        /// How PicoVim made this highlight, when it blended two of Neovim's.
+        var mix: Mix? = nil
+
+        struct Mix: Sendable, Equatable {
+            let back: Int
+            let front: Int
+            let ratio: Int
+            let through: Bool
+        }
     }
 
     /// A vertical `grid_scroll`: rows top..<bottom, columns left..<right moved
@@ -144,7 +153,27 @@ public struct Frame: Sendable, Equatable {
     }
 
     /// Adds a highlight PicoVim made by blending two of Neovim's.
-    mutating func define(_ id: Int, _ highlight: Highlight) { highlights[id] = highlight }
+    mutating func define(_ id: Int, _ highlight: Highlight) {
+        highlights[id] = highlight
+        highlightRevision += 1
+    }
+
+    /// The highlights with `background` as the default one. PicoVim's own
+    /// blends mixed in the default Neovim reported, so they are mixed again.
+    package func highlights(background: Int) -> [Int: Highlight] {
+        var copy = self
+        let normal = highlights[0]
+        copy.highlights[0] = Highlight(
+            foreground: normal?.foreground, background: background, special: normal?.special, blend: normal?.blend,
+            traits: normal?.traits ?? [])
+        // A blend over an earlier one has the higher id.
+        for (id, mix) in highlights.compactMap({ id, value in value.mix.map { (id, $0) } }).sorted(by: { $0.0 < $1.0 })
+        {
+            copy.highlights[id] = GridSet.blended(
+                mix.back, mix.front, ratio: mix.ratio, through: mix.through, in: copy)
+        }
+        return copy.highlights
+    }
 
     mutating func setUnderlays(_ underlays: [Underlay]) { self.underlays = underlays }
 
