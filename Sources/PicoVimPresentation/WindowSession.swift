@@ -514,6 +514,11 @@ package final class WindowSession {
         }
     }
 
+    /// Give the running Neovim what the login shell reported after it started.
+    package func adopt(_ changes: [RememberedEnvironment.Change]) async {
+        try? await editor?.adopt(changes)
+    }
+
     private func attached(_ editor: NeovimSession) {
         self.editor = editor
         if onWorkspace != nil && editor.capabilities.uiOptions.contains("ext_tabline") { observeWorkspace(editor) }

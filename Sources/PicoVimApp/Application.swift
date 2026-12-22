@@ -96,17 +96,32 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         set { UserDefaults.standard.set(newValue.map(NSStringFromRect), forKey: "WindowFrame") }
     }
     /// Started from `main` when the launch needs it.
-    static var earlyShellEnvironment: Task<[String: String], Never>?
+    static var earlyShellEnvironment: Task<[String: String]?, Never>?
     private lazy var shellEnvironment =
         Self.earlyShellEnvironment ?? Self.captureShellEnvironment(interactive: preferences.shellInteractive)
 
-    static func captureShellEnvironment(interactive: Bool) -> Task<[String: String], Never> {
-        Task.detached(priority: .userInitiated) { () -> [String: String] in
+    /// The login shell has answered, so nothing needs the remembered values.
+    private static var shellAnswered = false
+    private static func rememberedKey(interactive: Bool) -> String {
+        interactive ? "RememberedEnvironment" : "RememberedLoginEnvironment"
+    }
+
+    /// Nil when the shell failed, hung or printed nothing usable.
+    static func captureShellEnvironment(interactive: Bool) -> Task<[String: String]?, Never> {
+        Task.detached(priority: .userInitiated) { () -> [String: String]? in
             let base = ProcessInfo.processInfo.environment
             let shell = ShellEnvironment.loginShell(base)
             guard let captured = await ShellEnvironment.capture(shell: shell, base: base, interactive: interactive)
-            else { return base }
+            else {
+                await MainActor.run { shellAnswered = true }
+                return nil
+            }
             LaunchTrace.mark("login shell read")
+            let remembered = RememberedEnvironment(inherited: base, captured: captured)
+            await MainActor.run {
+                shellAnswered = true
+                UserDefaults.standard.set(remembered?.variables, forKey: rememberedKey(interactive: interactive))
+            }
             return ShellEnvironment.merge(base, captured)
         }
     }
@@ -341,7 +356,21 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             result.environment = { environment }
         } else if needsShellEnvironment {
             let task = shellEnvironment
-            result.environment = { await task.value }
+            let base = ProcessInfo.processInfo.environment
+            let key = Self.rememberedKey(interactive: preferences.shellInteractive)
+            if !Self.shellAnswered,
+                let remembered = UserDefaults.standard.dictionary(forKey: key) as? [String: String]
+            {
+                // Start now; what the shell changes since last time follows.
+                let started = ShellEnvironment.merge(base, remembered)
+                result.environment = { started }
+                result.lateEnvironment = {
+                    guard let fresh = await task.value else { return [] }
+                    return RememberedEnvironment.changes(started: started, fresh: fresh)
+                }
+            } else {
+                result.environment = { await task.value ?? base }
+            }
         }
         return result
     }
@@ -549,6 +578,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         var next = configuration(old.configuration.options)
         next.executable = url
         next.environment = old.configuration.environment
+        next.lateEnvironment = old.configuration.lateEnvironment
         if let controller = openWindow(next) {
             controller.waiters = old.waiters
             old.waiters = []
@@ -678,6 +708,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             options.profile = front.configuration.options.profile
             next.options = options
             next.environment = front.configuration.environment
+            next.lateEnvironment = front.configuration.lateEnvironment
         }
         openWindow(next)
     }

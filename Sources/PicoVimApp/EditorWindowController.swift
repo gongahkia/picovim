@@ -19,6 +19,9 @@ struct WindowConfiguration {
     var multigrid = false
     /// Resolved just before launch, so a slow login shell never delays the window.
     var environment: @Sendable () async -> [String: String] = { ProcessInfo.processInfo.environment }
+    /// Set when `environment` is the one remembered from last time: what has
+    /// changed since, once the login shell has answered.
+    var lateEnvironment: (@Sendable () async -> [RememberedEnvironment.Change])?
 }
 
 /// Cursor motion, translucency and keyboard choices that apply live.
@@ -376,6 +379,14 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                     directory: directory, width: size.columns, height: size.rows, multigrid: configuration.multigrid)
                 LaunchTrace.mark("Neovim attached")
                 return editor
+            }
+            if let late = configuration.lateEnvironment, configuration.options.server == nil {
+                Task { [weak self] in
+                    let changes = await late()
+                    guard (try? await pending.value) != nil else { return }
+                    await self?.session.adopt(changes)
+                    LaunchTrace.mark("environment up to date")
+                }
             }
             session.start { requested in
                 let editor = try await pending.value

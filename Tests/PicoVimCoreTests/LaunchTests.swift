@@ -219,6 +219,53 @@ struct ShellEnvironmentTests {
         #expect(await ShellEnvironment.capture(shell: "/nonexistent/sh", base: [:], timeout: 1) == nil)
     }
 
+    @Test func onlyKnownVariablesAreRememberedAndOthersMeanWaiting() {
+        let base = ["PATH": "/usr/bin", "HOME": "/h"]
+        let plain = [
+            "PATH": "/opt/bin:/usr/bin", "HOME": "/h", "EDITOR": "nvim", "LC_ALL": "C", "SHLVL": "1", "TERM": "dumb",
+            "FNM_DIR": "/f", "STARSHIP_SESSION_KEY": "1",
+        ]
+        let remembered = RememberedEnvironment(inherited: base, captured: plain)
+        #expect(remembered?.variables == ["PATH": "/opt/bin:/usr/bin", "EDITOR": "nvim", "LC_ALL": "C"])
+        // A variable that may be a secret is never kept: the launch waits.
+        var secret = plain
+        secret["SOME_API_KEY"] = "hidden"
+        #expect(RememberedEnvironment(inherited: base, captured: secret) == nil)
+    }
+
+    @Test func aRunningNeovimTakesLateVariablesWithoutLosingItsOwn() async throws {
+        let profile = try Profile()
+        defer { withExtendedLifetime(profile) {} }
+        var started = profile.environment
+        started["PATH"] = "/old/bin:/usr/bin:/bin"
+        started["EDITOR"] = "ed"
+        var fresh = started
+        fresh["PATH"] = "/new/bin:/usr/bin:/bin"
+        fresh["EDITOR"] = "nvim"
+        fresh["ADDED"] = "yes"
+        fresh["TAKEN"] = "shell"
+        let changes = RememberedEnvironment.changes(started: started, fresh: fresh)
+        #expect(changes.map(\.name) == ["ADDED", "EDITOR", "PATH", "TAKEN"])
+        let editor = try await NeovimSession.launch(
+            executable: profile.executable, arguments: [], environment: started, directory: profile.root)
+        do {
+            // As mason.nvim and a user's init.lua do.
+            _ = try await editor.lua(
+                "vim.env.PATH = '/mason/bin:' .. vim.env.PATH vim.env.TAKEN = 'config' return 1")
+            try await editor.adopt(changes)
+            let value = try await editor.lua(
+                "return {vim.env.PATH, vim.env.EDITOR, vim.env.ADDED, vim.env.TAKEN}")
+            #expect(
+                try value.elements().map { try $0.text } == [
+                    "/mason/bin:/new/bin:/usr/bin:/bin", "nvim", "yes", "config",
+                ])
+            try await editor.discardFixture()
+        } catch {
+            try? await editor.discardFixture()
+            throw error
+        }
+    }
+
     @Test func loginShellFallsBackFromInvalidValues() {
         #expect(ShellEnvironment.loginShell(["SHELL": "/bin/sh"]) == "/bin/sh")
         #expect(ShellEnvironment.loginShell(["SHELL": "zsh"]).hasPrefix("/"))
