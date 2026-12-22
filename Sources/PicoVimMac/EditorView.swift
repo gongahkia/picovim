@@ -1629,6 +1629,9 @@ package final class EditorView: NSView {
             frameTimes = FrameTimes()
             if showsFrameTimes {
                 addSubview(frameOverlay)
+                // Above views added after it, such as the scope header.
+                frameOverlay.wantsLayer = true
+                frameOverlay.layer?.zPosition = 1
                 placeFrameOverlay()
             } else {
                 frameOverlay.removeFromSuperview()
