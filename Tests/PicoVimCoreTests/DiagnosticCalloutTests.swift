@@ -99,6 +99,43 @@ struct DiagnosticCalloutTests {
         }
     }
 
+    @Test func calloutsMoveWithTheirLinesUntilTheNextReport() async throws {
+        try await withEditor { editor in
+            let callouts = Callouts(editor)
+            func run(_ script: String) async throws {
+                _ = try await editor.rpc.call("nvim_exec_lua", [.string(script), .array([])])
+            }
+            try await run(Self.setup)
+            try await editor.watchCallouts(enabled: true)
+            _ = try await callouts.wait("shown") { $0.callouts.map(\.line) == [2, 3] }
+            try await run("vim.api.nvim_buf_set_lines(0, 0, 0, false, { '-- new' })")
+            _ = try await callouts.wait("moved down") { $0.callouts.map(\.line) == [3, 4] }
+
+            // Another source reporting does not send the first one's back.
+            try await run(
+                """
+                vim.g.test_other = vim.api.nvim_create_namespace('picovim_test_other')
+                vim.diagnostic.set(vim.g.test_other, 0, { { lnum = 0, col = 0, severity = 4, message = 'other' } })
+                """)
+            _ = try await callouts.wait("both") { $0.callouts.map(\.line) == [1, 3, 4] }
+            try await run("vim.diagnostic.reset(vim.g.test_other, 0)")
+            _ = try await callouts.wait("first alone") { $0.callouts.map(\.line) == [3, 4] }
+
+            // A deleted line takes its callout along, and undo brings it back.
+            try await run("vim.api.nvim_buf_set_lines(0, 2, 3, false, {})")
+            _ = try await callouts.wait("deleted") { $0.callouts.map(\.line) == [3] }
+            try await run("vim.cmd('silent undo')")
+            _ = try await callouts.wait("undone") { $0.callouts.map(\.line) == [3, 4] }
+
+            // A new report is believed, and switching diagnostics off hides them.
+            try await run(
+                "vim.diagnostic.set(vim.g.test_ns, 0, { { lnum = 4, col = 0, severity = 1, message = 'moved' } })")
+            _ = try await callouts.wait("reported again") { $0.callouts.map(\.line) == [5] }
+            try await run("vim.diagnostic.enable(false)")
+            _ = try await callouts.wait("switched off") { $0.callouts.isEmpty }
+        }
+    }
+
     @Test func narrowWindowsGetNone() async throws {
         try await withEditor { editor in
             let callouts = Callouts(editor)

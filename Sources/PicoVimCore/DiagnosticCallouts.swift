@@ -108,9 +108,13 @@ extension NeovimSession {
         local api, fn = vim.api, vim.fn
         local group = api.nvim_create_augroup('PicoVimCallouts' .. channel, { clear = true })
         local namespace = api.nvim_create_namespace('picovim_callouts')
+        local places = api.nvim_create_namespace('picovim_callout_places')
         local function notify(payload) pcall(vim.rpcnotify, channel, 'picovim_callouts', payload) end
         if not enabled then
           pcall(api.nvim_set_decoration_provider, namespace, {})
+          for _, buffer in ipairs(api.nvim_list_bufs()) do
+            pcall(api.nvim_buf_clear_namespace, buffer, places, 0, -1)
+          end
           return notify({})
         end
 
@@ -141,12 +145,69 @@ extension NeovimSession {
           return width
         end
 
+        -- vim.diagnostic.get() keeps the line a diagnostic was reported on, so
+        -- after an edit it is wrong until the next report. An invisible mark on
+        -- each one's line moves with the text, as Neovim's own signs do.
+        -- tracked[buffer][namespace] = { reported = list, marks = ids }
+        local tracked = {}
+        local function track(buffer, changed)
+          local reported = {}
+          for _, diagnostic in ipairs(vim.diagnostic.get(buffer)) do
+            local space = diagnostic.namespace or 0
+            reported[space] = reported[space] or {}
+            table.insert(reported[space], diagnostic)
+          end
+          local old = tracked[buffer] or {}
+          local new = {}
+          for space, list in pairs(reported) do
+            -- Another source's report says nothing new about this one's lines.
+            if old[space] and not changed[space] and vim.deep_equal(old[space].reported, list) then
+              new[space] = old[space]
+              old[space] = nil
+            else
+              local marks = {}
+              for index, diagnostic in ipairs(list) do
+                local row = math.min(math.max(diagnostic.lnum, 0), api.nvim_buf_line_count(buffer) - 1)
+                local text = api.nvim_buf_get_lines(buffer, row, row + 1, false)[1] or ''
+                local ok, id = pcall(api.nvim_buf_set_extmark, buffer, places, row, 0,
+                  { end_row = row, end_col = #text, invalidate = #text > 0, undo_restore = true })
+                marks[index] = ok and id or false
+              end
+              new[space] = { reported = list, marks = marks }
+            end
+          end
+          for _, entry in pairs(old) do
+            for _, id in ipairs(entry.marks) do
+              if id then pcall(api.nvim_buf_del_extmark, buffer, places, id) end
+            end
+          end
+          tracked[buffer] = new
+        end
+
+        -- Each enabled diagnostic with the line it is on now.
+        local function current(buffer)
+          if not tracked[buffer] then track(buffer, {}) end
+          local list = {}
+          for space, entry in pairs(tracked[buffer]) do
+            if vim.diagnostic.is_enabled({ bufnr = buffer, ns_id = space }) then
+              for index, diagnostic in ipairs(entry.reported) do
+                local id = entry.marks[index]
+                local mark = id and api.nvim_buf_get_extmark_by_id(buffer, places, id, { details = true })
+                if mark and mark[1] and not mark[3].invalid then
+                  list[#list + 1] = { line = mark[1] + 1, diagnostic = diagnostic }
+                end
+              end
+            end
+          end
+          return list
+        end
+
         local function scan(window, callouts)
           local buffer = api.nvim_win_get_buf(window)
           local info = fn.getwininfo(window)[1]
           local by_line = {}
-          for _, diagnostic in ipairs(vim.diagnostic.get(buffer)) do
-            local line = diagnostic.lnum + 1
+          for _, item in ipairs(current(buffer)) do
+            local line, diagnostic = item.line, item.diagnostic
             if line >= info.topline and line <= info.botline then
               by_line[line] = by_line[line] or {}
               table.insert(by_line[line], diagnostic)
@@ -229,7 +290,16 @@ extension NeovimSession {
         -- vim.diagnostic.config shows only as a redraw; gathering is cheap,
         -- and unchanged results are not sent.
         api.nvim_set_decoration_provider(namespace, { on_start = function() soon() return false end })
-        api.nvim_create_autocmd({ 'DiagnosticChanged', 'WinScrolled', 'WinResized', 'BufWinEnter', 'WinEnter',
+        api.nvim_create_autocmd('DiagnosticChanged', { group = group, callback = function(event)
+          local changed = {}
+          for _, diagnostic in ipairs(event.data and event.data.diagnostics or {}) do
+            if diagnostic.namespace then changed[diagnostic.namespace] = true end
+          end
+          if api.nvim_buf_is_loaded(event.buf) then track(event.buf, changed) end
+          soon()
+        end })
+        api.nvim_create_autocmd('BufUnload', { group = group, callback = function(event) tracked[event.buf] = nil end })
+        api.nvim_create_autocmd({ 'WinScrolled', 'WinResized', 'BufWinEnter', 'WinEnter',
           'WinNew', 'WinClosed', 'TabEnter', 'InsertEnter', 'InsertLeave', 'VimResized', 'ColorScheme',
           'CompleteChanged', 'CompleteDone', 'ModeChanged' }, { group = group, callback = soon })
         send()
