@@ -84,6 +84,7 @@ struct PresentationTests {
         #expect(Palette(reported).normal.background == 0, "without a fallback, Neovim's report stands")
         let overridden = Palette(reported, background: 0x2e3440)
         #expect(overridden.normal.background == 0x2e3440)
+        #expect(overridden[0] == overridden.normal, "plain text and empty cells, highlight 0, use it too")
         #expect(overridden[2].foreground == 0x2e3440, "reverse video under transparent.nvim")
         #expect(overridden.normal.foreground == 0xd8dee9 && overridden.normal.special == 0xff0000)
     }

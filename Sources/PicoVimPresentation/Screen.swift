@@ -61,7 +61,11 @@ package struct Palette: Sendable {
         let defaults = frame.highlights[0]
         let fallback = background.flatMap { (0...0xff_ffff).contains($0) ? $0 : nil }
         normal = Style(nil, defaults: defaults, background: fallback)
-        styles = frame.highlights.mapValues { Style($0, defaults: defaults, background: fallback) }
+        var styles = frame.highlights.mapValues { Style($0, defaults: defaults, background: fallback) }
+        // Highlight 0 holds the defaults themselves, not a colour of its own:
+        // cells that use it must take the replacement too.
+        styles[0] = normal
+        self.styles = styles
     }
 
     package subscript(_ id: Int) -> Style { styles[id] ?? normal }

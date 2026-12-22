@@ -299,6 +299,31 @@ struct RendererTests {
         #expect(renderer.geometry.cell.height == geometry.cell.height + 3)
     }
 
+    @Test func plainCellsShowTheChosenBackgroundWhenNormalHasNone() throws {
+        func event(_ name: String, _ args: Value...) -> Value { .array([.string(name), .array(args)]) }
+        var grid = LineGrid()
+        var frames: [Frame] = []
+        // A cleared Normal: Neovim reports black, and plain cells use highlight 0.
+        try grid.apply([
+            event("grid_resize", .int(1), .int(12), .int(2)),
+            event("default_colors_set", .int(0xd8dee9), .int(0), .int(0)),
+            event("hl_attr_define", .int(2), .map(["foreground": .int(0x8fbcbb)])),
+            event(
+                "grid_line", .int(1), .int(0), .int(0),
+                .array([.array([.string(" "), .int(0), .int(6)]), .array([.string(" "), .int(2), .int(6)])])),
+            event("flush"),
+        ]) { frames.append($0) }
+        let frame = try #require(frames.last)
+        let renderer = GridRenderer(scale: 1)
+        renderer.clearBackground = CGColor(srgbRed: 0x26 / 255, green: 0x24 / 255, blue: 0x27 / 255, alpha: 1)
+        let bitmap = try Bitmap(size: renderer.geometry.viewport(for: GridSize(columns: 12, rows: 2)), scale: 1)
+        renderer.draw(
+            Screen(frame, palette: Palette(frame, background: 0x262427)), in: bitmap.context, bounds: bitmap.bounds,
+            focused: true, cursor: false)
+        #expect(try bitmap.count(0x000000, in: bitmap.bounds) == 0)
+        #expect(try bitmap.count(0x262427, in: bitmap.bounds) == Int(bitmap.bounds.width * bitmap.bounds.height))
+    }
+
     @Test func drawingHonorsTheClipAndClearsAnOldLargerGrid() throws {
         var grid = LineGrid()
         var frames: [Frame] = []
