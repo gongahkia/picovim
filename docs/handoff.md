@@ -254,7 +254,9 @@ The owner asked for M7 implementation before desktop acceptance. Desktop accepta
 
 ## Faster start and Settings search · 22 December 2026
 
-The owner reported slow launches and a slow Settings window, and asked for search. Neovim no longer waits for the login shell after the first launch, Settings no longer opens every font, and a search field covers all pages. Evidence is in [performance](performance.md) and [testing](testing.md). Not yet timed or seen in the running app. Six app icon ideas were drawn for the owner; the choice is open.
+The owner reported slow launches and a slow Settings window, and asked for search. Neovim no longer waits for the login shell after the first launch, Settings no longer opens every font, and a search field covers all pages. Evidence is in [performance](performance.md) and [testing](testing.md). Not yet timed or seen in the running app.
+
+The owner chose the "p" with a block cursor as the app icon and asked for colour sets with light and dark versions to choose in Settings. Eight are built (`AppIcon`, `IconPicker`); the Dock change has not been seen in the running app.
 
 ## Left to do · 22 December 2026
 

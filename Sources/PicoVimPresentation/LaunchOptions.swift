@@ -329,6 +329,10 @@ package struct Preferences: Equatable, Sendable {
     /// characters and dead keys.
     package var optionKey = OptionKey.off
 
+    /// The Dock icon while PicoVim runs.
+    package var iconColors = AppIcon.bundled.colors
+    package var iconTheme = AppIcon.Theme.automatic
+
     package static let fontSizes = 6.0...96.0
     package static let paddings = 0.0...40.0
     package static let opacities = 0.3...1.0
@@ -431,6 +435,8 @@ package struct Preferences: Equatable, Sendable {
         if let value = defaults.string(forKey: Stored.cursorParticles).flatMap(ParticleMode.init) {
             cursorParticles = value
         }
+        if let value = defaults.string(forKey: Stored.iconColors).flatMap(AppIcon.Colors.init) { iconColors = value }
+        if let value = defaults.string(forKey: Stored.iconTheme).flatMap(AppIcon.Theme.init) { iconTheme = value }
         cursorDuration = number(Stored.cursorDuration, in: 0.01...1) ?? cursorDuration
         cursorTrail = number(Stored.cursorTrail, in: 0...1) ?? cursorTrail
         if let raw = defaults.string(forKey: Stored.optionKey), let value = OptionKey(rawValue: raw) {
@@ -457,6 +463,8 @@ package struct Preferences: Equatable, Sendable {
                 .map(\.rawValue),
             forKey: Stored.nativeSurfacesOn)
         defaults.set(holdToRepeat, forKey: Stored.holdToRepeat)
+        defaults.set(iconColors.rawValue, forKey: Stored.iconColors)
+        defaults.set(iconTheme.rawValue, forKey: Stored.iconTheme)
         defaults.set(shellInteractive, forKey: Stored.shellInteractive)
         defaults.set(fontWeight.rawValue, forKey: Stored.fontWeight)
         defaults.set(ligatures, forKey: Stored.ligatures)
@@ -504,6 +512,8 @@ package struct Preferences: Equatable, Sendable {
         static let nativeSurfacesOff = "NativeSurfacesOff"
         static let nativeSurfacesOn = "NativeSurfacesOn"
         static let holdToRepeat = "HoldToRepeat"
+        static let iconColors = "IconColors"
+        static let iconTheme = "IconTheme"
         static let shellInteractive = "ShellInteractive"
         static let fontWeight = "FontWeight"
         static let ligatures = "Ligatures"

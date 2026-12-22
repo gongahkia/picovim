@@ -83,6 +83,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     private var handledRequests = Set<String>()
     private var requestObserver: NSObjectProtocol?
     private var pendingQuit = false
+    private var iconWatch: NSKeyValueObservation?
+    private var shownIcon = AppIcon.bundled
     private weak var quitting: EditorWindowController?
     /// The last closed editor window's frame, remembered across launches.
     private var lastWindowFrame: NSRect? {
@@ -304,6 +306,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             // Begin reading the login shell while the first window appears.
             if needsShellEnvironment { _ = shellEnvironment }
             listenForLauncher()
+            iconWatch = NSApp.observe(\.effectiveAppearance, options: [.initial, .new]) { [weak self] _, _ in
+                Task { @MainActor in self?.showIcon() }
+            }
         }
         LaunchTrace.mark("preferences read")
         let opens = pendingOpens
@@ -324,6 +329,16 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         services.windowHere = { [weak self] folders in self?.windowHere(folders) }
         NSApp.servicesProvider = services
         NSUpdateDynamicServices()
+    }
+
+    /// The chosen icon in the Dock, following macOS between light and dark.
+    private func showIcon() {
+        let system = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let icon = AppIcon(colors: preferences.iconColors, dark: preferences.iconTheme.isDark(system: system))
+        guard icon != shownIcon else { return }
+        shownIcon = icon
+        // nil returns to the bundle's own icon.
+        NSApp.applicationIconImage = icon == .bundled ? nil : icon.image(side: 512)
     }
 
     private var needsShellEnvironment: Bool {
@@ -882,6 +897,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         preferences = next
         preferences.save(to: .standard)
         PressAndHold.apply(holdToRepeat: next.holdToRepeat)
+        showIcon()
         for controller in controllers {
             guard !controller.configuration.options.mode.isolated else {
                 if controller.configuration.options.mode != .verify {

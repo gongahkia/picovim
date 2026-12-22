@@ -46,6 +46,75 @@ struct SettingsWindowTests {
         #expect(view.picker.selectedSegment == 0 && view.list.rows.count == view.pages[0].rows.count)
     }
 
+    @Test func theAppIconIsChosenByColoursAndTheme() throws {
+        var saved: Preferences?
+        let (controller, view) = try open { saved = $0 }
+        defer { withExtendedLifetime(controller) {} }
+        #expect(view.matches("dock icon honey").flatMap(\.rows).count == 1)
+        let rows = view.pages[1].rows.filter { $0.label == "App icon" }
+        let picker = try #require(rows.first?.items.first?.view as? IconPicker)
+        let theme = try #require(rows.last?.items.first?.view as? NSPopUpButton)
+        try #require(picker.buttons.count == AppIcon.Colors.allCases.count)
+        picker.buttons[try #require(AppIcon.Colors.allCases.firstIndex(of: .rose))].performClick(nil)
+        #expect(saved?.iconColors == .rose && saved?.iconTheme == .automatic)
+        theme.selectItem(withTitle: AppIcon.Theme.dark.title)
+        theme.sendAction(theme.action, to: theme.target)
+        #expect(saved?.iconColors == .rose && saved?.iconTheme == .dark && picker.theme == .dark)
+        let stored = try #require(UserDefaults(suiteName: "picovim-icon-\(UUID().uuidString)"))
+        saved?.save(to: stored)
+        #expect(Preferences(stored) == saved)
+        for key in stored.dictionaryRepresentation().keys { stored.removeObject(forKey: key) }
+        #expect(AppIcon.Theme.automatic.isDark(system: true) && !AppIcon.Theme.light.isDark(system: true))
+    }
+
+    @Test func everyIconIsDistinctAndLightAndDarkDiffer() throws {
+        var seen = Set<Data>()
+        for colors in AppIcon.Colors.allCases {
+            for dark in [false, true] {
+                let icon = AppIcon(colors: colors, dark: dark)
+                let bitmap = try #require(icon.image(side: 64).tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
+                let scale = CGFloat(bitmap.pixelsWide) / 64
+                // The tile, above the mark: near white, or nearly black.
+                let tile = try #require(bitmap.colorAt(x: Int(32 * scale), y: Int(11 * scale))?.usingColorSpace(.sRGB))
+                #expect(dark ? tile.brightnessComponent < 0.4 : tile.brightnessComponent > 0.9, "\(colors) \(dark)")
+                #expect(bitmap.colorAt(x: 0, y: 0)?.alphaComponent == 0)
+                seen.insert(try #require(bitmap.representation(using: .png, properties: [:])))
+            }
+        }
+        #expect(seen.count == AppIcon.Colors.allCases.count * 2)
+        if let folder = ProcessInfo.processInfo.environment["PICOVIM_SETTINGS_IMAGES"] {
+            try sheet(to: "\(folder)/picovim-icon-colours.png")
+        }
+    }
+
+    private func sheet(to path: String) throws {
+        let columns = 4
+        let size = NSSize(width: 1240, height: 860)
+        let image = NSImage(size: size, flipped: false) { rect in
+            NSColor(white: 0.89, alpha: 1).setFill()
+            rect.fill()
+            for (index, colors) in AppIcon.Colors.allCases.enumerated() {
+                let x = 20 + CGFloat(index % columns) * 305
+                let y = size.height - 410 - CGFloat(index / columns) * 420
+                for (dark, dx) in [(false, 0.0), (true, 140.0)] {
+                    let icon = AppIcon(colors: colors, dark: dark)
+                    icon.image(side: 150).draw(in: NSRect(x: x + dx, y: y + 200, width: 150, height: 150))
+                    icon.image(side: 48).draw(in: NSRect(x: x + dx + 20, y: y + 100, width: 48, height: 48))
+                    icon.image(side: 24).draw(in: NSRect(x: x + dx + 80, y: y + 112, width: 24, height: 24))
+                }
+                (colors.title as NSString).draw(
+                    at: NSPoint(x: x + 16, y: y + 160),
+                    withAttributes: [
+                        .font: NSFont.systemFont(ofSize: 22, weight: .medium), .foregroundColor: NSColor.black,
+                    ]
+                )
+            }
+            return true
+        }
+        let bitmap = try #require(image.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
+        try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
+
     @Test func everyPageFitsAndNothingOverlaps() throws {
         let (controller, view) = try open()
         defer { withExtendedLifetime(controller) {} }

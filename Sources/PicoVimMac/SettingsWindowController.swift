@@ -54,6 +54,8 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         action: nil)
     private let speed = NSSlider(value: 0.12, minValue: 0.04, maxValue: 0.4, target: nil, action: nil)
     private let trail = NSSlider(value: 0.7, minValue: 0, maxValue: 1, target: nil, action: nil)
+    private let iconColors = IconPicker()
+    private let iconTheme = NSPopUpButton()
     private let ghosttyNote = NSTextField(labelWithString: "")
 
     private static let systemFont = "System Monospaced"
@@ -130,6 +132,9 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         windowAnimations.state = preferences.windowAnimations ? .on : .off
         floatBlur.state = preferences.floatBlur ? .on : .off
         particles.selectItem(withTitle: preferences.cursorParticles.title)
+        iconColors.colors = preferences.iconColors
+        iconColors.theme = preferences.iconTheme
+        iconTheme.selectItem(withTitle: preferences.iconTheme.title)
         speed.doubleValue = preferences.cursorDuration
         trail.doubleValue = preferences.cursorTrail
         speed.isEnabled = preferences.cursorAnimation
@@ -158,6 +163,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
             (openFiles, Preferences.OpenTarget.allCases.compactMap { Self.openLabels[$0] }),
             (optionMeta, Preferences.OptionKey.allCases.compactMap { Self.optionLabels[$0] }),
             (particles, ParticleMode.allCases.map(\.title)),
+            (iconTheme, AppIcon.Theme.allCases.map(\.title)),
         ] {
             popup.addItems(withTitles: labels)
         }
@@ -188,7 +194,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
             paddingStepper, opacity, blur, useBackground, backgroundWell, animate, smoothScroll, multigrid,
             floatShadows, floatBlur, windowAnimations, particles,
             speed,
-            trail,
+            trail, iconColors, iconTheme,
         ] as [NSControl] {
             control.target = self
             control.action = #selector(controlChanged(_:))
@@ -246,6 +252,14 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
                 SettingsRow(
                     "Background", items: [sized(useBackground), sized(backgroundWell, 44)],
                     note: "For transparent.nvim and similar: shown instead of black.", keywords: "color colour"),
+                SettingsRow(
+                    "App icon", [iconColors],
+                    keywords: "dock logo color colour theme "
+                        + AppIcon.Colors.allCases.map(\.title).joined(separator: " ")),
+                SettingsRow(
+                    "App icon", [iconTheme],
+                    note: "Shown in the Dock while PicoVim runs. Finder and Spotlight keep the standard icon.",
+                    keywords: "dock logo theme mode"),
                 SettingsRow(
                     "Ghostty", items: [sized(ghostty), sized(ghosttyNote, 280)], keywords: "terminal theme import"),
             ])
@@ -337,6 +351,9 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         next.floatBlur = floatBlur.state == .on
         next.cursorParticles =
             ParticleMode.allCases.first { $0.title == particles.titleOfSelectedItem } ?? next.cursorParticles
+        next.iconColors = iconColors.colors
+        next.iconTheme = AppIcon.Theme.allCases.first { $0.title == iconTheme.titleOfSelectedItem } ?? next.iconTheme
+        iconColors.theme = next.iconTheme
         next.cursorDuration = (speed.doubleValue * 1000).rounded() / 1000
         next.cursorTrail = (trail.doubleValue * 100).rounded() / 100
         speed.isEnabled = next.cursorAnimation

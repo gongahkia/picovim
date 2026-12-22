@@ -70,6 +70,7 @@ The Mac renderer handles common `guifont` names and point sizes. Full option esc
 - Follow the current buffer through a read-only autocommand observer rather than requiring `:set title`. Most configurations leave `title` off, and the native title bar also needs the path, `buftype` and modified state for the proxy icon and edited dot. A user `titlestring` still wins for the text.
 - Build Open Recent from `NSDocumentController.recentDocumentURLs` instead of the private menu name AppKit's nibs use.
 - Draw the icon in code at packaging time so the repository holds no binary artwork and the design stays original.
+- The icon is a "p" made of a stem and a block cursor, chosen by the owner from six drafts. One file, `AppIcon.swift`, draws it for the bundle, the Dock and Settings. A chosen colour set is not written into the app bundle, because a custom file icon there breaks the code signature.
 
 - Animate the cursor as four independently eased corners, as Neovide does, but drive it with a one-shot `Timer` only while it moves or blinks. macOS 13 has no `NSView` display link and an always-running link would cost battery on an idle editor.
 - Zoom changes the real font immediately and animates a layer transform from the old scale. Interpolating the font size would resize Neovim's grid on every frame.

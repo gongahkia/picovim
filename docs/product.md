@@ -296,6 +296,7 @@ On the first launch with no saved appearance, PicoVim reads Ghostty's configurat
 | Opacity and blur | Below 100%, cells using Neovim's default background let the desktop show through, optionally blurred. Highlighted cells stay opaque. |
 | Background | Drawn where Neovim's `Normal` highlight has no background, for example with transparent.nvim. Reverse video and highlights without their own background use it too. Without it those cells are black. |
 | Import from Ghostty | Reads font, size, style, padding, opacity, blur and the theme background from Ghostty's configuration. It only reads files. |
+| App icon | Eight colour sets (Ocean, Lagoon, Moss, Honey, Coral, Rose, Iris, Graphite), each light, dark or matching macOS. It changes the Dock icon while PicoVim runs. Finder, Spotlight and the Dock after quitting show the bundle's icon, Ocean in light. |
 | Cursor | Animate movement with a trail, its duration and trail length. Shapes and blinking follow `guicursor`. macOS Reduce Motion turns movement off. |
 
 ## Closing a visual file tab
