@@ -252,6 +252,10 @@ The owner asked for M7 implementation before desktop acceptance. Desktop accepta
 - Checks: full suite 247/247 with warnings as errors (peak 137 MB), pinned plugins in native and composed modes (peaks 65 MB), strict lint and `git diff --check`. New suites `MarkdownTests`, `MarkdownPreviewTests`, `BlameTests`; new cases in `WorkspaceTests`, `TabStripTests` and `MenuKeysTests`. Tests found and fixed: strings compared as one msgpack case, relative links resolving one folder up, an unsized preview text view, and parsed hard breaks.
 - Not seen on screen (no screen control this session): all four. Each has a [manual check](manual-checks.md). SwiftPM's planning step hung once after a test run was stopped mid-way; a plain rebuild cleared it.
 
+## Faster start and Settings search · 22 December 2026
+
+The owner reported slow launches and a slow Settings window, and asked for search. Neovim no longer waits for the login shell after the first launch, Settings no longer opens every font, and a search field covers all pages. Evidence is in [performance](performance.md) and [testing](testing.md). Not yet timed or seen in the running app. Six app icon ideas were drawn for the owner; the choice is open.
+
 ## Left to do · 22 December 2026
 
 Built: to-do items 3 to 36 of the [running to-do](native-ui.md#running-to-do-17-december-2026). Item 12 covers Telescope and Snacks; fzf-lua keeps its results inside the fzf process, so it stays terminal-drawn.

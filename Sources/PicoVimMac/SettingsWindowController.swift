@@ -4,7 +4,7 @@ import PicoVimPresentation
 /// A small settings window. Neovim's own options stay in the user's config:
 /// `guifont` wins over the font here, and nothing here writes dotfiles.
 @MainActor
-final class SettingsWindowController: NSWindowController, NSWindowDelegate {
+package final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private var preferences: Preferences
     private let changed: (Preferences) -> Void
     private let font = NSPopUpButton()
@@ -71,14 +71,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         .newWindow: "A new window", .frontWindow: "The front window",
     ]
 
-    init(_ preferences: Preferences, changed: @escaping (Preferences) -> Void) {
+    package init(_ preferences: Preferences, changed: @escaping (Preferences) -> Void) {
         self.preferences = preferences
         self.changed = changed
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 600, height: 380), styleMask: [.titled, .closable],
+            contentRect: NSRect(x: 0, y: 0, width: 660, height: 560), styleMask: [.titled, .closable, .resizable],
             backing: .buffered, defer: false)
         window.title = "PicoVim Settings"
         window.isReleasedWhenClosed = false
+        window.contentMinSize = NSSize(width: 600, height: 320)
         super.init(window: window)
         window.delegate = self
         build()
@@ -87,9 +88,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { return nil }
+    package required init?(coder: NSCoder) { return nil }
 
-    func reload(_ preferences: Preferences) {
+    package func reload(_ preferences: Preferences) {
         self.preferences = preferences
         let family = preferences.fontName.isEmpty ? Self.systemFont : preferences.fontName
         if font.item(withTitle: family) == nil { font.addItem(withTitle: family) }
@@ -137,11 +138,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     private func build() {
         font.addItem(withTitle: Self.systemFont)
-        let families = Set(
-            NSFontManager.shared.availableFontNames(with: .fixedPitchFontMask)?.compactMap {
-                NSFont(name: $0, size: 12)?.familyName
-            } ?? [])
-        font.addItems(withTitles: families.sorted())
+        Task { [weak self] in
+            let families = await Task.detached(priority: .userInitiated) { FixedWidthFonts.families() }.value
+            self?.offer(families)
+        }
         size.formatter = {
             let formatter = NumberFormatter()
             formatter.minimum = NSNumber(value: Preferences.fontSizes.lowerBound)
@@ -149,7 +149,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             formatter.maximumFractionDigits = 1
             return formatter
         }()
-        size.widthAnchor.constraint(equalToConstant: 56).isActive = true
         sizeStepper.minValue = Preferences.fontSizes.lowerBound
         sizeStepper.maxValue = Preferences.fontSizes.upperBound
         sizeStepper.increment = 1
@@ -163,7 +162,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             popup.addItems(withTitles: labels)
         }
         neovim.placeholderString = "Automatic: PATH, Homebrew, ~/.local/bin"
-        neovim.widthAnchor.constraint(greaterThanOrEqualToConstant: 280).isActive = true
         let choose = NSButton(title: "Choose…", target: self, action: #selector(chooseNeovim(_:)))
         weight.addItems(withTitles: Preferences.FontWeight.allCases.map { $0.rawValue.capitalized })
         padding.formatter = {
@@ -173,16 +171,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             formatter.maximumFractionDigits = 0
             return formatter
         }()
-        padding.widthAnchor.constraint(equalToConstant: 44).isActive = true
         paddingStepper.minValue = Preferences.paddings.lowerBound
         paddingStepper.maxValue = Preferences.paddings.upperBound
         paddingStepper.increment = 1
         for slider in [opacity, speed, trail] {
             slider.isContinuous = true
-            slider.widthAnchor.constraint(equalToConstant: 220).isActive = true
         }
-        opacityValue.widthAnchor.constraint(equalToConstant: 44).isActive = true
-        backgroundWell.widthAnchor.constraint(equalToConstant: 44).isActive = true
         let ghostty = NSButton(title: "Import from Ghostty", target: self, action: #selector(importGhostty(_:)))
         for control in [
             font, tabs, commandKeys, openFiles, shell, shellInteractive, quitLast, windowTabs, holdToRepeat,
@@ -204,117 +198,93 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         neovim.target = self
         neovim.action = #selector(controlChanged(_:))
 
-        func label(_ text: String) -> NSTextField {
-            let field = NSTextField(labelWithString: text)
-            field.alignment = .right
-            return field
-        }
-        func row(_ views: NSView...) -> NSStackView {
-            let stack = NSStackView(views: views)
-            stack.spacing = 6
-            return stack
-        }
         func note(_ text: String) -> NSTextField {
-            // Single-line notes keep NSGridView rows at their natural height.
             let field = NSTextField(labelWithString: text)
             field.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
             field.textColor = .secondaryLabelColor
             return field
         }
-        func grid(_ rows: [[NSView]]) -> NSView {
-            let grid = NSGridView(views: rows)
-            grid.rowSpacing = 8
-            grid.columnSpacing = 10
-            grid.column(at: 0).xPlacement = .trailing
-            grid.rowAlignment = .firstBaseline
-            grid.translatesAutoresizingMaskIntoConstraints = false
-            let content = NSView()
-            content.addSubview(grid)
-            NSLayoutConstraint.activate([
-                grid.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
-                grid.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor, constant: -16),
-                grid.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
-                grid.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -16),
-            ])
-            return content
-        }
-        let empty = NSGridCell.emptyContentView
-        let general = grid([
-            [label("Tabs:"), tabs],
-            [label("Command keys:"), commandKeys],
-            [label("Option key:"), optionMeta],
-            [label("Neovim:"), row(neovim, choose)],
-            [empty, note("PICOVIM_NVIM and PICOVIM_COMMAND_KEYS override these.")],
-            [label("Environment:"), shell],
-            [empty, shellInteractive],
-            [
-                empty,
-                note(
-                    "Applies when PicoVim starts from Finder or the Dock. Without .zshrc the shell starts in milliseconds; keep it if PATH is set there."
-                ),
-            ],
-            [label("Open files in:"), openFiles],
-            [label("Windows:"), quitLast],
-            [empty, windowTabs],
-            [label("Keys:"), holdToRepeat],
-            [empty, note("Tab, Neovim and environment changes apply to new windows.")],
-        ])
+        func sized(_ view: NSView, _ width: CGFloat? = nil) -> SettingsRow.Item { .init(view: view, width: width) }
+        let general = SettingsPage(
+            title: "General",
+            rows: [
+                SettingsRow("Tabs", [tabs], keywords: "tab bar tabline file strips"),
+                SettingsRow("Command keys", [commandKeys], keywords: "shortcuts keyboard cmd"),
+                SettingsRow("Option key", [optionMeta], keywords: "alt keyboard"),
+                SettingsRow(
+                    "Neovim", items: [sized(neovim, 300), sized(choose)],
+                    note: "PICOVIM_NVIM and PICOVIM_COMMAND_KEYS override these.", keywords: "path executable nvim"),
+                SettingsRow("Environment", [shell]),
+                SettingsRow(
+                    "Environment", [shellInteractive],
+                    note:
+                        "Applies when PicoVim starts from Finder or the Dock. After the first launch Neovim starts with what the shell last reported and takes any changes when it answers.",
+                    keywords: "startup speed launch"),
+                SettingsRow("Open files in", [openFiles], keywords: "finder"),
+                SettingsRow("Windows", [quitLast]),
+                SettingsRow("Windows", [windowTabs]),
+                SettingsRow("Keys", [holdToRepeat], keywords: "keyboard"),
+            ], outro: "Tab, Neovim and environment changes apply to new windows.")
         ghosttyNote.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         ghosttyNote.textColor = .secondaryLabelColor
-        let appearance = grid([
-            [label("Font:"), row(font, size, sizeStepper)],
-            [label("Weight:"), weight],
-            [empty, ligatures],
-            [empty, note("Your guifont option takes priority. ⌘+ and ⌘− zoom one window.")],
-            [label("Padding:"), row(padding, paddingStepper, note("points"))],
-            [label("Opacity:"), row(opacity, opacityValue)],
-            [empty, blur],
-            [label("Background:"), row(useBackground, backgroundWell)],
-            [empty, note("For transparent.nvim and similar: shown instead of black.")],
-            [empty, row(ghostty, ghosttyNote)],
-        ])
-        let cursor = grid([
-            [label("Cursor:"), animate],
-            [label("Duration:"), row(note("Quick"), speed, note("Slow"))],
-            [label("Trail:"), row(note("Rigid"), trail, note("Long"))],
-            [label("Particles:"), particles],
-            [label("Scrolling:"), smoothScroll],
-            [label("Windows:"), multigrid],
-            [empty, floatShadows],
-            [empty, floatBlur],
-            [empty, windowAnimations],
-            [empty, note("Follows guicursor shapes and blinking. Reduce Motion turns movement off.")],
-        ])
-        var nativeRows: [[NSView]] = [
-            [empty, note("Each surface is optional. Off, PicoVim gives its shortcut and job back to Neovim.")]
-        ]
-        for (surface, box) in surfaces {
-            box.target = self
-            box.action = #selector(controlChanged(_:))
-            nativeRows.append([empty, box])
-            nativeRows.append([empty, note(surface.detail)])
-        }
-        nativeRows.append([empty, note("Plugins you configure, such as nvim-notify, noice and fidget, always win.")])
-        let native = grid(nativeRows)
-        let tabsView = NSTabView()
-        for (title, view) in [
-            ("General", general), ("Appearance", appearance), ("Cursor", cursor), ("Native UI", native),
-        ] {
-            let item = NSTabViewItem(identifier: title)
-            item.label = title
-            item.view = view
-            tabsView.addTabViewItem(item)
-        }
-        tabsView.translatesAutoresizingMaskIntoConstraints = false
-        let content = NSView()
-        content.addSubview(tabsView)
-        NSLayoutConstraint.activate([
-            tabsView.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
-            tabsView.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16),
-            tabsView.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
-            tabsView.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
-        ])
-        window?.contentView = content
+        let appearance = SettingsPage(
+            title: "Appearance",
+            rows: [
+                SettingsRow(
+                    "Font", items: [sized(font, 240), sized(size, 56), sized(sizeStepper)], keywords: "typeface size"),
+                SettingsRow("Weight", [weight], keywords: "bold font"),
+                SettingsRow(
+                    "Ligatures", [ligatures],
+                    note: "Your guifont option takes priority over these. ⌘+ and ⌘− zoom one window.", keywords: "font"),
+                SettingsRow(
+                    "Padding", items: [sized(padding, 44), sized(paddingStepper), sized(note("points"))],
+                    keywords: "margin inset"),
+                SettingsRow(
+                    "Opacity", items: [sized(opacity, 220), sized(opacityValue, 44)],
+                    keywords: "transparency translucent"),
+                SettingsRow("Opacity", [blur], keywords: "transparency"),
+                SettingsRow(
+                    "Background", items: [sized(useBackground), sized(backgroundWell, 44)],
+                    note: "For transparent.nvim and similar: shown instead of black.", keywords: "color colour"),
+                SettingsRow(
+                    "Ghostty", items: [sized(ghostty), sized(ghosttyNote, 280)], keywords: "terminal theme import"),
+            ])
+        let cursor = SettingsPage(
+            title: "Cursor",
+            rows: [
+                SettingsRow("Cursor", [animate], keywords: "animation motion"),
+                SettingsRow(
+                    "Duration", items: [sized(note("Quick")), sized(speed, 220), sized(note("Slow"))],
+                    keywords: "cursor animation speed"),
+                SettingsRow(
+                    "Trail", items: [sized(note("Rigid")), sized(trail, 220), sized(note("Long"))],
+                    keywords: "cursor animation"),
+                SettingsRow("Particles", [particles], keywords: "cursor effects animation"),
+                SettingsRow("Scrolling", [smoothScroll], keywords: "animation"),
+                SettingsRow("Separate windows", [multigrid], keywords: "multigrid"),
+                SettingsRow("Separate windows", [floatShadows], keywords: "multigrid popup"),
+                SettingsRow("Separate windows", [floatBlur], keywords: "multigrid popup winblend transparency"),
+                SettingsRow("Separate windows", [windowAnimations], keywords: "multigrid animation motion"),
+            ], outro: "Follows guicursor shapes and blinking. Reduce Motion turns movement off.")
+        let native = SettingsPage(
+            title: "Native UI",
+            intro: "Each surface is optional. Off, PicoVim gives its shortcut and job back to Neovim.",
+            rows: surfaces.map { surface, box in
+                box.target = self
+                box.action = #selector(controlChanged(_:))
+                return SettingsRow("", [box], note: surface.detail)
+            }, outro: "Plugins you configure, such as nvim-notify, noice and fidget, always win.")
+        window?.contentView = SettingsView(
+            pages: [general, appearance, cursor, native], frame: NSRect(x: 0, y: 0, width: 660, height: 560))
+    }
+
+    /// Fill the font menu, keeping the choice.
+    private func offer(_ families: [String]) {
+        let chosen = font.titleOfSelectedItem ?? Self.systemFont
+        font.removeAllItems()
+        font.addItems(withTitles: [Self.systemFont] + families)
+        if font.item(withTitle: chosen) == nil { font.addItem(withTitle: chosen) }
+        font.selectItem(withTitle: chosen)
     }
 
     @objc private func controlChanged(_ sender: Any?) {
@@ -409,7 +379,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     // Commit an edited text field when the window closes.
-    func windowWillClose(_ notification: Notification) {
+    package func windowWillClose(_ notification: Notification) {
         window?.makeFirstResponder(nil)
         controlChanged(nil)
     }

@@ -1,0 +1,247 @@
+import AppKit
+
+/// One setting: a label shared by neighbouring rows, its controls and a note.
+@MainActor
+struct SettingsRow {
+    struct Item {
+        let view: NSView
+        /// For controls without a natural width, such as sliders.
+        var width: CGFloat?
+    }
+    var label = ""
+    var items: [Item]
+    var note = ""
+    /// Other words people may look for.
+    var keywords = ""
+
+    init(_ label: String, _ views: [NSView], note: String = "", keywords: String = "") {
+        self.init(label, items: views.map { Item(view: $0) }, note: note, keywords: keywords)
+    }
+
+    init(_ label: String, items: [Item], note: String = "", keywords: String = "") {
+        self.label = label
+        self.items = items
+        self.note = note
+        self.keywords = keywords
+    }
+
+    /// Everything on screen for this row, plus its keywords.
+    func text(page: String) -> String {
+        var parts = [page, label, note, keywords]
+        for item in items {
+            switch item.view {
+            case let popup as NSPopUpButton: parts += popup.itemTitles
+            case let button as NSButton: parts.append(button.title)
+            case let field as NSTextField where !field.isEditable: parts.append(field.stringValue)
+            default: break
+            }
+        }
+        return parts.joined(separator: " ")
+    }
+}
+
+@MainActor
+struct SettingsPage {
+    let title: String
+    var intro = ""
+    let rows: [SettingsRow]
+    var outro = ""
+}
+
+/// The settings pages with a search field over all of them. Rows are placed
+/// by hand, and only those on show: laying out every page with constraints
+/// took seconds on a busy Mac.
+@MainActor
+final class SettingsView: NSView, NSSearchFieldDelegate {
+    let pages: [SettingsPage]
+    let search = NSSearchField()
+    let picker: NSSegmentedControl
+    let list = SettingsList()
+    private let scroll = NSScrollView()
+    private(set) var page = 0
+
+    init(pages: [SettingsPage], frame: NSRect) {
+        self.pages = pages
+        picker = NSSegmentedControl(
+            labels: pages.map(\.title), trackingMode: .selectOne, target: nil, action: nil)
+        super.init(frame: frame)
+        picker.target = self
+        picker.action = #selector(pick(_:))
+        picker.selectedSegment = 0
+        picker.sizeToFit()
+        search.placeholderString = "Search Settings"
+        search.sendsSearchStringImmediately = true
+        search.delegate = self
+        search.setAccessibilityLabel("Search Settings")
+        scroll.hasVerticalScroller = true
+        scroll.drawsBackground = false
+        scroll.documentView = list
+        for view in [picker, search, scroll] as [NSView] { addSubview(view) }
+        place()
+        show()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { return nil }
+
+    override var isFlipped: Bool { true }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        place()
+        list.arrange(width: scroll.contentSize.width)
+    }
+
+    /// ⌘F here means the settings, not the editor behind them.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
+            event.charactersIgnoringModifiers == "f"
+        {
+            window?.makeFirstResponder(search)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    func controlTextDidChange(_ notification: Notification) { show() }
+
+    @objc private func pick(_ sender: Any?) {
+        page = max(0, picker.selectedSegment)
+        search.stringValue = ""
+        show()
+    }
+
+    /// Rows that contain every typed word, page by page.
+    func matches(_ query: String) -> [SettingsPage] {
+        let words = query.split(whereSeparator: \.isWhitespace)
+        return pages.compactMap { page in
+            let rows = page.rows.filter { row in
+                let text = row.text(page: page.title)
+                return words.allSatisfy { text.localizedStandardContains($0) }
+            }
+            return rows.isEmpty ? nil : SettingsPage(title: page.title, rows: rows)
+        }
+    }
+
+    func show() {
+        // A field being edited commits before it leaves the window.
+        if let editing = window?.firstResponder as? NSView, editing.isDescendant(of: list) {
+            window?.makeFirstResponder(nil)
+        }
+        let query = search.stringValue.trimmingCharacters(in: .whitespaces)
+        if query.isEmpty {
+            picker.selectedSegment = page
+            list.show([pages[page]], headings: false)
+        } else {
+            picker.selectedSegment = -1
+            list.show(matches(query), headings: true)
+        }
+        list.arrange(width: scroll.contentSize.width)
+        list.scroll(.zero)
+    }
+
+    private func place() {
+        picker.frame.origin = CGPoint(x: 16, y: 14)
+        let left = picker.frame.maxX + 16
+        search.frame = CGRect(x: left, y: 14, width: max(120, bounds.width - left - 16), height: 24)
+        scroll.frame = CGRect(x: 0, y: 50, width: bounds.width, height: max(0, bounds.height - 50))
+    }
+}
+
+/// The rows on show, from top to bottom.
+@MainActor
+final class SettingsList: NSView {
+    private enum Line {
+        case text(NSTextField, indent: Bool, gap: CGFloat)
+        case row(NSTextField?, [SettingsRow.Item])
+    }
+    private var lines: [Line] = []
+    private(set) var rows: [SettingsRow] = []
+
+    override var isFlipped: Bool { true }
+
+    func show(_ pages: [SettingsPage], headings: Bool) {
+        for view in subviews { view.removeFromSuperview() }
+        lines = []
+        rows = pages.flatMap(\.rows)
+        for page in pages {
+            if headings {
+                let field = NSTextField(labelWithString: page.title)
+                field.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+                append(.text(field, indent: false, gap: lines.isEmpty ? 0 : 12), [field])
+            }
+            if !page.intro.isEmpty { note(page.intro) }
+            var previous: String?
+            for row in page.rows {
+                var label: NSTextField?
+                if !row.label.isEmpty, row.label != previous {
+                    label = NSTextField(labelWithString: row.label + ":")
+                    label?.alignment = .right
+                }
+                previous = row.label
+                for case let control as NSControl in row.items.map(\.view)
+                where !row.label.isEmpty && (control is NSPopUpButton || !(control is NSButton)) {
+                    control.setAccessibilityLabel(row.label)
+                }
+                append(.row(label, row.items), [label].compactMap { $0 } + row.items.map(\.view))
+                if !row.note.isEmpty { note(row.note) }
+            }
+            if !page.outro.isEmpty { note(page.outro) }
+        }
+        if pages.isEmpty { note("No settings match.") }
+    }
+
+    private func note(_ text: String) {
+        let field = NSTextField(wrappingLabelWithString: text)
+        field.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        field.textColor = .secondaryLabelColor
+        field.isSelectable = false
+        append(.text(field, indent: true, gap: 0), [field])
+    }
+
+    private func append(_ line: Line, _ views: [NSView]) {
+        lines.append(line)
+        for view in views {
+            view.translatesAutoresizingMaskIntoConstraints = true
+            addSubview(view)
+        }
+    }
+
+    static let column: CGFloat = 136
+
+    func arrange(width: CGFloat) {
+        var y: CGFloat = 8
+        for line in lines {
+            switch line {
+            case .text(let field, let indent, let gap):
+                let x = indent ? Self.column : 20
+                let available = max(80, width - x - 20)
+                let height = field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: available, height: 2000)).height
+                y += gap
+                field.frame = CGRect(x: x, y: y, width: available, height: ceil(height ?? 16))
+                y = field.frame.maxY + 8
+            case .row(let label, let items):
+                let sizes = items.map { item in
+                    let natural = item.view.intrinsicContentSize
+                    return CGSize(
+                        width: item.width ?? max(ceil(natural.width) + 2, 20),
+                        height: natural.height > 0 ? natural.height : 22)
+                }
+                let height = max(20, sizes.map(\.height).max() ?? 20)
+                var x = Self.column
+                for (item, size) in zip(items, sizes) {
+                    let room = min(size.width, max(40, width - x - 20))
+                    item.view.frame = CGRect(x: x, y: y + (height - size.height) / 2, width: room, height: size.height)
+                    x += room + 8
+                }
+                if let label {
+                    let size = label.intrinsicContentSize
+                    label.frame = CGRect(
+                        x: 8, y: y + (height - size.height) / 2, width: Self.column - 18, height: size.height)
+                }
+                y += height + 6
+            }
+        }
+        setFrameSize(NSSize(width: width, height: y + 10))
+    }
+}

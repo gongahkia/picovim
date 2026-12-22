@@ -10,6 +10,8 @@ Tick an item when it behaves as expected. When something is off, write one line 
 - [ ] **Option as Meta.** With left Option set as Meta in Settings, press a physical `⌥`-key mapping of yours. The other Option key still types accents.
 - [ ] **Typing feel.** Type and scroll for a while in your real setup, next to Ghostty. Nothing should feel slower. Note any visible lag together with the file and plugin involved.
 - [ ] **Launch from the Dock or Finder.** Open PicoVim from the Dock, then run `:echo $PATH` and `:terminal` and compare with a terminal. If launching is slow, try Settings ▸ "Include interactive startup files such as .zshrc" off, and check whether your tools are still found.
+- [ ] **Second launch.** Quit and open PicoVim from the Dock again. "Starting Neovim…" should pass quickly, and `:echo $PATH` a few seconds later should match a terminal.
+- [ ] **Settings.** ⌘, opens promptly and pages switch at once. Search for "font", "blur" and "tabs", change a setting from the results, then clear the search.
 - [ ] **Launch from a shell.** `picovim file +12` opens at line 12. `git commit` with `picovim --wait` as the editor waits for the window to close.
 - [ ] **Insert-mode jump.** An earlier automated session saw the cursor jump to another line once while in Insert mode. Watch for that and note what you had just done.
 - [ ] **Menus and clipboard.** Edit ▸ Cut and Paste on a multi-line Visual selection, then Undo.
