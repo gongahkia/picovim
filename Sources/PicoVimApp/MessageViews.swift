@@ -4,7 +4,7 @@ import PicoVimPresentation
 import UserNotifications
 
 /// Draws what `ext_cmdline` and `ext_messages` hand over: the command line at
-/// the top, short messages in a bubble at the bottom, long output in a panel,
+/// the top, short messages as toasts, long output in a panel,
 /// confirm prompts as a sheet and the mode at the bottom right. Keys always
 /// go to Neovim, except while a panel or sheet is open.
 @MainActor
@@ -13,29 +13,27 @@ final class ExternalScreenPresenter {
     /// Neovim sends them, which the session decides.
     var dialogs = false
     var input: (String) -> Void = { _ in }
+    /// Shows short messages as a toast; an empty list takes it away.
+    var toast: ([ExternalMessage]) -> Void = { _ in }
     /// Gives the keyboard back to the editor after a panel closes.
     var editorFocus: () -> Void = {}
 
     private weak var container: NSView?
     private let commandLine = CommandLineView()
-    private let bubble = MessageBubble()
-    private let mode = MessageBubble()
+    private let mode = ModeLabel()
     private var panel: MessagesPanel?
     private var sheet: NSAlert?
     private var lastRevision = 0
     private var lastHistory = 0
-    private var hide: Task<Void, Never>?
     private var submitted: Date?
     private var font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
 
     init(container: NSView) {
         self.container = container
-        bubble.onClick = { [weak self] in self?.bubble.isHidden = true }
-        mode.compact = true
     }
 
     /// The number of lines past which output opens in a panel.
-    static let bubbleLines = 4
+    static let toastLines = 4
 
     func show(_ screen: Screen, font: NSFont) {
         self.font = font
@@ -43,7 +41,6 @@ final class ExternalScreenPresenter {
         let external = frame.external
         showCommandLine(external, palette: screen.palette)
         guard frame.externalMessages else {
-            bubble.isHidden = true
             mode.isHidden = true
             lastRevision = external.messageRevision
             return
@@ -58,7 +55,7 @@ final class ExternalScreenPresenter {
         }
         let status = [external.showMode.text, external.showCommand.text, external.ruler.text]
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: "   ")
-        mode.show([ExternalMessage(kind: "", content: [StyledChunk(status)])], font: font)
+        mode.show(status, font: font)
         mode.isHidden = status.isEmpty
         layout()
     }
@@ -86,25 +83,17 @@ final class ExternalScreenPresenter {
     }
 
     private func showMessages(_ messages: [ExternalMessage]) {
-        hide?.cancel()
         guard !messages.isEmpty else { return }
         notifyIfAway(messages)
         let lines = messages.reduce(0) { $0 + $1.text.split(separator: "\n", omittingEmptySubsequences: false).count }
         // A confirm question shows in its sheet.
         if sheet != nil, messages.last?.kind == "confirm" { return }
-        if lines > Self.bubbleLines {
-            bubble.isHidden = true
+        if lines > Self.toastLines {
+            toast([])
             openPanel("Output", messages)
             return
         }
-        bubble.show(messages, font: font)
-        bubble.isHidden = false
-        let errors = messages.contains { $0.isError || $0.isWarning }
-        hide = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(errors ? 8 : 4))
-            guard !Task.isCancelled, let self, !self.bubble.hovering else { return }
-            self.bubble.isHidden = true
-        }
+        toast(messages)
     }
 
     private func openPanel(_ title: String, _ messages: [ExternalMessage]) {
@@ -135,7 +124,7 @@ final class ExternalScreenPresenter {
         let cancels = !ordered.contains { ["cancel", "abort"].contains($0.title.lowercased()) }
         if cancels { alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}" }
         sheet = alert
-        bubble.isHidden = true
+        toast([])
         panel?.close()
         alert.beginSheetModal(for: window) { [weak self] response in
             guard let self else { return }
@@ -184,99 +173,66 @@ final class ExternalScreenPresenter {
         commandLine.frame = CGRect(x: (bounds.width - width) / 2, y: titleHeight + 52, width: width, height: height)
         // Above Neovim's last row, which is the status line with no command line.
         let bottom = bounds.height - ceil(font.ascender - font.descender) - 14
-        let room = max(200, bounds.width * 0.6)
         if !mode.isHidden {
             if mode.superview == nil { container.addSubview(mode) }
             let size = mode.fitting(maxWidth: 320)
             mode.frame = CGRect(
                 x: bounds.width - size.width - 12, y: bottom - size.height, width: size.width, height: size.height)
         }
-        if !bubble.isHidden {
-            if bubble.superview == nil { container.addSubview(bubble) }
-            let size = bubble.fitting(maxWidth: room)
-            let right = mode.isHidden ? bounds.width - 12 : mode.frame.minX - 8
-            bubble.frame = CGRect(
-                x: max(12, right - size.width), y: bottom - size.height, width: size.width, height: size.height)
-        }
     }
 
     func removeAll() {
-        hide?.cancel()
         commandLine.removeFromSuperview()
-        bubble.removeFromSuperview()
         mode.removeFromSuperview()
         panel?.close()
         sheet.map { container?.window?.endSheet($0.window) }
     }
 }
 
-/// A rounded card of one or more short messages; errors red, warnings orange.
+/// The mode, pending keys and ruler in a small label; clicks pass through.
 @MainActor
-final class MessageBubble: NSView {
-    var onClick: () -> Void = {}
-    var compact = false
-    private(set) var hovering = false
+final class ModeLabel: NSView {
     private let background = popoverBackground()
-    private let label = NSTextField(wrappingLabelWithString: "")
+    private let label = NSTextField(labelWithString: "")
+    private static let inset = CGSize(width: 8, height: 3)
 
     override var isFlipped: Bool { true }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         shadowed(self)
+        background.layer?.cornerRadius = 6
+        label.textColor = .secondaryLabelColor
+        label.lineBreakMode = .byTruncatingTail
         addSubview(background)
-        label.isSelectable = false
         addSubview(label)
         isHidden = true
-        addTrackingArea(
-            NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    func show(_ messages: [ExternalMessage], font: NSFont) {
-        let text = NSMutableAttributedString()
-        let size = compact ? font.pointSize - 1 : font.pointSize
-        let body = NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
-        for (index, message) in messages.enumerated() {
-            if index > 0 { text.append(NSAttributedString(string: "\n")) }
-            let color: NSColor =
-                message.isError
-                ? .systemRed : message.isWarning ? .systemOrange : compact ? .secondaryLabelColor : .labelColor
-            text.append(NSAttributedString(string: message.text, attributes: [.font: body, .foregroundColor: color]))
-        }
-        label.attributedStringValue = text
-        setAccessibilityLabel(text.string)
+    func show(_ text: String, font: NSFont) {
+        label.font = .monospacedSystemFont(ofSize: font.pointSize - 1, weight: .regular)
+        label.stringValue = text
+        setAccessibilityLabel(text)
         needsLayout = true
     }
 
-    private var inset: CGSize { compact ? CGSize(width: 8, height: 3) : CGSize(width: 12, height: 8) }
-
     func fitting(maxWidth: CGFloat) -> CGSize {
-        let width = maxWidth - inset.width * 2
-        label.preferredMaxLayoutWidth = width
-        // The field's own cell, which wraps with its padding: measuring the
-        // string alone wrapped later than the field does and cut off the
-        // last line of a long message.
-        let size =
-            label.cell?.cellSize(forBounds: CGRect(x: 0, y: 0, width: width, height: 2000))
-            ?? label.intrinsicContentSize
+        let size = label.intrinsicContentSize
         return CGSize(
-            width: ceil(min(size.width, width)) + inset.width * 2, height: ceil(size.height) + inset.height * 2)
+            width: min(maxWidth, ceil(size.width) + Self.inset.width * 2),
+            height: ceil(size.height) + Self.inset.height * 2)
     }
 
     override func layout() {
         super.layout()
         background.frame = bounds
-        background.layer?.cornerRadius = compact ? 6 : 10
-        label.frame = bounds.insetBy(dx: inset.width, dy: inset.height)
+        label.frame = bounds.insetBy(dx: Self.inset.width, dy: Self.inset.height)
     }
 
-    override func mouseDown(with event: NSEvent) { if !compact { onClick() } }
-    override func mouseEntered(with event: NSEvent) { hovering = true }
-    override func mouseExited(with event: NSEvent) { hovering = false }
-    override func hitTest(_ point: NSPoint) -> NSView? { compact ? nil : super.hitTest(point).map { _ in self } }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 /// Long output such as `:ls` or `:!make`, and `:messages`, in a scrolling

@@ -89,4 +89,35 @@ struct NoticeCenterTests {
         center.receive(.progress(.init(id: "d", source: "x", title: "")), at: at(700))
         #expect(center.tasks.map(\.id) == ["d"])
     }
+
+    @Test func neovimsMessagesShareOneToastThatChangesInPlace() {
+        func message(_ text: String, _ kind: String = "") -> ExternalMessage {
+            ExternalMessage(kind: kind, content: [StyledChunk(text)])
+        }
+        var center = NoticeCenter()
+        center.receive(note("server ready"), at: at(0))
+        for count in 1...5 { center.show([message("/total [\(count)/5]", "search_count")], at: at(0)) }
+        #expect(center.toastEntries.map(\.message) == ["/total [5/5]", "server ready"])
+        #expect(center.history.count == 1 && center.unread == 1, "`:messages` keeps these, not the history")
+        center.show(
+            [
+                message("E37: No write since last change", "emsg"),
+                message("E162: No write since last change for buffer \"[No Name]\"", "emsg"),
+            ], at: at(1))
+        let shown = center.toastEntries.first
+        #expect(shown?.level == .error && shown?.message.split(separator: "\n").count == 2)
+        // Errors stay longer than the notification; the timer wakes for both.
+        center.tick(at: at(6))
+        #expect(center.toastEntries.map(\.id) == [NoticeCenter.messageID])
+        #expect(center.nextDeadline() == shown?.expires)
+        center.show([message("  \n")], at: at(6))
+        #expect(center.toastEntries.first == shown, "a blank message changes nothing")
+        center.tick(at: at(30), pauseToasts: true)
+        #expect(!center.toastEntries.isEmpty)
+        center.dismiss(NoticeCenter.messageID)
+        #expect(center.toastEntries.isEmpty && center.nextDeadline() == nil)
+        center.show([message("written")], at: at(40))
+        center.tick(at: at(50))
+        #expect(center.toastEntries.isEmpty)
+    }
 }

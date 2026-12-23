@@ -65,7 +65,7 @@ func shadowed(_ view: NSView) {
 @MainActor
 final class NoticeOverlay: NSView {
     var onDismiss: (Int) -> Void = { _ in }
-    var onOpen: () -> Void = {}
+    var onOpen: (Int) -> Void = { _ in }
     var hoverChanged: (Bool) -> Void = { _ in }
     private var toasts: [Int: ToastView] = [:]
     private var order: [Int] = []
@@ -93,7 +93,7 @@ final class NoticeOverlay: NSView {
     private func makeToast(_ entry: NoticeCenter.Entry) -> ToastView {
         let view = ToastView()
         view.onClose = { [weak self] in self?.onDismiss(entry.id) }
-        view.onClick = { [weak self] in self?.onOpen() }
+        view.onClick = { [weak self] in self?.onOpen(entry.id) }
         addSubview(view)
         toasts[entry.id] = view
         if entry.level >= .warn {

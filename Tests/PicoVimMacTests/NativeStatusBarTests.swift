@@ -95,6 +95,57 @@ struct NativeStatusBarTests {
         #expect(view.items.first { $0.run.label == "lua" }?.control == .language)
     }
 
+    @Test func aSeeThroughWindowShowsOnlyTheBarOnItsRow() async throws {
+        let profile = try Profile(
+            config: """
+                vim.o.shortmess = vim.o.shortmess .. 'I'
+                vim.o.laststatus = 2
+                vim.o.statusline = string.rep('W', 60)
+                vim.api.nvim_set_hl(0, 'StatusLine', { fg = '#ff0000', bg = '#00ff00' })
+                """)
+        defer { withExtendedLifetime(profile) {} }
+        let editor = try await profile.launch(width: 80, height: 20)
+        do {
+            let frame = try await nextMatch(in: editor.frames, "status line") {
+                $0.height == 20 && $0.rows[18][0].text == "W"
+            }
+            let view = EditorView(demo: false, scale: 1)
+            view.frame = CGRect(x: 0, y: 0, width: 900, height: 460)
+            view.opacity = 0.5
+            view.display(try #require(Screen(frame) as Screen?))
+            func pixels() throws -> [NSColor] {
+                let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                let scale = CGFloat(bitmap.pixelsWide) / view.bounds.width
+                let row = view.cellsRect(row: 18, column: 10, width: 40)
+                return try stride(from: row.minX, to: row.maxX, by: 1).map { x in
+                    try #require(
+                        bitmap.colorAt(x: Int(x * scale), y: Int(row.midY * scale))?.usingColorSpace(.sRGB))
+                }
+            }
+            #expect(try pixels().contains { $0.redComponent > 0.7 && $0.alphaComponent > 0.9 })
+            view.showStatusBars([
+                StatusBar(
+                    window: 1000, row: 18, column: 0, width: 80, current: true,
+                    runs: [run(String(repeating: " ", count: 80), 0, fg: 0xFFFFFF, bg: 0x0000FF)])
+            ])
+            for pixel in try pixels() {
+                #expect(pixel.redComponent < 0.1 && pixel.greenComponent < 0.25 && pixel.blueComponent > 0.9)
+                #expect(abs(pixel.alphaComponent - 0.5) < 0.02)
+            }
+            // The opacity slider moves the bar that is already there.
+            view.opacity = 0.8
+            for pixel in try pixels() { #expect(abs(pixel.alphaComponent - 0.8) < 0.02) }
+            // Neovim's own line returns with the bar gone.
+            view.showStatusBars([])
+            #expect(try pixels().contains { $0.redComponent > 0.7 })
+            try await editor.shutdown()
+        } catch {
+            try await editor.shutdown()
+            throw error
+        }
+    }
+
     @Test func aNewWeightIsDrawnAtOnceThoughTheCellsKeepTheirSize() async throws {
         let profile = try Profile(config: "vim.o.shortmess = vim.o.shortmess .. 'I'")
         defer { withExtendedLifetime(profile) {} }

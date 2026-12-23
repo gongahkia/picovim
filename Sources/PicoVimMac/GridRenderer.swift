@@ -105,6 +105,31 @@ package final class GridRenderer {
     /// gutter draws over. Their backgrounds still are.
     package var hiddenText: [Int: [Int]] = [:]
 
+    /// Cells a native bar draws over. Neovim's own cells are left out there,
+    /// so a see-through window shows only the bar; `background` fills them.
+    struct Cover: Equatable {
+        let row: Int
+        let columns: Range<Int>
+        let background: Int?
+    }
+    var covers: [Cover] = []
+    /// The opacity of the covers' backgrounds.
+    var coverOpacity: CGFloat = 1
+
+    private func fill(_ covers: [Cover], in context: CGContext) {
+        context.saveGState()
+        // In place of the canvas colour, not on top of it.
+        context.setBlendMode(.copy)
+        for cover in covers {
+            guard let background = cover.background, let fill = color(background).copy(alpha: coverOpacity) else {
+                continue
+            }
+            context.setFillColor(fill)
+            context.fill(geometry.rect(row: cover.row, column: cover.columns.lowerBound, width: cover.columns.count))
+        }
+        context.restoreGState()
+    }
+
     private func drawGrid(_ screen: Screen, in context: CGContext, focused: Bool, cursor drawsCursor: Bool) {
         let background = screen.palette.normal.background
         let frame = screen.frame
@@ -112,6 +137,22 @@ package final class GridRenderer {
         for row in frame.rows.indices {
             let strip = geometry.rect(row: row, column: 0, width: frame.width)
             guard strip.intersects(clip) else { continue }
+            let covered = backgroundTint < 1 ? [] : covers.filter { $0.row == row }
+            if !covered.isEmpty {
+                context.saveGState()
+                context.addRect(strip)
+                for cover in covered {
+                    context.addRect(
+                        geometry.rect(row: row, column: cover.columns.lowerBound, width: cover.columns.count))
+                }
+                context.clip(using: .evenOdd)
+            }
+            defer {
+                if !covered.isEmpty {
+                    context.restoreGState()
+                    fill(covered, in: context)
+                }
+            }
             screen.forEachRun(in: row) { columns, style in
                 guard style.background != background || backgroundTint < 1 else { return }
                 let fill = color(style.background)

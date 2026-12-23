@@ -3,7 +3,8 @@ import PicoVimCore
 
 /// A window's lualine status line drawn natively over its own row: each
 /// coloured section a rounded segment, the rest plain text, in the system
-/// font. Clicking the encoding, line endings or language opens the same
+/// font. The grid paints the bar's background at the window's opacity and
+/// leaves out Neovim's own text there. Clicking the encoding, line endings or language opens the same
 /// menus as the file strip; other clicks go through to Neovim, so a status
 /// line can still be dragged.
 @MainActor
@@ -108,9 +109,6 @@ final class NativeStatusBar: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard let bar else { return }
-        Self.color(bar.background, fallback: .windowBackgroundColor).setFill()
-        bounds.fill()
         for item in items {
             if item.pill {
                 Self.color(item.run.background, fallback: .controlAccentColor).setFill()

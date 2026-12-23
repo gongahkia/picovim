@@ -48,10 +48,10 @@ package enum NativeSurface: String, CaseIterable, Sendable {
     case messages
     case dialogs
 
-    /// Surfaces that take over part of Neovim's own screen, so they start off.
+    /// Surfaces that decorate the text or change how prompts are answered, so
+    /// they start off.
     package static let optIn: Set<NativeSurface> = [
-        .commandLine, .messages, .dialogs, .stickyScope, .indentGuides, .colorPreviews, .statusBar,
-        .diagnosticCallouts, .minimap,
+        .dialogs, .stickyScope, .indentGuides, .colorPreviews, .diagnosticCallouts, .minimap,
     ]
 
     package var title: String {
@@ -167,7 +167,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .commandLine:
             "`:`, `/`, `?` and input() in a field at the top of the window; keys still go to Neovim, so history, completion, mappings and live previews work. Off, or with noice or ui2: Neovim draws it."
         case .messages:
-            "Messages, errors and warnings float at the bottom, long output and :messages open in a panel, and a banner tells you when a long command finishes in the background. No more Press ENTER. Off, or with noice or ui2: Neovim draws them."
+            "Messages, errors and warnings appear as toasts, long output and :messages open in a panel, and a banner tells you when a long command finishes in the background. No more Press ENTER. Off, or with noice or ui2: Neovim draws them."
         case .dialogs:
             "With native messages on, confirm(), Save changes?, swap-file and file-changed prompts open as a sheet with a button per choice. Off: answer them at the native command line."
         case .languageServers:

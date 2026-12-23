@@ -545,6 +545,13 @@ package final class EditorView: NSView {
             statusBars[id] = nil
         }
         guard let frame = screen?.frame else { return }
+        var covers: [GridRenderer.Cover] = []
+        defer {
+            if renderer.covers != covers {
+                renderer.covers = covers
+                needsDisplay = true
+            }
+        }
         for state in statusStates {
             let view = statusBars[state.window] ?? NativeStatusBar()
             if view.superview == nil {
@@ -574,6 +581,12 @@ package final class EditorView: NSView {
             view.isHidden = windowMotion != nil || state.row >= frame.height || underDrawer
             let rect = cellsRect(row: state.row, column: state.column, width: state.width)
             if view.frame != rect { view.frame = rect }
+            if !view.isHidden {
+                covers.append(
+                    .init(
+                        row: state.row, columns: state.column..<state.column + state.width,
+                        background: state.background))
+            }
         }
     }
 
@@ -990,7 +1003,12 @@ package final class EditorView: NSView {
     }
     /// 1 is opaque.
     package var opacity: Double = 1 {
-        didSet { if opacity != oldValue { refreshBackground() } }
+        didSet {
+            guard opacity != oldValue else { return }
+            renderer.coverOpacity = CGFloat(opacity)
+            refreshBackground()
+            needsDisplay = true
+        }
     }
     /// Notifies the window to update its transparency and blur.
     package var backgroundChanged: (_ rgb: Int, _ opacity: Double) -> Void = { _, _ in }

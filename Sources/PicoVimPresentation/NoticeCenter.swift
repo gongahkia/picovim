@@ -40,7 +40,14 @@ package struct NoticeCenter: Equatable, Sendable {
     package private(set) var tasks: [Task] = []
     /// Notifications since the history was last opened.
     package private(set) var unread = 0
+    /// Neovim's latest short message, as one toast that changes in place, so
+    /// a run of search counts or yanks never stacks. It has its own history
+    /// in `:messages` and stays out of this one.
+    package private(set) var message: Entry?
     private var nextID = 1
+
+    /// The `id` of the toast for Neovim's own messages.
+    package static let messageID = 0
 
     package static let historyLimit = 200
     package static let visibleToasts = 3
@@ -61,7 +68,20 @@ package struct NoticeCenter: Equatable, Sendable {
         return base * min(2, 1 + Double(message.count) / 400)
     }
 
-    package var toastEntries: [Entry] { toasts.compactMap { id in history.first { $0.id == id } } }
+    package var toastEntries: [Entry] {
+        [message].compactMap { $0 } + toasts.compactMap { id in history.first { $0.id == id } }
+    }
+
+    /// Shows what Neovim has just written, replacing its previous message.
+    package mutating func show(_ messages: [ExternalMessage], at now: Date) {
+        let text = messages.map(\.text).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        let level: Level =
+            messages.contains(where: \.isError) ? .error : messages.contains(where: \.isWarning) ? .warn : .info
+        message = Entry(
+            id: Self.messageID, message: text, level: level, title: level == .info ? "Neovim" : "", date: now, count: 1,
+            expires: now.addingTimeInterval(Self.duration(level, message: text)))
+    }
 
     package var running: [Task] { tasks.filter { !$0.progress.finished } }
 
@@ -130,9 +150,15 @@ package struct NoticeCenter: Equatable, Sendable {
         tasks.removeAll { $0.removeAt == nil && now.timeIntervalSince($0.started) > 600 }
     }
 
-    package mutating func dismiss(_ id: Int) { toasts.removeAll { $0 == id } }
+    package mutating func dismiss(_ id: Int) {
+        if id == Self.messageID { message = nil }
+        toasts.removeAll { $0 == id }
+    }
 
-    package mutating func dismissAll() { toasts.removeAll() }
+    package mutating func dismissAll() {
+        message = nil
+        toasts.removeAll()
+    }
 
     /// Opening the history marks everything read and clears the toasts.
     package mutating func markRead() {
@@ -151,6 +177,7 @@ package struct NoticeCenter: Equatable, Sendable {
     package mutating func tick(at now: Date, pauseToasts: Bool = false) {
         if !pauseToasts {
             toasts.removeAll { id in history.first { $0.id == id }.map { $0.expires <= now } ?? true }
+            if let message, message.expires <= now { self.message = nil }
         }
         tasks.removeAll { $0.removeAt.map { $0 <= now } ?? false }
     }

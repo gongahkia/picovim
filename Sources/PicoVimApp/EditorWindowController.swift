@@ -197,6 +197,15 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         self.host = host
         let external = ExternalScreenPresenter(container: container)
         external.input = { [weak session] keys in _ = session?.input(keys) }
+        external.toast = { [weak self] messages in
+            guard let self else { return }
+            if messages.isEmpty {
+                self.notices.dismiss(NoticeCenter.messageID)
+            } else {
+                self.notices.show(messages, at: Date())
+            }
+            self.showNotices()
+        }
         external.editorFocus = { [weak self] in
             guard let self else { return }
             self.window?.makeFirstResponder(self.editorView)
@@ -253,7 +262,17 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                 self?.notices.dismiss(id)
                 self?.showNotices()
             }
-            toasts.onOpen = { [weak self] in self?.toggleNotifications() }
+            toasts.onOpen = { [weak self] id in
+                guard let self else { return }
+                // Neovim keeps its own messages; the rest are in our history.
+                if id == NoticeCenter.messageID {
+                    self.notices.dismiss(id)
+                    self.showNotices()
+                    self.showMessages()
+                } else {
+                    self.toggleNotifications()
+                }
+            }
             toasts.hoverChanged = { [weak self] _ in self?.showNotices() }
             progress.onClick = { [weak self] in self?.toggleNotifications() }
             problemBadge.onClick = { [weak self] in self?.toggleProblems() }

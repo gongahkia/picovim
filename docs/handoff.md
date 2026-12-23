@@ -43,6 +43,15 @@ The historical M2B checkpoint predates M3–M5 and passed 58 portable tests. Its
 
 ## Session record
 
+### 23 December 2026 · native by default, see-through Settings, fonts at once
+
+The owner is using the app daily and asked for these.
+- The status bar, command line and messages start on; short messages are one toast that changes in place (`NoticeCenter.show`).
+- The status bar follows the window's opacity: `GridRenderer.covers` paints its background and leaves out Neovim's cells beneath.
+- The Settings window follows the editor's opacity and blur.
+- A new weight that kept the cell size was not drawn until the next redraw; `EditorView.typography` now asks for one.
+- Evidence: the new tests, with the weight test failing without its fix, and the full suite in both modes. Two timing tests can time out in a full run on a busy Mac and pass alone. Not yet seen in the running app.
+
 ### 22 December 2026 · in-app pass and memory comparison
 
 A copy of the release bundle with its own bundle identifier and settings ran on a disposable profile (neotest with the fixture adapter, lualine, the fixture language server), so the owner's settings were never touched.
@@ -259,13 +268,13 @@ The owner reported slow launches and a slow Settings window, and asked for searc
 
 The owner chose the "p" with a block cursor as the app icon and asked for colour sets with light and dark versions to choose in Settings. Eight are built (`AppIcon`, `IconPicker`); the Dock change has not been seen in the running app.
 
-## Left to do · 22 December 2026
+## Left to do · 23 December 2026
 
 Built: to-do items 3 to 36 of the [running to-do](native-ui.md#running-to-do-17-december-2026). Item 12 covers Telescope and Snacks; fzf-lua keeps its results inside the fzf process, so it stays terminal-drawn.
 
 **Next, in order.**
 
-1. **With the owner away from the Mac:** the surfaces listed as not looked at in the 22 December record.
+1. **With the owner away from the Mac:** the surfaces listed as not looked at in the 22 December record, and the 23 December changes.
 2. **Multigrid:** use it with a real configuration (manual checks), then decide whether it can become the default. Automatic updates wait for published releases.
 3. **The owner's own checks** in [manual checks](manual-checks.md), with their real configuration.
 
