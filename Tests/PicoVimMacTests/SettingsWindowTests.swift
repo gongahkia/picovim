@@ -146,6 +146,41 @@ struct SettingsWindowTests {
         try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
 
+    /// The colour at a point of the rendered window content, from the top left.
+    private func pixel(_ view: NSView, _ x: Int, _ y: Int) throws -> NSColor {
+        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let scale = CGFloat(bitmap.pixelsWide) / view.bounds.width
+        return try #require(bitmap.colorAt(x: Int(CGFloat(x) * scale), y: Int(CGFloat(y) * scale)))
+    }
+
+    @Test func settingsAreAsSeeThroughAsTheEditorButStayReadable() throws {
+        let (controller, view) = try open()
+        defer { withExtendedLifetime(controller) {} }
+        #expect(controller.window?.isOpaque == false && view.backdrop.isHidden)
+        #expect(try pixel(view, 4, 300).alphaComponent > 0.99)
+        var look = Preferences(try #require(UserDefaults(suiteName: "picovim-look-\(UUID().uuidString)")))
+        look.opacity = 0.9
+        look.blur = false
+        controller.reload(look)
+        // The title bar's strip, the page and its edge alike.
+        for y in [2, 300, 580] { #expect(abs(try pixel(view, 4, y).alphaComponent - 0.9) < 0.02) }
+        look.opacity = 0.3
+        controller.reload(look)
+        #expect(abs(try pixel(view, 4, 300).alphaComponent - 0.75) < 0.02)
+        look.blur = true
+        controller.reload(look)
+        #expect(!view.backdrop.isHidden && view.tint.opacity == 0.5)
+        // Dragging the slider moves this window along with the editor.
+        let row = try #require(view.pages[1].rows.first { $0.label == "Opacity" })
+        let slider = try #require(row.items.first?.view as? NSSlider)
+        slider.doubleValue = 1
+        slider.sendAction(slider.action, to: slider.target)
+        #expect(view.backdrop.isHidden && view.tint.opacity == 1)
+        // The controls start below the title bar.
+        #expect(view.search.frame.minY >= view.safeAreaInsets.top + 10)
+    }
+
     @Test func fontsFillInAfterTheWindowOpens() async throws {
         let families = FixedWidthFonts.families()
         #expect(families.contains("Menlo") && !families.contains("Helvetica"))

@@ -58,6 +58,8 @@ final class SettingsView: NSView, NSSearchFieldDelegate {
     let picker: NSSegmentedControl
     let list = SettingsList()
     private let scroll = NSScrollView()
+    let backdrop = NSVisualEffectView()
+    let tint = SettingsTint()
     private(set) var page = 0
 
     init(pages: [SettingsPage], frame: NSRect) {
@@ -76,7 +78,12 @@ final class SettingsView: NSView, NSSearchFieldDelegate {
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
         scroll.documentView = list
-        for view in [picker, search, scroll] as [NSView] { addSubview(view) }
+        scroll.automaticallyAdjustsContentInsets = false
+        backdrop.blendingMode = .behindWindow
+        backdrop.material = .underWindowBackground
+        backdrop.state = .active
+        backdrop.isHidden = true
+        for view in [backdrop, tint, picker, search, scroll] as [NSView] { addSubview(view) }
         place()
         show()
     }
@@ -140,12 +147,44 @@ final class SettingsView: NSView, NSSearchFieldDelegate {
         list.scroll(.zero)
     }
 
-    private func place() {
-        picker.frame.origin = CGPoint(x: 16, y: 14)
-        let left = picker.frame.maxX + 16
-        search.frame = CGRect(x: left, y: 14, width: max(120, bounds.width - left - 16), height: 24)
-        scroll.frame = CGRect(x: 0, y: 50, width: bounds.width, height: max(0, bounds.height - 50))
+    /// The window's title bar lies over the top of this view.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        place()
     }
+
+    /// Follows the editor's opacity and blur. Text stays readable: however
+    /// clear the editor is, some of the background remains.
+    func setTranslucency(opacity: Double, blur: Bool) {
+        let blurred = opacity < 1 && blur
+        backdrop.isHidden = !blurred
+        tint.opacity = opacity < 1 ? max(blurred ? 0.5 : 0.75, opacity) : 1
+    }
+
+    private func place() {
+        backdrop.frame = bounds
+        tint.frame = bounds
+        let top = safeAreaInsets.top
+        picker.frame.origin = CGPoint(x: 16, y: top + 14)
+        let left = picker.frame.maxX + 16
+        search.frame = CGRect(x: left, y: top + 14, width: max(120, bounds.width - left - 16), height: 24)
+        scroll.frame = CGRect(x: 0, y: top + 50, width: bounds.width, height: max(0, bounds.height - top - 50))
+    }
+}
+
+/// The window's background colour at some opacity, in light and dark.
+@MainActor
+final class SettingsTint: NSView {
+    var opacity = 1.0 {
+        didSet { if opacity != oldValue { needsDisplay = true } }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.windowBackgroundColor.withAlphaComponent(opacity).setFill()
+        bounds.fill(using: .copy)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 /// The rows on show, from top to bottom.

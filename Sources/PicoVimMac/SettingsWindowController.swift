@@ -78,9 +78,15 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         self.preferences = preferences
         self.changed = changed
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 660, height: 560), styleMask: [.titled, .closable, .resizable],
+            contentRect: NSRect(x: 0, y: 0, width: 660, height: 590),
+            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false)
         window.title = "PicoVim Settings"
+        // The content view draws the background, title bar included, so all
+        // of it can be as see-through as the editor.
+        window.titlebarAppearsTransparent = true
+        window.backgroundColor = .clear
+        window.isOpaque = false
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 600, height: 320)
         super.init(window: window)
@@ -95,6 +101,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
 
     package func reload(_ preferences: Preferences) {
         self.preferences = preferences
+        updateTranslucency()
         let family = preferences.fontName.isEmpty ? Self.systemFont : preferences.fontName
         if font.item(withTitle: family) == nil { font.addItem(withTitle: family) }
         font.selectItem(withTitle: family)
@@ -292,7 +299,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
                 return SettingsRow("", [box], note: surface.detail)
             }, outro: "Plugins you configure, such as nvim-notify, noice and fidget, always win.")
         window?.contentView = SettingsView(
-            pages: [general, appearance, cursor, native], frame: NSRect(x: 0, y: 0, width: 660, height: 560))
+            pages: [general, appearance, cursor, native], frame: NSRect(x: 0, y: 0, width: 660, height: 590))
     }
 
     /// Fill the font menu, keeping the choice.
@@ -364,7 +371,13 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         trail.isEnabled = next.cursorAnimation
         guard next != preferences else { return }
         preferences = next
+        updateTranslucency()
         changed(next)
+    }
+
+    private func updateTranslucency() {
+        (window?.contentView as? SettingsView)?.setTranslucency(opacity: preferences.opacity, blur: preferences.blur)
+        window?.invalidateShadow()
     }
 
     @objc private func importGhostty(_ sender: Any?) {
