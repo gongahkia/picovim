@@ -1,5 +1,6 @@
 import AppKit
 import PicoVimCore
+import PicoVimMac
 import PicoVimPresentation
 
 extension NoticeCenter.Level {
@@ -392,10 +393,10 @@ final class NotificationsPanel: NSView, NSTableViewDataSource, NSTableViewDelega
     required init?(coder: NSCoder) { return nil }
 
     func present(in host: NSView, editorFocus: @escaping () -> Void) {
-        let width = min(560, max(320, host.bounds.width - 48))
-        let height = min(520, max(220, host.bounds.height - 96))
-        frame = CGRect(x: (host.bounds.width - width) / 2, y: 52, width: width, height: height)
-        autoresizingMask = [.minXMargin, .maxXMargin]
+        frame = PanelPlacement.frame(
+            CGSize(width: 560, height: 520), minimum: CGSize(width: 320, height: 220), in: host.bounds,
+            top: OverlayPanel.top(in: host))
+        autoresizingMask = PanelPlacement.resizing
         host.addSubview(self)
         layoutSubtreeIfNeeded()
         window?.makeFirstResponder(table)

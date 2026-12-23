@@ -1,5 +1,6 @@
 import AppKit
 import PicoVimCore
+import PicoVimMac
 import PicoVimPresentation
 
 /// A floating panel over the editor with the shared look and lifecycle.
@@ -19,17 +20,18 @@ class OverlayPanel: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { return nil }
 
+    /// Below the debug toolbar while a session shows it, which would
+    /// otherwise sit behind the panel's top edge.
+    static func top(in host: NSView) -> CGFloat {
+        guard let bar = host.subviews.first(where: { $0 is DebugToolbar && !$0.isHidden }) else { return 0 }
+        return bar.frame.maxY + 8
+    }
+
     func present(in host: NSView, width: CGFloat, height: CGFloat, focus: NSView, editorFocus: @escaping () -> Void) {
-        let width = min(width, max(360, host.bounds.width - 48))
-        // Below the debug toolbar while a session shows it, which would
-        // otherwise sit behind the panel's top edge.
-        var top: CGFloat = 52
-        if let bar = host.subviews.first(where: { $0 is DebugToolbar && !$0.isHidden }) {
-            top = max(top, bar.frame.maxY + 8)
-        }
-        let height = min(height, max(220, host.bounds.height - top - 44))
-        frame = CGRect(x: (host.bounds.width - width) / 2, y: top, width: width, height: height)
-        autoresizingMask = [.minXMargin, .maxXMargin]
+        frame = PanelPlacement.frame(
+            CGSize(width: width, height: height), minimum: CGSize(width: 360, height: 220), in: host.bounds,
+            top: Self.top(in: host))
+        autoresizingMask = PanelPlacement.resizing
         host.addSubview(self)
         layoutSubtreeIfNeeded()
         window?.makeFirstResponder(focus)

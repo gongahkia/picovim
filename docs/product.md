@@ -76,6 +76,8 @@ PicoVim refuses Neovim options that would replace the embedded UI, such as `--he
 
 ## Command palette
 
+The palette and the other panels, such as Go to File, Problems and Packages, open in the centre of the window. The palette keeps its search field in place as its list shortens.
+
 ⇧⌘P opens a search field over the front window. Type to filter, ↑↓ to choose, Return to run, Escape or a click elsewhere to close. Matching is fuzzy and favours word starts, so `lsy` finds **Lazy: Sync Plugins**.
 
 - **PicoVim.** Every enabled menu command (Settings, New Window, zoom, full screen, Open Recent files and so on), plus New, Next, Previous and Close Workspace.

@@ -1,5 +1,6 @@
 import AppKit
 import PicoVimCore
+import PicoVimMac
 import PicoVimPresentation
 
 /// One row in the palette. `run` happens after the palette closes and the
@@ -118,9 +119,14 @@ final class CommandPalette: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
 
     /// Adds the palette near the top of `host` and focuses the search field.
     func present(in host: NSView, editorFocus: @escaping () -> Void) {
-        let width = min(640, max(320, host.bounds.width - 48))
-        frame = CGRect(x: (host.bounds.width - width) / 2, y: 52, width: width, height: preferredHeight)
-        autoresizingMask = [.minXMargin, .maxXMargin]
+        // Centred at full height. As the list shortens the field stays where
+        // it is, rather than moving with every letter.
+        let full = height(rows: Self.maximumRows)
+        frame = PanelPlacement.frame(
+            CGSize(width: 640, height: full), minimum: CGSize(width: 320, height: full), in: host.bounds,
+            top: OverlayPanel.top(in: host))
+        frame.size.height = preferredHeight
+        autoresizingMask = PanelPlacement.resizing
         host.addSubview(self)
         layoutSubtreeIfNeeded()
         window?.makeFirstResponder(field)
@@ -161,8 +167,10 @@ final class CommandPalette: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         }
     }
 
-    private var preferredHeight: CGFloat {
-        let rows = CGFloat(min(max(shown.count, 1), Self.maximumRows))
+    private var preferredHeight: CGFloat { height(rows: shown.count) }
+
+    private func height(rows count: Int) -> CGFloat {
+        let rows = CGFloat(min(max(count, 1), Self.maximumRows))
         return 48 + rows * Self.rowHeight + 26
     }
 

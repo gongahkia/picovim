@@ -1,5 +1,6 @@
 import AppKit
 import PicoVimCore
+import PicoVimMac
 import PicoVimPresentation
 
 /// The native Packages panel: lazy.nvim and `vim.pack` plugins, and mason
@@ -116,10 +117,10 @@ final class PackagesPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
     // MARK: - Presentation
 
     func present(in host: NSView, editorFocus: @escaping () -> Void) {
-        let width = min(720, max(360, host.bounds.width - 48))
-        let height = min(560, max(240, host.bounds.height - 96))
-        frame = CGRect(x: (host.bounds.width - width) / 2, y: 52, width: width, height: height)
-        autoresizingMask = [.minXMargin, .maxXMargin]
+        frame = PanelPlacement.frame(
+            CGSize(width: 720, height: 560), minimum: CGSize(width: 360, height: 240), in: host.bounds,
+            top: OverlayPanel.top(in: host))
+        autoresizingMask = PanelPlacement.resizing
         host.addSubview(self)
         layoutSubtreeIfNeeded()
         window?.makeFirstResponder(field)
