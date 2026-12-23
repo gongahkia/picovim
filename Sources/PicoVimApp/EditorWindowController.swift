@@ -549,7 +549,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                     self.report("nvim-dap: \(error)")
                 }
             }
-            container.addSubview(bar)
+            // Under the toasts and any open panel.
+            container.addSubview(bar, positioned: .below, relativeTo: toasts)
             debugBar = bar
         }
         _ = debugBar?.show(state)

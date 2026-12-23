@@ -62,6 +62,8 @@ The owner asked to measure how long every page takes to open and to improve it.
 - Settings builds a page's controls when it is first shown and keeps them; Neovim starts before the menus load; the palette opens with the last known commands; Problems shows diagnostics before the TODO search ends; Packages asks mason only for its Tools section; Git no longer waits on `waitUntilExit()`.
 - Tried and dropped: replacing the panels' stack views and measuring buttons by hand. The work did not change.
 - The sidebar, at the owner's request: no sliding rows when it reveals the current file, no rebuild of an unchanged list, Git asked alongside the file list. Later openings went from 294 to 15 ms. `SidebarView` has no automated test; it was measured, not looked at.
+- A review of these changes found and fixed two slips: with the menus installed late, the first window was missing from the Window menu until renamed (also after changing the shortcut setting), and the debugger's toolbar could cover an open panel.
+- Drawing the whole grid (157×46 at 2×) costs about 0.5 ms, so partial redraws are not worth building. What a key costs the app with the owner's configuration has not been measured reliably.
 - Evidence: 402 tests pass in both modes. Not yet seen in the running app.
 
 ### 22 December 2026 · in-app pass and memory comparison

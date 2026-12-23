@@ -189,7 +189,6 @@ final class CommandPalette: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     // Clicks outside the palette close it. Inside, they stay here.
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) ?? self }
 
-    /// Neovim's entries, added once they arrive.
     /// Neovim's entries, in place of any given before.
     func add(_ more: [PaletteEntry]) {
         // App actions first, then Neovim's shortcuts, then the long lists.

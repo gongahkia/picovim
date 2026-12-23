@@ -1123,6 +1123,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         window.addItem(
             withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
         NSApp.windowsMenu = window
+        // A new menu leaves out the windows already open until they are renamed.
+        for open in NSApp.windows where open.isVisible && !open.isExcludedFromWindowsMenu {
+            NSApp.addWindowsItem(open, title: open.title, filename: false)
+        }
         NSApp.mainMenu = bar
     }
 }
