@@ -1,5 +1,6 @@
 import AppKit
 import PicoVimCore
+import PicoVimPresentation
 
 /// A window's lualine status line drawn natively over its own row: each
 /// coloured section a rounded segment, the rest plain text, in the system
@@ -26,17 +27,23 @@ final class NativeStatusBar: NSView {
     private(set) var bar: StatusBar?
     private(set) var items: [Item] = []
     private var status: FileStatus?
+    private(set) var mode: ModeStatus?
     private static let font = NSFont.systemFont(ofSize: 11)
     private static let bold = NSFont.systemFont(ofSize: 11, weight: .semibold)
 
     override var isFlipped: Bool { true }
 
-    func show(_ bar: StatusBar, status: FileStatus?) {
-        guard bar != self.bar || status != self.status else { return }
+    /// `mode` leads the bar of the current window, unless lualine shows it.
+    func show(_ bar: StatusBar, status: FileStatus?, mode: ModeStatus? = nil) {
+        guard bar != self.bar || status != self.status || mode != self.mode else { return }
         self.bar = bar
         self.status = status
+        self.mode = mode
         setAccessibilityRole(.group)
-        setAccessibilityLabel("Status: " + bar.runs.map(\.label).filter { !$0.isEmpty }.joined(separator: ", "))
+        setAccessibilityLabel(
+            "Status: "
+                + ([mode?.name, mode?.detail].compactMap { $0 } + bar.runs.map(\.label)).filter { !$0.isEmpty }.joined(
+                    separator: ", "))
         needsLayout = true
         needsDisplay = true
     }
@@ -83,6 +90,32 @@ final class NativeStatusBar: NSView {
             right -= width + 2
         }
         var left: CGFloat = 4
+        if let mode {
+            func text(_ text: String, like run: StatusBar.Run?, bold: Bool) -> StatusBar.Run {
+                StatusBar.Run(
+                    text: text, column: 0, width: text.count, foreground: run?.foreground,
+                    background: run?.background, bold: bold)
+            }
+            let sides = bar.sides
+            if !bar.runs.contains(where: { ModeStatus.lualineNames.contains($0.label) }) {
+                // The theme's own accent, which lualine changes with the mode.
+                let (placed, width) = item(
+                    text(mode.name, like: sides.left.first, bold: true), x: left, fromRight: false)
+                laid.append(placed)
+                left += width + 2
+            }
+            if !mode.detail.isEmpty {
+                let plain = (sides.left + sides.right).first { $0.background == background }
+                let run = StatusBar.Run(
+                    text: mode.detail, column: 0, width: mode.detail.count, foreground: plain?.foreground,
+                    background: background)
+                let (placed, width) = item(run, x: right, fromRight: true)
+                if right - width >= left {
+                    laid.append(placed)
+                    right -= width + 2
+                }
+            }
+        }
         for run in bar.sides.left {
             let (placed, width) = item(run, x: left, fromRight: false)
             // Left pieces give way to the right end when space runs out.

@@ -535,6 +535,16 @@ package final class EditorView: NSView {
         placeTerminalBar()
     }
 
+    /// Whether the current window has a native status bar, which then shows
+    /// the mode and pending keys.
+    package var statusBarShowsMode: Bool {
+        guard let frame = screen?.frame else { return false }
+        return statusStates.contains {
+            $0.current && $0.row < frame.height
+                && !(terminalDrawer.row == $0.row && terminalDrawer.column == $0.column)
+        }
+    }
+
     /// The native status bars, by window, for tests.
     package var statusBarViews: [Int: NSView] { statusBars }
 
@@ -575,7 +585,9 @@ package final class EditorView: NSView {
                 menu.popUp(positioning: nil, at: CGPoint(x: rect.minX, y: rect.maxY + 2), in: view)
             }
             // Clicks open menus only where file status changes can be sent.
-            view.show(state, status: fileStatusChanged == nil ? nil : buffer?.status)
+            view.show(
+                state, status: fileStatusChanged == nil ? nil : buffer?.status,
+                mode: state.current ? ModeStatus(frame) : nil)
             // Hidden while windows slide, and where the line is off screen.
             let underDrawer = terminalDrawer.row == state.row && terminalDrawer.column == state.column
             view.isHidden = windowMotion != nil || state.row >= frame.height || underDrawer
@@ -1637,6 +1649,7 @@ package final class EditorView: NSView {
         updateWindowMotion()
         if viewportScrollbars, !next.frame.layers.isEmpty { placeScrollbars() }
         if !foldStates.isEmpty { placeFolds() }
+        if !statusStates.isEmpty { placeStatusBars() }
         if shine != nil, reflow || next.frame.scrolls.contains(where: { $0.sequence > shineSequence }) { endShine() }
         if moved && hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
         updateCursor(jump: reflow)

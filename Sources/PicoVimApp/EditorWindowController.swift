@@ -197,6 +197,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         self.host = host
         let external = ExternalScreenPresenter(container: container)
         external.input = { [weak session] keys in _ = session?.input(keys) }
+        external.statusBarShowsMode = { [weak self] in self?.editorView.statusBarShowsMode ?? false }
         external.toast = { [weak self] messages in
             guard let self else { return }
             if messages.isEmpty {
@@ -496,7 +497,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         if !look.terminalDrawer { editorView.showTerminals(TerminalDrawer()) }
         if !look.minimap { editorView.showMinimap(MinimapSnapshot()) }
         if !look.diagnosticCallouts { editorView.showCallouts(CalloutSnapshot()) }
-        if !look.statusBar { editorView.showStatusBars([]) }
+        if !look.statusBar {
+            editorView.showStatusBars([])
+            external?.showMode()
+        }
         if !look.colorPreviews { editorView.showColors(ColorSnapshot()) }
         if !look.indentGuides { editorView.showIndentGuides(IndentGuides()) }
         if !look.stickyScope { editorView.showScopes([]) }
@@ -608,6 +612,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         if case .statusBars(let bars) = notice {
             editorView.showStatusBars(currentLook.statusBar ? bars : [])
+            external?.showMode()
             return
         }
         if case .colors(let snapshot) = notice {

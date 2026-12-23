@@ -15,12 +15,14 @@ final class ExternalScreenPresenter {
     var input: (String) -> Void = { _ in }
     /// Shows short messages as a toast; an empty list takes it away.
     var toast: ([ExternalMessage]) -> Void = { _ in }
+    var statusBarShowsMode: () -> Bool = { false }
     /// Gives the keyboard back to the editor after a panel closes.
     var editorFocus: () -> Void = {}
 
     private weak var container: NSView?
     private let commandLine = CommandLineView()
     private let mode = ModeLabel()
+    private var modeText = ""
     private var panel: MessagesPanel?
     private var sheet: NSAlert?
     private var lastRevision = 0
@@ -41,6 +43,7 @@ final class ExternalScreenPresenter {
         let external = frame.external
         showCommandLine(external, palette: screen.palette)
         guard frame.externalMessages else {
+            modeText = ""
             mode.isHidden = true
             lastRevision = external.messageRevision
             return
@@ -53,10 +56,15 @@ final class ExternalScreenPresenter {
             lastHistory = external.historyRevision
             openPanel("Messages", external.history)
         }
-        let status = [external.showMode.text, external.showCommand.text, external.ruler.text]
+        modeText = [external.showMode.text, external.showCommand.text, external.ruler.text]
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: "   ")
-        mode.show(status, font: font)
-        mode.isHidden = status.isEmpty
+        showMode()
+    }
+
+    /// The mode in its own label, unless the native status bar has it.
+    func showMode() {
+        mode.show(modeText, font: font)
+        mode.isHidden = modeText.isEmpty || statusBarShowsMode()
         layout()
     }
 
@@ -171,8 +179,8 @@ final class ExternalScreenPresenter {
         let titleHeight = (container as? WindowContainer)?.titleHeight ?? 0
         let height = commandLine.preferredHeight
         commandLine.frame = CGRect(x: (bounds.width - width) / 2, y: titleHeight + 52, width: width, height: height)
-        // Above Neovim's last row, which is the status line with no command line.
-        let bottom = bounds.height - ceil(font.ascender - font.descender) - 14
+        // Above Neovim's status line and command line.
+        let bottom = bounds.height - ceil(font.ascender - font.descender) * 2 - 14
         if !mode.isHidden {
             if mode.superview == nil { container.addSubview(mode) }
             let size = mode.fitting(maxWidth: 320)
@@ -220,9 +228,10 @@ final class ModeLabel: NSView {
     }
 
     func fitting(maxWidth: CGFloat) -> CGSize {
-        let size = label.intrinsicContentSize
+        // The cell's own size: the intrinsic one could cut the end off.
+        let size = label.cell?.cellSize ?? label.intrinsicContentSize
         return CGSize(
-            width: min(maxWidth, ceil(size.width) + Self.inset.width * 2),
+            width: min(maxWidth, ceil(size.width) + 2 + Self.inset.width * 2),
             height: ceil(size.height) + Self.inset.height * 2)
     }
 

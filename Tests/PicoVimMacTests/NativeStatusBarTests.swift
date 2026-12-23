@@ -146,6 +146,84 @@ struct NativeStatusBarTests {
         }
     }
 
+    @Test func modeNamesComeFromNeovimsOwnText() {
+        func status(_ mode: String, _ shown: String, _ keys: String = "") -> [String] {
+            let status = ModeStatus(mode: mode, shown: shown, keys: keys)
+            return [status.name, status.detail]
+        }
+        #expect(status("normal", "", "2d") == ["NORMAL", "2d"])
+        #expect(status("insert", "-- INSERT --") == ["INSERT", ""])
+        #expect(status("visual", "-- VISUAL LINE --", "3") == ["VISUAL LINE", "3"])
+        #expect(status("insert", "-- INSERT --recording @q") == ["INSERT", "recording @q"])
+        #expect(status("normal", "recording @q") == ["NORMAL", "recording @q"])
+        #expect(
+            status("insert", "-- Keyword completion (^N^P) match 1 of 3")
+                == ["INSERT", "Keyword completion (^N^P) match 1 of 3"])
+        #expect(status("cmdline_normal", "") == ["COMMAND", ""])
+        // With 'noshowmode' the cursor's mode still tells.
+        #expect(status("replace", "") == ["REPLACE", ""])
+    }
+
+    @Test func theCurrentBarShowsTheModeUnlessLualineDoes() async throws {
+        let profile = try Profile(config: "vim.o.shortmess = vim.o.shortmess .. 'I'")
+        defer { withExtendedLifetime(profile) {} }
+        let editor = try await profile.launch(width: 80, height: 20)
+        do {
+            try await editor.setExternal(commandLine: true, messages: true)
+            let view = EditorView(demo: false, scale: 2)
+            view.frame = CGRect(x: 0, y: 0, width: 700, height: 420)
+            func bar(_ first: String, window: Int = 1000, row: Int = 18, current: Bool = true) -> StatusBar {
+                StatusBar(
+                    window: window, row: row, column: 0, width: 80, current: current,
+                    runs: [
+                        run(" \(first) ", 0, fg: 0x2E3440, bg: 0xD8DEE9),
+                        run(" [No Name] [+]                              ", 15, fg: 0xE5E9F0, bg: 0x4C566A),
+                        run(" unix ", 60, fg: 0xE5E9F0, bg: 0x4C566A), run(" 1:4 ", 75, fg: 0x2E3440, bg: 0xD8DEE9),
+                    ])
+            }
+            func shown(_ window: Int = 1000) throws -> [String] {
+                let bar = try #require(view.statusBarViews[window] as? NativeStatusBar)
+                bar.layoutSubtreeIfNeeded()
+                return bar.items.sorted { $0.frame.minX < $1.frame.minX }.map(\.run.label)
+            }
+            var frame = try await nextMatch(in: editor.frames, "messages") { $0.externalMessages && $0.height == 20 }
+            view.display(try #require(Screen(frame) as Screen?))
+            #expect(!view.statusBarShowsMode)
+            view.showStatusBars([bar("[No Name] [+]"), bar("other", window: 1001, row: 9, current: false)])
+            #expect(view.statusBarShowsMode)
+            #expect(try shown() == ["NORMAL", "[No Name] [+]", "[No Name] [+]", "unix", "1:4"])
+            #expect(try shown(1001).first == "other", "only the current window has a mode")
+
+            // The mode changes with the next screen, without a new bar.
+            _ = try await editor.input("qqi")
+            frame = try await nextMatch(in: editor.frames, "recording insert") {
+                $0.mode == "insert" && $0.external.showMode.text.contains("recording")
+            }
+            view.display(try #require(Screen(frame) as Screen?))
+            #expect(try shown() == ["INSERT", "[No Name] [+]", "[No Name] [+]", "recording @q", "unix", "1:4"])
+            let items = try #require(view.statusBarViews[1000] as? NativeStatusBar).items
+            let mode = try #require(items.first { $0.run.label == "INSERT" })
+            #expect(mode.pill && mode.run.background == 0xD8DEE9 && mode.control == nil)
+            for (index, one) in items.enumerated() {
+                for other in items[(index + 1)...] { #expect(!one.frame.intersects(other.frame)) }
+            }
+            if let folder = ProcessInfo.processInfo.environment["PICOVIM_STATUS_IMAGES"] {
+                let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                try bitmap.representation(using: .png, properties: [:])?
+                    .write(to: URL(fileURLWithPath: "\(folder)/status-mode.png"))
+            }
+
+            // Lualine's own mode is not repeated.
+            view.showStatusBars([bar("INSERT")])
+            #expect(try shown().filter { $0 == "INSERT" }.count == 1)
+            try await editor.shutdown(discardChanges: true)
+        } catch {
+            try await editor.shutdown(discardChanges: true)
+            throw error
+        }
+    }
+
     @Test func aNewWeightIsDrawnAtOnceThoughTheCellsKeepTheirSize() async throws {
         let profile = try Profile(config: "vim.o.shortmess = vim.o.shortmess .. 'I'")
         defer { withExtendedLifetime(profile) {} }
