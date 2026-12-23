@@ -100,7 +100,7 @@ Each panel can be switched off in Settings ▸ Native UI. Try each one on, then 
 - [ ] **Motion.** The cursor glides with its trail and blinks per `guicursor`. Turn on Reduce Motion and it jumps instead. Zoom with ⌘+, ⌘− and a pinch.
 - [ ] **Full screen** with tab strips showing, and back.
 - [ ] **Two displays.** New windows (⇧⌘N) cascade sensibly, and a window moved to the other display redraws at its scale.
-- [ ] **Quitting with unsaved work** in two windows: each refuses in turn and nothing is lost.
+- [ ] **Quitting with unsaved work** in two windows (⌘Q): each asks in turn. Cancel on either keeps both that window and the app open; Save writes a named file and opens a save dialog for an untitled one; Quit Without Saving discards; cancelling the save dialog keeps the window open.
 
 ## A long day
 

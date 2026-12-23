@@ -308,7 +308,7 @@ On the first launch with no saved appearance, PicoVim reads Ghostty's configurat
 2. If the initiating window displays the target, first switch only that window to another listed file, or to a new empty listed buffer if necessary. Do not close the window.
 3. Recheck validity, modification and visibility after autocommands. Only request non-forced deletion of a still-clean, undisplayed target. Stop on any refusal, refresh from Neovim and surface the error. Never implement a per-split hidden-buffer list.
 
-Normal application quit also honors unsaved changes. The isolated test harness may explicitly discard its temporary buffers.
+Closing a window or quitting with unsaved changes asks first: **Save** (or **Save All**) writes the files, with a save dialog for one that has no name yet, **Quit Without Saving** (⌘D) discards the changes, and **Cancel** or a save that fails leaves everything open. Quitting asks for each window in turn. Typing `:q` still follows Neovim's own rules. The isolated test harness may explicitly discard its temporary buffers.
 
 ## V1 surface
 

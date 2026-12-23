@@ -452,6 +452,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             if controllers.isEmpty { NSApp.terminate(nil) }
             return nil
         }
+        controller.isQuitting = { [weak self, weak controller] in
+            guard let self else { return false }
+            return self.pendingQuit && self.quitting === controller
+        }
         controller.closeCompleted = { [weak self, weak controller] allow in
             guard let self, let controller else { return }
             self.closeCompleted(controller, allow: allow)

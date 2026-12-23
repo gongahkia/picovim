@@ -280,6 +280,103 @@ struct WindowSessionTests {
         #expect(saved == "Unsaved work\n")
     }
 
+    private func refused(_ events: Events) async throws -> NeovimError {
+        let event = try await nextMatch(in: events, "refused close") {
+            if case .closeRefused = $0 { return true }
+            return false
+        }
+        guard case .closeRefused(let error) = event, let error = error as? NeovimError else {
+            throw NeovimError.closed
+        }
+        return error
+    }
+
+    @Test func aRefusedCloseNamesItsFilesAndSavingThemLetsItClose() async throws {
+        let profile = try Profile()
+        let named = profile.root.appendingPathComponent("notes.txt")
+        try "before\n".write(to: named, atomically: true, encoding: .utf8)
+        let (window, events) = fixture()
+        window.start { _ in try await profile.launch() }
+        _ = try await displayed(events)
+        #expect(window.input("iuntitled<Esc>:set hidden | edit notes.txt<CR>ccafter<Esc>"))
+        _ = try await displayed(events) { $0.frame.rows[0].map(\.text).joined().hasPrefix("after") }
+        window.close()
+        #expect(try await refused(events).protectsWork)
+        let buffers = await window.unsavedBuffers()
+        try #require(buffers.count == 2)
+        #expect(buffers[0].name.isEmpty && buffers[1].name.hasSuffix("/notes.txt"))
+
+        // A failed save says why, and nothing closes or is lost.
+        let nowhere = profile.root.appendingPathComponent("missing/file.txt").path
+        #expect(await window.save(buffers[0], to: nowhere)?.contains("E212") == true)
+        #expect(await window.save(buffers[0])?.contains("E32") == true, "no name to save it under")
+        #expect(window.phase == .running)
+
+        #expect(await window.save(buffers[1]) == nil)
+        #expect(try String(contentsOf: named, encoding: .utf8) == "after\n")
+        #expect(await window.unsavedBuffers().map(\.id) == [buffers[0].id])
+        let odd = profile.root.appendingPathComponent("a file % #1.txt")
+        #expect(await window.save(buffers[0], to: odd.path) == nil)
+        #expect(try String(contentsOf: odd, encoding: .utf8) == "untitled\n")
+        window.close()
+        #expect(try await finished(events) == nil)
+    }
+
+    @Test func onlyAnExplicitDiscardClosesOverUnsavedChanges() async throws {
+        let profile = try Profile()
+        let named = profile.root.appendingPathComponent("notes.txt")
+        try "before\n".write(to: named, atomically: true, encoding: .utf8)
+        let (window, events) = fixture()
+        window.start { _ in try await profile.launch() }
+        _ = try await displayed(events)
+        #expect(window.input(":edit notes.txt<CR>ccafter<Esc>"))
+        _ = try await displayed(events) { $0.frame.rows[0].map(\.text).joined().hasPrefix("after") }
+        for _ in 0..<2 {
+            window.close()
+            #expect(try await refused(events).protectsWork)
+            #expect(window.phase == .running)
+        }
+        window.close(discardingChanges: true)
+        #expect(try await finished(events) == nil)
+        #expect(try String(contentsOf: named, encoding: .utf8) == "before\n")
+    }
+
+    @Test func aRunningTerminalIsNamedAndCanBeClosedAnyway() async throws {
+        let profile = try Profile()
+        let (window, events) = fixture()
+        window.start { _ in try await profile.launch() }
+        _ = try await displayed(events)
+        #expect(window.input(":terminal /bin/cat<CR>"))
+        _ = try await displayed(events) { $0.frame.title.contains("cat") || $0.frame.mode == "normal" }
+        for _ in 0..<100 where await window.unsavedBuffers().isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(await window.unsavedBuffers().map(\.name) == ["cat"])
+        #expect(await window.unsavedBuffers().map(\.running) == [true])
+        // Neovim 0.13 quits over a running job; older versions refuse (E948).
+        window.close(discardingChanges: true)
+        #expect(try await finished(events) == nil)
+    }
+
+    @Test func theQuestionSaysWhatWouldBeLost() {
+        let untitled = UnsavedBuffer(id: 1, name: "")
+        let file = UnsavedBuffer(id: 2, name: "/project/main.lua")
+        let shell = UnsavedBuffer(id: 3, name: "zsh", running: true)
+        var prompt = UnsavedPrompt([untitled], quitting: true)
+        #expect(prompt.title == "Do you want to save the changes to the untitled file?")
+        #expect(prompt.save == "Save" && prompt.discard == "Quit Without Saving")
+        #expect(prompt.details == "Your changes will be lost if you don’t save them.")
+        prompt = UnsavedPrompt([untitled, file, shell], quitting: false)
+        #expect(prompt.title == "2 files have unsaved changes.")
+        #expect(prompt.details.contains("“main.lua”") && prompt.details.contains("zsh"))
+        #expect(prompt.save == "Save All" && prompt.discard == "Close Without Saving")
+        prompt = UnsavedPrompt([shell], quitting: false)
+        #expect(prompt.title == "“zsh” is still running." && prompt.details == "Closing stops it.")
+        #expect(prompt.save == nil && prompt.discard == "Close Anyway")
+        // Neovim refused but nothing is listed: still a choice, never a dead end.
+        prompt = UnsavedPrompt([], quitting: true)
+        #expect(prompt.title == "You have unsaved changes." && prompt.save == nil)
+        #expect(!NeovimError.rpc(method: "nvim_command", code: 0, message: "queued input").protectsWork)
+    }
+
     @Test func startupFailureTerminatesOnceAndReleasesOwner() async throws {
         weak var released: WindowSession?
         do {

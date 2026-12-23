@@ -121,6 +121,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     var waiters: [String] = []
     /// Called with false when a close or quit is refused, true once closed.
     var closeCompleted: (Bool) -> Void = { _ in }
+    /// Whether this window is closing because the app is quitting.
+    var isQuitting: () -> Bool = { false }
     /// The window is gone. Carries Neovim's exit status for waiting launchers.
     var onFinished: (EditorWindowController, Int) -> Void = { _, _ in }
     /// The user picked a Neovim executable after a failed start.
@@ -2211,7 +2213,11 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     private func handle(_ event: WindowSession.Event) {
         switch event {
-        case .closeRefused, .closeRequiresInput: closeCompleted(false)
+        case .closeRefused(let error):
+            // Quitting waits for the answer to the question about it.
+            if smoke == nil, (error as? NeovimError)?.protectsWork == true { return askAboutUnsaved(error) }
+            closeCompleted(false)
+        case .closeRequiresInput: closeCompleted(false)
         default: break
         }
         if let smoke, smoke.handled(event, in: editorView) { return }
@@ -2257,6 +2263,75 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             closeCompleted(false)
             failed(error)
         }
+    }
+
+    /// Save, discard or cancel. Every path but a successful close ends in
+    /// `closeCompleted(false)`, so quitting never hangs.
+    private func askAboutUnsaved(_ error: Error) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let buffers = await self.session.unsavedBuffers()
+            guard let window = self.window, window.attachedSheet == nil, !self.finished else {
+                return self.closeCompleted(false)
+            }
+            let prompt = UnsavedPrompt(buffers, quitting: self.isQuitting())
+            let alert = NSAlert()
+            alert.messageText = prompt.title
+            alert.informativeText = prompt.details
+            alert.alertStyle = .warning
+            var answers: [CloseAnswer] = []
+            if let save = prompt.save {
+                alert.addButton(withTitle: save).keyEquivalent = "\r"
+                answers.append(.save)
+            }
+            alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+            answers.append(.cancel)
+            let discard = alert.addButton(withTitle: prompt.discard)
+            discard.hasDestructiveAction = true
+            discard.keyEquivalent = "d"
+            discard.keyEquivalentModifierMask = .command
+            answers.append(.discard)
+            let response = await alert.beginSheetModal(for: window)
+            let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+            switch answers.indices.contains(index) ? answers[index] : .cancel {
+            case .discard: self.session.close(discardingChanges: true)
+            case .save:
+                if await self.saveAll(buffers.filter { !$0.running }, in: window) {
+                    self.session.close()
+                } else {
+                    self.stayOpen()
+                }
+            case .cancel: self.stayOpen()
+            }
+        }
+    }
+
+    private enum CloseAnswer { case save, discard, cancel }
+
+    private func stayOpen() {
+        closeCompleted(false)
+        window?.makeFirstResponder(editorView)
+    }
+
+    /// Stops at the first file that is not saved; files written stay written.
+    private func saveAll(_ buffers: [UnsavedBuffer], in window: NSWindow) async -> Bool {
+        for buffer in buffers {
+            var path = ""
+            if buffer.name.isEmpty {
+                let panel = NSSavePanel()
+                panel.message = "Save the untitled file"
+                panel.nameFieldStringValue = "Untitled.txt"
+                panel.isExtensionHidden = false
+                guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url else { return false }
+                path = url.path
+            }
+            if let reason = await session.save(buffer, to: path) {
+                let name = buffer.name.isEmpty ? path : buffer.name
+                alert("“\((name as NSString).lastPathComponent)” was not saved", details: reason)
+                return false
+            }
+        }
+        return true
     }
 
     private func failed(_ error: Error) {

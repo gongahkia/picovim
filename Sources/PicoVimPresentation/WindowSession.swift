@@ -1052,7 +1052,24 @@ package final class WindowSession {
         if phase == .closing { beginShutdown() }
     }
 
-    package func close() {
+    /// What keeps Neovim from closing, after it refused.
+    package func unsavedBuffers() async -> [UnsavedBuffer] {
+        guard phase == .running, let editor else { return [] }
+        return (try? await editor.unsavedBuffers()) ?? []
+    }
+
+    /// Writes one of them; returns why it could not, or nil once saved.
+    package func save(_ buffer: UnsavedBuffer, to path: String = "") async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not running." }
+        do { return try await editor.save(buffer, to: path) } catch { return "\(error)" }
+    }
+
+    /// Set only by the user's answer to the question about unsaved changes,
+    /// and only for that one close.
+    private var discarding = false
+
+    package func close(discardingChanges: Bool = false) {
+        if phase == .running { discarding = discardingChanges }
         switch phase {
         case .idle: finish(nil)
         case .starting, .running:
@@ -1076,7 +1093,7 @@ package final class WindowSession {
                     // Closing the window leaves a server it attached to running.
                     try await editor.detach()
                 } else {
-                    try await editor.shutdown()
+                    try await editor.shutdown(discardChanges: self?.discarding ?? false)
                 }
                 self?.finish(nil)
             } catch {
@@ -1099,6 +1116,7 @@ package final class WindowSession {
 
     private func resume(_ event: Event) {
         guard phase == .closing else { return }
+        discarding = false
         // The original command may still be waiting for an answer in Neovim.
         // Its late response or timeout must not affect a subsequent close.
         closeTask?.cancel()
