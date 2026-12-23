@@ -94,4 +94,47 @@ struct NativeStatusBarTests {
         #expect(view.hitTest(CGPoint(x: mode.frame.midX, y: 9)) == nil)
         #expect(view.items.first { $0.run.label == "lua" }?.control == .language)
     }
+
+    @Test func aNewWeightIsDrawnAtOnceThoughTheCellsKeepTheirSize() async throws {
+        let profile = try Profile(config: "vim.o.shortmess = vim.o.shortmess .. 'I'")
+        defer { withExtendedLifetime(profile) {} }
+        let editor = try await profile.launch(width: 80, height: 20)
+        do {
+            _ = try await editor.input("iMMMMMMMM<Esc>")
+            let frame = try await nextMatch(in: editor.frames, "text") { $0.rows[0][7].text == "M" }
+            let view = EditorView(
+                demo: false, scale: 2, typography: Typography(name: "Menlo", size: 14, weight: 5))
+            let window = NSWindow(
+                contentRect: CGRect(x: 0, y: 0, width: 900, height: 460), styleMask: [.borderless],
+                backing: .buffered, defer: false)
+            window.contentView = view
+            view.display(try #require(Screen(frame) as Screen?))
+            func image() throws -> Data {
+                let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                return try #require(bitmap.representation(using: .png, properties: [:]))
+            }
+            let regular = try image()
+            let cell = view.cellSize
+            var draws = 0
+            view.didDraw = { _ in draws += 1 }
+            view.displayIfNeeded()
+            let settled = draws
+            view.displayIfNeeded()
+            #expect(draws == settled, "nothing is waiting to be drawn")
+            view.typography = Typography(name: "Menlo", size: 14, weight: 9)
+            view.displayIfNeeded()
+            #expect(view.cellSize == cell && draws == settled + 1)
+            #expect(try image() != regular)
+            view.displayIfNeeded()
+            let drawn = draws
+            view.typography = view.typography
+            view.displayIfNeeded()
+            #expect(draws == drawn)
+            try await editor.shutdown(discardChanges: true)
+        } catch {
+            try await editor.shutdown(discardChanges: true)
+            throw error
+        }
+    }
 }

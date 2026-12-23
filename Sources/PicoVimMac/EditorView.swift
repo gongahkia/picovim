@@ -1629,8 +1629,11 @@ package final class EditorView: NSView {
     package var typography: Typography {
         get { renderer.typography }
         set {
+            guard newValue != renderer.typography else { return }
             renderer.typography = newValue
             updateMetrics()
+            // Another weight, or ligatures, may keep the cell size.
+            needsDisplay = true
         }
     }
 
