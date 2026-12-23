@@ -126,7 +126,11 @@ package final class EditorView: NSView {
 
     /// Settings ▸ Smooth scrolling. macOS Reduce Motion turns it off.
     package var smoothScroll = false {
-        didSet { if !smoothScroll { endScrollAnimation() } }
+        didSet {
+            guard !smoothScroll, scrollAnimation != nil else { return }
+            endScrollAnimation()
+            needsDisplay = true
+        }
     }
     /// Settings ▸ Animate windows: under multigrid, split windows slide and
     /// stretch to their new places when the layout changes.
@@ -1620,6 +1624,8 @@ package final class EditorView: NSView {
             screen?.frame.width != next.frame.width || screen?.frame.height != next.frame.height
             || screen?.frame.mode.hasPrefix("cmdline") != next.frame.mode.hasPrefix("cmdline")
         beginScrollAnimation(from: screen, to: next)
+        let previous = screen
+        let cursorBefore = drawnCursor.union(animator.target ?? .null)
         screen = next
         if !next.frame.mouseEnabled {
             dragging = nil
@@ -1627,7 +1633,8 @@ package final class EditorView: NSView {
         }
         let resolved = resolvedBackground(next)
         let rgb = resolved.rgb
-        if background != rgb {
+        let recolored = background != rgb
+        if recolored {
             background = rgb
             let r = CGFloat((rgb >> 16) & 255) / 255
             let g = CGFloat((rgb >> 8) & 255) / 255
@@ -1653,7 +1660,34 @@ package final class EditorView: NSView {
         if shine != nil, reflow || next.frame.scrolls.contains(where: { $0.sequence > shineSequence }) { endShine() }
         if moved && hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
         updateCursor(jump: reflow)
-        needsDisplay = true
+        if !reflow, !recolored, windowMotion == nil, scrollAnimation == nil, !hasMarkedText(),
+            let rows = GridDamage.rows(from: previous, to: next, covers: renderer.covers)
+        {
+            var changed = rows.flatMap(areas(ofRow:))
+            let cursor = cursorBefore.union(animator.target ?? .null)
+            if !cursor.isNull { changed.append(cursor.insetBy(dx: -2, dy: -2)) }
+            for area in changed { setNeedsDisplay(area) }
+            invalidateCursor()
+            changedAreas = changed
+        } else {
+            needsDisplay = true
+            changedAreas = nil
+        }
+    }
+
+    /// What the last screen redrew, for tests: nil for all of it.
+    package private(set) var changedAreas: [CGRect]?
+
+    /// Where a grid row is drawn: in one piece, or one for each window whose
+    /// file strip moves it.
+    private func areas(ofRow row: Int) -> [CGRect] {
+        guard let width = screen?.frame.width else { return [] }
+        let rect = renderer.geometry.rect(row: row, column: 0, width: width)
+        guard !fileLayout.slices.isEmpty else { return [rect] }
+        return fileLayout.slices.compactMap { slice in
+            let part = rect.offsetBy(dx: 0, dy: slice.offset).intersection(slice.destination)
+            return part.isEmpty ? nil : part
+        }
     }
 
     /// The preferred font and zoom. `guifont` still takes priority.

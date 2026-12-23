@@ -270,6 +270,18 @@ The palette does more before its first drawing because that drawing now has Neov
 
 Lessons: `cacheDisplay` renders in software and hid what opening a page costs; without `beginActivity` macOS slows a process that shows no window; and elapsed times from separate runs on a busy Mac cannot be compared, only alternating ones.
 
+## One key · 23 December 2026
+
+What the app's main thread does for one new screen after a key, with the drawing committed to a window that is never shown: 157×46 cells at 2× on an Apple silicon MacBook, syntax-coloured Lua text, a release build, screens prepared beforehand and shown in turn. Three runs of 300 at load 7–12; ranges are across runs.
+
+| A cursor move | Median, ms | p95, ms | Work, M instructions |
+| --- | ---: | ---: | ---: |
+| Whole view repainted, as before | 8.4–11.5 | 14–27 | 42–43 |
+| Changed rows only, native status bar | 0.13–0.20 | 0.28–0.57 | 1.0 |
+| Changed rows only, Neovim's own status line | 2.2–2.6 | 3.3–4.9 | 24 |
+
+With Neovim's own status line, the cursor and the bottom row both change, and AppKit repaints everything between them. The earlier figure of about 0.5 ms for a whole repaint was too low: it covered a repaint of an unchanged screen. An 8-bit layer was tried and made no steady difference. Not measured: the owner's configuration, input delivery and the time until pixels light up. Neovim's own part is about 0.5 ms with a bare profile.
+
 ## Apple silicon soak · 17 December 2026
 
 An Apple silicon MacBook with 16 GB, macOS 26.5.2, Swift 6.3.3 release bundle, Neovim 0.13.0. `Scripts/soak-macos` drives the bundled app through its editing cycle (open, scroll, insert and undo, write, split, a 5,000-line file in a new tab, search, close) about 12 times a minute. Test suites ran alongside at times, so treat CPU as an upper bound.

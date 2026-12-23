@@ -63,8 +63,10 @@ The owner asked to measure how long every page takes to open and to improve it.
 - Tried and dropped: replacing the panels' stack views and measuring buttons by hand. The work did not change.
 - The sidebar, at the owner's request: no sliding rows when it reveals the current file, no rebuild of an unchanged list, Git asked alongside the file list. Later openings went from 294 to 15 ms. `SidebarView` has no automated test; it was measured, not looked at.
 - A review of these changes found and fixed two slips: with the menus installed late, the first window was missing from the Window menu until renamed (also after changing the shortcut setting), and the debugger's toolbar could cover an open panel.
-- Drawing the whole grid (157×46 at 2×) costs about 0.5 ms, so partial redraws are not worth building. What a key costs the app with the owner's configuration has not been measured reliably.
-- Evidence: 402 tests pass in both modes. Not yet seen in the running app.
+- Typing and cursor movement, at the owner's request: every key repainted the whole window. `GridDamage` now marks only the changed rows, so a cursor move costs the app 0.13–0.20 ms instead of 8–12 ms with the native status bar, and about 2.5 ms with Neovim's own status line ([figures](performance.md#one-key--23-december-2026)). An earlier note here that partial redraws were not worth building was wrong.
+- `GridDamageTests` compares pictures: nothing outside the marked areas may differ, with and without file strips and in both modes. Watch in daily use for stale text or cursor marks; `EditorView.display` decides when to repaint everything.
+- What a key costs with the owner's configuration has not been measured. Next: confirm it feels quicker, then consider window creation at launch (about 75 ms).
+- Evidence: 404 tests pass in both modes. Not yet seen in the running app.
 
 ### 22 December 2026 · in-app pass and memory comparison
 
