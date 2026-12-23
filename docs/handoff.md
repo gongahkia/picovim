@@ -2,7 +2,7 @@
 
 ## Start here
 
-**State on 22 December 2026.** Work is on local `main`, ahead of `origin/main` and not pushed. Sessions ran on an Apple silicon MacBook (macOS 26.5, Xcode 26.6, Swift 6.3.3, Neovim 0.13.0). Since 17 December they built the whole running to-do, features from other Neovim apps in three batches with multigrid, and on 19 December four more panels at the owner's request: diagnostic callouts, a minimap, a Tests panel for neotest and a terminal drawer. Most of it was looked at in the app with a test profile on 22 December, not yet with the owner's configuration. The [session record](#session-record) lists evidence, untested items and the next action, and [Left to do](#left-to-do-22-december-2026) lists what remains. What the owner still has to try by hand is gathered in [manual checks](manual-checks.md); read its Findings first and fix what is listed there. Further publication and releases need the owner's fresh authorization.
+**State on 23 December 2026.** Local `main` tracks `origin/main`; the owner had the work up to `098e058` pushed on 23 December. GitHub's `main` carries these commits on top of the repository's older history, so commit IDs in records before that date may exist only on the local branch `backup/main-before-github`. Sessions ran on an Apple silicon MacBook (macOS 26.5, Xcode 26.6, Swift 6.3.3, Neovim 0.13.0). Since 17 December they built the whole running to-do, features from other Neovim apps in three batches with multigrid, and on 19 December four more panels at the owner's request: diagnostic callouts, a minimap, a Tests panel for neotest and a terminal drawer. Most of it was looked at in the app with a test profile on 22 December, not yet with the owner's configuration. The [session record](#session-record) lists evidence, untested items and the next action, and [Left to do](#left-to-do-23-december-2026) lists what remains. What the owner still has to try by hand is gathered in [manual checks](manual-checks.md); read its Findings first and fix what is listed there. Further publication and releases need the owner's fresh authorization.
 
 Pick the section for the device you are on.
 
@@ -292,4 +292,4 @@ Built: to-do items 3 to 36 of the [running to-do](native-ui.md#running-to-do-17-
 - The distribution channel.
 - A week of real editing before calling V1 ready.
 
-**Next action.** Step 1 when the owner is away from the Mac. Nothing from this session is pushed; publication requires fresh authorization.
+**Next action.** Step 1 when the owner is away from the Mac. Further publication requires fresh authorization.
