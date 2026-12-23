@@ -41,11 +41,24 @@ struct SettingsRow {
 }
 
 @MainActor
-struct SettingsPage {
+final class SettingsPage {
     let title: String
-    var intro = ""
-    let rows: [SettingsRow]
-    var outro = ""
+    let intro: String
+    let outro: String
+    /// Built when the page is first shown or searched.
+    private(set) lazy var rows = build()
+    private let build: () -> [SettingsRow]
+
+    init(title: String, intro: String = "", rows: @escaping () -> [SettingsRow], outro: String = "") {
+        self.title = title
+        self.intro = intro
+        self.outro = outro
+        build = rows
+    }
+
+    convenience init(title: String, intro: String = "", rows: [SettingsRow], outro: String = "") {
+        self.init(title: title, intro: intro, rows: { rows }, outro: outro)
+    }
 }
 
 /// The settings pages with a search field over all of them. Rows are placed
@@ -187,6 +200,8 @@ final class SettingsTint: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
+final class SettingsCheckbox: NSButton {}
+
 /// The rows on show, from top to bottom.
 @MainActor
 final class SettingsList: NSView {
@@ -195,14 +210,28 @@ final class SettingsList: NSView {
         case row(NSTextField?, [SettingsRow.Item])
     }
     private var lines: [Line] = []
+    /// Pages stay in place, hidden, so returning to one is quick.
+    private var kept: [ObjectIdentifier: [Line]] = [:]
+    /// Labels made for a search, which go with it.
+    private var temporary: [NSView] = []
+    /// A checkbox's size without its title.
+    private var checkbox: NSSize?
     private(set) var rows: [SettingsRow] = []
 
     override var isFlipped: Bool { true }
 
     func show(_ pages: [SettingsPage], headings: Bool) {
-        for view in subviews { view.removeFromSuperview() }
-        lines = []
+        for view in temporary { view.removeFromSuperview() }
+        temporary = []
+        for view in subviews { view.isHidden = true }
         rows = pages.flatMap(\.rows)
+        let key = headings ? nil : pages.first.map(ObjectIdentifier.init)
+        if let key, let page = kept[key] {
+            lines = page
+            for view in lines.flatMap(Self.views) { view.isHidden = false }
+            return
+        }
+        lines = []
         for page in pages {
             if headings {
                 let field = NSTextField(labelWithString: page.title)
@@ -228,6 +257,30 @@ final class SettingsList: NSView {
             if !page.outro.isEmpty { note(page.outro) }
         }
         if pages.isEmpty { note("No settings match.") }
+        if let key {
+            kept[key] = lines
+        } else {
+            let controls = Set(rows.flatMap(\.items).map { ObjectIdentifier($0.view) })
+            temporary = lines.flatMap(Self.views).filter { !controls.contains(ObjectIdentifier($0)) }
+        }
+    }
+
+    private static func views(_ line: Line) -> [NSView] {
+        switch line {
+        case .text(let field, _, _): [field]
+        case .row(let label, let items): [label].compactMap { $0 } + items.map(\.view)
+        }
+    }
+
+    /// AppKit measures a checkbox slowly. Their titles are plain text, so one
+    /// measurement gives the rest.
+    private func natural(_ view: NSView) -> NSSize {
+        guard let box = view as? SettingsCheckbox else { return view.intrinsicContentSize }
+        let text = box.title.size(withAttributes: [.font: box.font as Any]).width
+        if let checkbox { return NSSize(width: ceil(text + checkbox.width), height: checkbox.height) }
+        let size = box.intrinsicContentSize
+        checkbox = NSSize(width: size.width - text, height: size.height)
+        return size
     }
 
     private func note(_ text: String) {
@@ -241,6 +294,8 @@ final class SettingsList: NSView {
     private func append(_ line: Line, _ views: [NSView]) {
         lines.append(line)
         for view in views {
+            view.isHidden = false
+            guard view.superview !== self else { continue }
             view.translatesAutoresizingMaskIntoConstraints = true
             addSubview(view)
         }
@@ -261,7 +316,7 @@ final class SettingsList: NSView {
                 y = field.frame.maxY + 8
             case .row(let label, let items):
                 let sizes = items.map { item in
-                    let natural = item.view.intrinsicContentSize
+                    let natural = natural(item.view)
                     return CGSize(
                         width: item.width ?? max(ceil(natural.width) + 2, 20),
                         height: natural.height > 0 ? natural.height : 22)

@@ -53,6 +53,7 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
 
     var hasGitsigns = false {
         didSet {
+            if hasGitsigns, hunks.arrangedSubviews.isEmpty { buildHunks() }
             hunks.isHidden = !hasGitsigns
             needsLayout = true
         }
@@ -103,26 +104,6 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
         commitButton.action = #selector(commit)
         hunks.orientation = .horizontal
         hunks.spacing = 4
-        let label = NSTextField(labelWithString: "Hunk:")
-        label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        label.textColor = .secondaryLabelColor
-        hunks.addArrangedSubview(label)
-        let actions: [(HunkAction, String, String)] = [
-            (.previous, "chevron.up", "Previous Hunk"), (.next, "chevron.down", "Next Hunk"),
-            (.stage, "plus", "Stage Hunk"), (.reset, "arrow.uturn.backward", "Reset Hunk (undo with u)"),
-            (.preview, "eye", "Preview Hunk"), (.blame, "person.text.rectangle", "Blame Line"),
-        ]
-        for (action, symbol, title) in actions {
-            let button = NSButton(
-                image: NSImage(systemSymbolName: symbol, accessibilityDescription: title) ?? NSImage(),
-                target: self, action: #selector(hunkClicked(_:)))
-            button.bezelStyle = .recessed
-            button.isBordered = false
-            button.toolTip = title + " (gitsigns)"
-            button.tag = HunkAction.allCases.firstIndex(of: action) ?? 0
-            button.setAccessibilityLabel(title)
-            hunks.addArrangedSubview(button)
-        }
         hunks.isHidden = true
         status.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         status.textColor = .secondaryLabelColor
@@ -165,6 +146,30 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
             addSubview(view)
         }
         updateComposer()
+    }
+
+    /// gitsigns' buttons, only for those who have it.
+    private func buildHunks() {
+        let label = NSTextField(labelWithString: "Hunk:")
+        label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        label.textColor = .secondaryLabelColor
+        hunks.addArrangedSubview(label)
+        let actions: [(HunkAction, String, String)] = [
+            (.previous, "chevron.up", "Previous Hunk"), (.next, "chevron.down", "Next Hunk"),
+            (.stage, "plus", "Stage Hunk"), (.reset, "arrow.uturn.backward", "Reset Hunk (undo with u)"),
+            (.preview, "eye", "Preview Hunk"), (.blame, "person.text.rectangle", "Blame Line"),
+        ]
+        for (action, symbol, title) in actions {
+            let button = NSButton(
+                image: NSImage(systemSymbolName: symbol, accessibilityDescription: title) ?? NSImage(),
+                target: self, action: #selector(hunkClicked(_:)))
+            button.bezelStyle = .recessed
+            button.isBordered = false
+            button.toolTip = title + " (gitsigns)"
+            button.tag = HunkAction.allCases.firstIndex(of: action) ?? 0
+            button.setAccessibilityLabel(title)
+            hunks.addArrangedSubview(button)
+        }
     }
 
     func present(in host: NSView, editorFocus: @escaping () -> Void) {

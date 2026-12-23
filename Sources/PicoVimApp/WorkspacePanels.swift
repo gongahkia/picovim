@@ -357,8 +357,15 @@ final class FindInFilesPanel: OverlayPanel, NSSearchFieldDelegate, NSTableViewDa
         showReplace(false)
     }
 
-    func present(in host: NSView, seed: String, editorFocus: @escaping () -> Void) {
-        if !seed.isEmpty { field.stringValue = seed }
+    /// The Visual selection, unless something was typed while Neovim answered.
+    func seed(_ text: String) {
+        guard !text.isEmpty, field.stringValue.isEmpty, superview != nil else { return }
+        field.stringValue = text
+        field.currentEditor()?.selectAll(nil)
+        runSearch(after: .zero)
+    }
+
+    func present(in host: NSView, editorFocus: @escaping () -> Void) {
         present(in: host, width: 760, height: 580, focus: field, editorFocus: editorFocus)
         field.currentEditor()?.selectAll(nil)
         if !field.stringValue.isEmpty { runSearch(after: .zero) }

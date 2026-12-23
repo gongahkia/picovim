@@ -111,8 +111,13 @@ final class ProblemBadge: NSView {
 final class ProblemsPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     var dismissed: () -> Void = {}
     /// A fresh snapshot, with the items of this trouble.nvim mode when it
-    /// names one; nil while Neovim cannot answer.
-    var load: (_ troubleMode: String) async -> ProblemSnapshot? = { _ in nil }
+    /// names one; nil while Neovim cannot answer. `early` has all but the
+    /// TODO comments, which take a search of the whole folder.
+    var load:
+        (_ troubleMode: String, _ early: @escaping @MainActor @Sendable (ProblemSnapshot) -> Void) async ->
+            ProblemSnapshot? = {
+                _, _ in nil
+            }
     /// Closes the panel first, then moves Neovim to the problem.
     var jump: (Problem) -> Void = { _ in }
     /// Closes the panel and runs an Ex command, such as `copen`.
@@ -302,7 +307,12 @@ final class ProblemsPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
             guard let self else { return }
             repeat {
                 self.reloadAgain = false
-                let next = await self.load(self.section == .trouble ? self.troubleMode : "")
+                let next = await self.load(self.section == .trouble ? self.troubleMode : "") { [weak self] early in
+                    // Later loads keep what is on show until all of it is new.
+                    guard let self, self.snapshot == nil, self.superview != nil else { return }
+                    self.snapshot = early
+                    self.render()
+                }
                 guard !Task.isCancelled else { return }
                 if let next { self.snapshot = next }
                 self.render()
@@ -394,6 +404,7 @@ final class ProblemsPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
             case .diagnostics: "No problems in loaded buffers."
             case .quickfix: "The quickfix list is empty."
             case .location: "This window's location list is empty."
+            case .todos where snapshot?.todosPending == true: "Looking for TODO comments…"
             case .todos: "No TODO, FIXME or similar comments in this folder."
             case .trouble:
                 snapshot?.troubleMode == troubleMode

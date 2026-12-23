@@ -106,6 +106,29 @@ struct PackageTests {
         }
     }
 
+    @Test func masonIsOnlyAskedWhenItsToolsAreOnShow() async throws {
+        try await withEditor { editor in
+            _ = try await editor.rpc.call(
+                "nvim_exec_lua",
+                [
+                    .string(
+                        """
+                        _G.asked = 0
+                        package.loaded['mason-registry'] = {
+                          get_all_packages = function() _G.asked = _G.asked + 1; return {} end,
+                        }
+                        """), .array([]),
+                ])
+            let plugins = try await editor.packageSnapshot(tools: false)
+            #expect(!plugins.managers.contains(.mason) && plugins.tools.isEmpty)
+            var asked = try await editor.rpc.call("nvim_exec_lua", [.string("return _G.asked"), .array([])])
+            #expect(asked == .int(0))
+            #expect(try await editor.packageSnapshot().managers.contains(.mason))
+            asked = try await editor.rpc.call("nvim_exec_lua", [.string("return _G.asked"), .array([])])
+            #expect(asked == .int(1))
+        }
+    }
+
     @Test func withoutManagersTheSnapshotIsEmptyNotAnError() async throws {
         try await withEditor { editor in
             let snapshot = try await editor.packageSnapshot()

@@ -49,6 +49,12 @@ struct GitAndDebugTests {
         try "one\n".write(to: root.appendingPathComponent("a.txt"), atomically: true, encoding: .utf8)
         #expect(await Git.root(of: root)?.resolvingSymlinksInPath() == root.resolvingSymlinksInPath())
         #expect(await Git.status(root)?.untracked.map(\.path) == ["a.txt"])
+        // From a folder inside, the same paths, from the repository's root.
+        let inside = root.appendingPathComponent("sub")
+        try FileManager.default.createDirectory(at: inside, withIntermediateDirectories: true)
+        try "in\n".write(to: inside.appendingPathComponent("b.txt"), atomically: true, encoding: .utf8)
+        #expect(await Git.status(inside)?.untracked.map(\.path) == ["a.txt", "sub/b.txt"])
+        try FileManager.default.removeItem(at: inside)
         #expect(await Git.stage(["a.txt"], in: root) == nil)
         #expect(await Git.status(root)?.staged.map(\.path) == ["a.txt"])
         // Before the first commit, unstaging falls back to rm --cached.

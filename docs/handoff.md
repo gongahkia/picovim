@@ -55,6 +55,15 @@ The owner is using the app daily and asked for these.
 - The palette and panels open in the centre of the window (`PanelPlacement`). So does the command line field, at the owner's request; watch whether it covers the match while searching.
 - Evidence: the new tests, with the weight test failing without its fix, and the full suite in both modes. Two timing tests can time out in a full run on a busy Mac and pass alone. Not yet seen in the running app.
 
+### 23 December 2026 · startup time of every page
+
+The owner asked to measure how long every page takes to open and to improve it.
+- `PICOVIM_MEASURE_PAGES` (`PageTiming`) times launch-to-panel work without showing a window. Results and method are in [performance](performance.md#every-page--23-december-2026).
+- Settings builds a page's controls when it is first shown and keeps them; Neovim starts before the menus load; the palette opens with the last known commands; Problems shows diagnostics before the TODO search ends; Packages asks mason only for its Tools section; Git no longer waits on `waitUntilExit()`.
+- Tried and dropped: replacing the panels' stack views and measuring buttons by hand. The work did not change.
+- Open: the sidebar takes about 290 ms to fill.
+- Evidence: 402 tests pass in both modes. Not yet seen in the running app.
+
 ### 22 December 2026 · in-app pass and memory comparison
 
 A copy of the release bundle with its own bundle identifier and settings ran on a disposable profile (neotest with the fixture adapter, lualine, the fixture language server), so the owner's settings were never touched.

@@ -703,9 +703,9 @@ package final class WindowSession {
 
     /// What the package managers report. nil before Neovim is ready or while
     /// it is blocked at a prompt.
-    package func packageSnapshot() async -> PackageSnapshot? {
+    package func packageSnapshot(tools: Bool = true) async -> PackageSnapshot? {
         guard phase == .running, let editor else { return nil }
-        return try? await editor.packageSnapshot()
+        return try? await editor.packageSnapshot(tools: tools)
     }
 
     /// Starts a package action. Returns false before Neovim is ready.
@@ -949,9 +949,23 @@ package final class WindowSession {
 
     /// Diagnostics, lists and TODOs, and trouble.nvim's modes with the items
     /// of `troubleMode` when it names one.
-    package func problemSnapshot(troubleMode: String = "") async -> ProblemSnapshot? {
+    /// `early` receives everything but the TODO comments as soon as Neovim
+    /// has answered.
+    package func problemSnapshot(
+        troubleMode: String = "", early: (@MainActor @Sendable (ProblemSnapshot) -> Void)? = nil
+    ) async -> ProblemSnapshot? {
         guard phase == .running, let editor else { return nil }
         guard var snapshot = try? await editor.problemSnapshot() else { return nil }
+        if let trouble = try? await editor.trouble(mode: troubleMode) {
+            snapshot.troubleModes = trouble.modes
+            snapshot.trouble = trouble.items
+            snapshot.troubleMode = troubleMode
+        }
+        if let early {
+            snapshot.todosPending = true
+            early(snapshot)
+            snapshot.todosPending = false
+        }
         // TODO comments in the working directory, with the user's keywords.
         if let context = try? await editor.searchContext(), !context.directory.isEmpty,
             let keywords = try? await editor.todoKeywords()
@@ -959,11 +973,6 @@ package final class WindowSession {
             let found = await TodoSearch.run(keywords, in: URL(fileURLWithPath: context.directory))
             snapshot.todos = found.todos
             if found.truncated { snapshot.truncated = true }
-        }
-        if let trouble = try? await editor.trouble(mode: troubleMode) {
-            snapshot.troubleModes = trouble.modes
-            snapshot.trouble = trouble.items
-            snapshot.troubleMode = troubleMode
         }
         return snapshot
     }

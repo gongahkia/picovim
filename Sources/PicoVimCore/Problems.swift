@@ -83,6 +83,8 @@ package struct ProblemSnapshot: Equatable, Sendable {
     package var locationTitle = ""
     /// TODO comments across the project, found by the app, not Neovim.
     package var todos: [Problem] = []
+    /// The search for them has not finished.
+    package var todosPending = false
     /// trouble.nvim's modes, sorted; empty when Trouble is not loaded.
     package var troubleModes: [String] = []
     /// The items of `troubleMode`, as Trouble's own view would list them.

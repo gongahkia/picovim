@@ -95,7 +95,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private let problemBadge = ProblemBadge()
     private let blameLabel = BlameLabel()
     private var blameState = BlameState()
-    private let debugBar = DebugToolbar()
+    /// Made for the first debug session.
+    private var debugBar: DebugToolbar?
     private var appearanceWatch: NSKeyValueObservation?
     private var sourceControl: SourceControlPanel?
     private var symbolPanel: SymbolPanel?
@@ -284,14 +285,6 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             blameLabel.isHidden = true
             blameLabel.onClick = { [weak self] in self?.showBlameCommit() }
             container.addSubview(blameLabel)
-            debugBar.isHidden = true
-            debugBar.perform = { [weak self] action in
-                Task { @MainActor in
-                    guard let self, let error = await self.session.debug(action) else { return }
-                    self.report("nvim-dap: \(error)")
-                }
-            }
-            container.addSubview(debugBar)
             progress.isHidden = true
             container.addSubview(toasts)
             container.addSubview(progress)
@@ -371,7 +364,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     func start() {
         LaunchTrace.mark("window created")
-        showWindow(nil)
+        if !PageTiming.enabled { showWindow(nil) }
         window?.makeFirstResponder(editorView)
         LaunchTrace.mark("window shown")
         session.resize(to: editorView.gridSize)
@@ -523,7 +516,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         session.sessionFile = look.sessions ? sessionFile : nil
         if !look.scrollbars { editorView.showScrollbars([]) }
         if !look.debugToolbar {
-            _ = debugBar.show(DebugState())
+            _ = debugBar?.show(DebugState())
         }
         if !look.problems {
             problemCounts = ProblemCounts()
@@ -546,7 +539,25 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         if !clear { editorView.needsDisplay = true }
     }
 
+    private func showDebugBar(_ state: DebugState) {
+        if debugBar == nil, state != DebugState(), let container {
+            let bar = DebugToolbar()
+            bar.isHidden = true
+            bar.perform = { [weak self] action in
+                Task { @MainActor in
+                    guard let self, let error = await self.session.debug(action) else { return }
+                    self.report("nvim-dap: \(error)")
+                }
+            }
+            container.addSubview(bar)
+            debugBar = bar
+        }
+        _ = debugBar?.show(state)
+    }
+
     // MARK: - Command palette
+
+    private var paletteCatalog: PaletteCatalog?
 
     /// Opens the palette, or closes it if it is already open.
     func togglePalette(appEntries: [PaletteEntry]) {
@@ -566,10 +577,14 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             guard let self else { return }
             self.window?.makeFirstResponder(self.editorView)
         }
-        // Neovim's entries arrive after the window opens, so the palette never waits.
+        // Neovim's entries arrive after the window opens, so the palette never
+        // waits. Until they do, it has those of last time.
+        let last = paletteCatalog
+        if let last { palette.add(neovimEntries(last)) }
         Task { @MainActor [weak self, weak palette] in
-            guard let self, let catalog = await session.paletteCatalog(), let palette else { return }
-            palette.add(self.neovimEntries(catalog))
+            guard let self, let catalog = await session.paletteCatalog() else { return }
+            self.paletteCatalog = catalog
+            if catalog != last { palette?.add(self.neovimEntries(catalog)) }
         }
     }
 
@@ -653,7 +668,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             // A step or stop changes what the variables panel shows.
             debugPanel?.reload()
             guard look.debugToolbar else { return }
-            _ = debugBar.show(state)
+            showDebugBar(state)
             layoutNotices()
             return
         }
@@ -716,7 +731,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                 x: container.bounds.width - width - 12, y: top + 8, width: width, height: findBar.height)
             below = findBar.frame.maxY + 8
         }
-        if !debugBar.isHidden {
+        if let debugBar, !debugBar.isHidden {
             let width = debugBar.show(debugBar.state)
             debugBar.frame = CGRect(
                 x: (container.bounds.width - width) / 2, y: top + 8, width: width, height: DebugToolbar.height)
@@ -1366,10 +1381,12 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         sourceControl = panel
         let session = session
         panel.load = {
-            guard let context = await session.searchContext(),
-                let root = await Git.root(of: URL(fileURLWithPath: context.directory)),
-                let status = await Git.status(root)
-            else { return nil }
+            guard let context = await session.searchContext() else { return nil }
+            // Git answers for the whole repository from any folder in it.
+            let directory = URL(fileURLWithPath: context.directory)
+            async let root = Git.root(of: directory)
+            async let status = Git.status(directory)
+            guard let root = await root, let status = await status else { return nil }
             return (root, status)
         }
         panel.openFile = { [weak self] url in
@@ -1491,14 +1508,14 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                 "Changed \(outcome.files) file\(outcome.files == 1 ? "" : "s"), not saved · :wa writes them, u undoes"
         }
         panel.dismissed = { [weak self] in self?.findInFiles = nil }
-        Task { @MainActor [weak self] in
+        panel.present(in: container) { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self.editorView)
+        }
+        Task { @MainActor [weak panel] in
             let selection = await session.beginFind()
             session.endFind()
-            guard let self, self.findInFiles === panel, panel.superview == nil else { return }
-            panel.present(in: container, seed: selection) { [weak self] in
-                guard let self else { return }
-                self.window?.makeFirstResponder(self.editorView)
-            }
+            panel?.seed(selection)
         }
     }
 
@@ -1513,7 +1530,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         let panel = ProblemsPanel()
         problemsPanel = panel
         let session = session
-        panel.load = { mode in await session.problemSnapshot(troubleMode: mode) }
+        panel.load = { mode, early in await session.problemSnapshot(troubleMode: mode, early: early) }
         panel.jump = { [weak self] problem in
             Task { @MainActor in
                 guard let error = await session.jump(to: problem) else { return }
@@ -1571,7 +1588,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         let panel = PackagesPanel()
         packages = panel
         let session = session
-        panel.load = { await session.packageSnapshot() }
+        panel.load = { tools in await session.packageSnapshot(tools: tools) }
         panel.run = { action in session.runPackage(action) { NSSound.beep() } }
         panel.openCommand = { [weak self] command in self?.runPalette(command: command) }
         panel.dismissed = { [weak self] in self?.packages = nil }
@@ -1897,9 +1914,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     private func reloadMarks(in directory: String) async {
         let marks = await Task.detached(priority: .utility) { () -> FileMarks in
-            guard let root = await Git.root(of: URL(fileURLWithPath: directory)),
-                let status = await Git.status(root)
-            else { return FileMarks() }
+            let folder = URL(fileURLWithPath: directory)
+            async let root = Git.root(of: folder)
+            async let status = Git.status(folder)
+            guard let root = await root, let status = await status else { return FileMarks() }
             return FileMarks(status, gitRoot: root.path, root: directory)
         }.value
         guard !Task.isCancelled else { return }

@@ -98,8 +98,11 @@ package enum PackageAction: Sendable, Equatable {
 }
 
 extension NeovimSession {
-    package func packageSnapshot() async throws -> PackageSnapshot {
-        try PackageSnapshot(try await rpc.call("nvim_exec_lua", [.string(Self.snapshotScript), .array([])]))
+    /// Asking mason about its tools holds Neovim up for tens of milliseconds,
+    /// so leave `tools` out unless they are on show.
+    package func packageSnapshot(tools: Bool = true) async throws -> PackageSnapshot {
+        try PackageSnapshot(
+            try await rpc.call("nvim_exec_lua", [.string(Self.snapshotScript), .array([.bool(tools)])]))
     }
 
     package func runPackage(_ action: PackageAction) async throws {
@@ -111,6 +114,7 @@ extension NeovimSession {
     }
 
     private static let snapshotScript = #"""
+        local want_tools = ...
         local managers, plugins, tools = {}, {}, {}
         local function short(info) return info and info.commit and info.commit:sub(1, 7) or '' end
 
@@ -161,7 +165,8 @@ extension NeovimSession {
           end
         end
 
-        local ok_mason, registry = pcall(require, 'mason-registry')
+        local ok_mason, registry = false, nil
+        if want_tools then ok_mason, registry = pcall(require, 'mason-registry') end
         if ok_mason and type(registry.get_all_packages) == 'function' then
           table.insert(managers, 'mason')
           local ok_all, all = pcall(registry.get_all_packages)

@@ -46,6 +46,38 @@ struct SettingsWindowTests {
         #expect(view.picker.selectedSegment == 0 && view.list.rows.count == view.pages[0].rows.count)
     }
 
+    @Test func pagesAreBuiltWhenShownAndKeepTheirControls() throws {
+        var saved: Preferences?
+        let (controller, view) = try open { saved = $0 }
+        defer { withExtendedLifetime(controller) {} }
+        func pick(_ index: Int) {
+            view.picker.selectedSegment = index
+            view.picker.sendAction(view.picker.action, to: view.picker.target)
+        }
+        // A change before Native UI is ever opened leaves its switches alone.
+        let before = Preferences(try #require(UserDefaults(suiteName: "picovim-\(UUID().uuidString)"))).nativeSurfaces
+        let quit = try #require(
+            view.pages[0].rows.flatMap(\.items).compactMap { $0.view as? NSButton }
+                .first { $0.title.hasPrefix("Quit when") })
+        quit.performClick(nil)
+        #expect(saved?.nativeSurfaces == before && !before.isEmpty)
+
+        pick(3)
+        let box = try #require(view.list.rows.first?.items.first?.view as? NSButton)
+        #expect(!box.isHidden && box.superview === view.list)
+        pick(0)
+        #expect(box.isHidden && !quit.isHidden)
+        // A search borrows the control; its page has it back afterwards.
+        view.search.stringValue = box.title
+        view.show()
+        #expect(!box.isHidden && quit.isHidden)
+        pick(3)
+        let shown = view.list.subviews.filter { !$0.isHidden }
+        #expect(!box.isHidden && shown.count == view.list.rows.count * 2 + 2)
+        box.performClick(nil)
+        #expect(saved?.nativeSurfaces.symmetricDifference(before).count == 1)
+    }
+
     @Test func theAppIconIsChosenByColoursAndTheme() throws {
         var saved: Preferences?
         let (controller, view) = try open { saved = $0 }

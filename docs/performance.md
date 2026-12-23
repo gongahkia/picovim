@@ -236,6 +236,38 @@ Two `Scripts/soak-macos` runs side by side for 30 minutes on the same Mac with t
 
 About 88% of Neovim's growth happens without PicoVim. One pair of runs cannot tell whether the remaining 1.85 MiB per 100 cycles is noise or PicoVim's observers. The app levelled off at about 180 MiB.
 
+## Every page · 23 December 2026
+
+`PICOVIM_MEASURE_PAGES=1` opens every panel and Settings page in a window that is never shown, prints how long each takes and quits. Names choose some of them. It uses the real preferences and Neovim configuration but saves nothing. Run the binary inside an app bundle, or it reads another settings domain.
+
+```sh
+PICOVIM_MEASURE_PAGES=1 build/PicoVim.app/Contents/MacOS/PicoVim
+PICOVIM_MEASURE_PAGES="Settings,Problems" build/PicoVim.app/Contents/MacOS/PicoVim
+```
+
+*Drawn* ends when the page first draws, *filled* when its contents stop changing. The window server, the display and the panels' fade are left out. Work is in millions of processor instructions, which other programs hardly affect. Each cell is before → after on an Apple silicon MacBook: the best of eight later openings, in two alternating runs of each version.
+
+| Page | Drawn, ms | Filled, ms | Work |
+| --- | ---: | ---: | ---: |
+| Settings window | 114 → 60 | same | 1016 → 487 |
+| Settings, General | 11 → 4 | same | 107 → 36 |
+| Settings, Appearance | 32 → 33 | same | 286 → 271 |
+| Settings, Cursor | 23 → 20 | same | 205 → 164 |
+| Settings, Native UI | 17 → 3 | same | 176 → 35 |
+| Command Palette | 14 → 17 | 32 → 17 | 105 → 164 |
+| Find in Files | 20 → 17 | 20 → 17 | 150 → 120 |
+| Problems | 36 → 34 | 55 → 50 | 258 → 259 |
+| Source Control | 20 → 16 | 62 → 50 | 136 → 91 |
+| Packages | 12 → 10 | 73 → 54 | 75 → 74 |
+
+The palette does more before its first drawing because that drawing now has Neovim's commands too. The other panels draw in 1–10 ms and did not change. The sidebar draws in 10 ms but takes about 290 ms to fill, before and after; the cause has not been looked for.
+
+**Launch.** Neovim now starts before the menus load instead of after. Six alternating Finder-like launches at load 40–55, from `applicationDidFinishLaunching` to the first screen: median 974 → 788 ms, best 330 → 272 ms.
+
+**Waiting for Git.** `Process.waitUntilExit()` returned about 70 ms late for 45 of 80 short Git commands run in pairs. A termination handler was never more than 0.1 ms late in 80, so `Git.run` uses one on macOS.
+
+Lessons: `cacheDisplay` renders in software and hid what opening a page costs; without `beginActivity` macOS slows a process that shows no window; and elapsed times from separate runs on a busy Mac cannot be compared, only alternating ones.
+
 ## Apple silicon soak · 17 December 2026
 
 An Apple silicon MacBook with 16 GB, macOS 26.5.2, Swift 6.3.3 release bundle, Neovim 0.13.0. `Scripts/soak-macos` drives the bundled app through its editing cycle (open, scroll, insert and undo, write, split, a 5,000-line file in a new tab, search, close) about 12 times a minute. Test suites ran alongside at times, so treat CPU as an upper bound.

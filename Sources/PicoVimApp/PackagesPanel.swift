@@ -10,7 +10,7 @@ import PicoVimPresentation
 final class PackagesPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     var dismissed: () -> Void = {}
     /// A fresh snapshot, nil while Neovim cannot answer.
-    var load: () async -> PackageSnapshot? = { nil }
+    var load: (_ tools: Bool) async -> PackageSnapshot? = { _ in nil }
     /// Starts an action. Returns false if Neovim is not ready.
     var run: (PackageAction) -> Bool = { _ in false }
     /// Closes the panel and runs an Ex command, such as `Lazy`.
@@ -180,7 +180,8 @@ final class PackagesPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
             var first = true
             while !Task.isCancelled {
                 guard let self else { return }
-                let next = await self.load()
+                let tools = self.section == .tools
+                let next = await self.load(tools)
                 guard !Task.isCancelled else { return }
                 if let next {
                     self.snapshot = next
@@ -188,7 +189,8 @@ final class PackagesPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
                     self.snapshot = nil
                 }
                 first = false
-                self.loading = false
+                // The Tools section was opened meanwhile; its list is next.
+                self.loading = self.section == .tools && !tools
                 self.render()
                 // Poll fast while something runs, slowly otherwise, and at
                 // once after an action.
@@ -237,7 +239,7 @@ final class PackagesPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
         }
         var text = list.summary
         if list.hidden > 0 { text += " · search to find \(list.hidden) more" }
-        summary.stringValue = snapshot == nil ? (loading ? "Loading…" : "Waiting for Neovim…") : text
+        summary.stringValue = snapshot == nil || loading ? (loading ? "Loading…" : "Waiting for Neovim…") : text
         empty.stringValue = emptyMessage
         empty.isHidden = !list.rows.isEmpty
         rebuildButtons()
@@ -245,7 +247,8 @@ final class PackagesPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
     }
 
     private var emptyMessage: String {
-        guard let snapshot else { return loading ? "" : "Neovim is busy. The list appears when it answers." }
+        if loading { return "" }
+        guard let snapshot else { return "Neovim is busy. The list appears when it answers." }
         if !field.stringValue.isEmpty { return "No matches." }
         switch section {
         case .plugins:
@@ -339,6 +342,8 @@ final class PackagesPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
 
     @objc private func sectionChanged() {
         section = PackageList.Section.allCases[max(0, sections.selectedSegment)]
+        if section == .tools, snapshot?.managers.contains(.mason) != true { loading = true }
+        nudge?.yield()
         table.deselectAll(nil)
         render()
     }

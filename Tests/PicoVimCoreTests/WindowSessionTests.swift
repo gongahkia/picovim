@@ -70,6 +70,29 @@ struct WindowSessionTests {
         }
     }
 
+    @Test func problemsArriveBeforeTheTodoSearchEnds() async throws {
+        let profile = try Profile()
+        defer { withExtendedLifetime(profile) {} }
+        let editor = try await profile.launch()
+        do {
+            let (window, events) = fixture()
+            window.start { _ in editor }
+            _ = try await displayed(events)
+            _ = try await editor.lua(
+                "vim.fn.setqflist({ { bufnr = vim.api.nvim_get_current_buf(), lnum = 1, text = 'soon' } })")
+            var early: [ProblemSnapshot] = []
+            let full = try #require(await window.problemSnapshot { early.append($0) })
+            #expect(early.map(\.todosPending) == [true])
+            #expect(early.first?.quickfix.map(\.message) == ["soon"])
+            #expect(!full.todosPending && full.quickfix == early.first?.quickfix)
+            #expect(window.input("<Esc>:qall!<CR>"))
+            #expect(try await finished(events) == nil)
+        } catch {
+            try? await editor.discardFixture()
+            throw error
+        }
+    }
+
     @Test func notificationsArriveAndTheSettingSwitchesLive() async throws {
         let profile = try Profile()
         defer { withExtendedLifetime(profile) {} }

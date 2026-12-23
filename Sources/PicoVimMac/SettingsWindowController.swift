@@ -13,46 +13,32 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
     private let tabs = NSPopUpButton()
     private let commandKeys = NSPopUpButton()
     private let neovim = NSTextField()
-    private let shell = NSButton(
-        checkboxWithTitle: "Read PATH and variables from the login shell", target: nil, action: nil)
-    private let shellInteractive = NSButton(
-        checkboxWithTitle: "Include interactive startup files such as .zshrc", target: nil, action: nil)
+    private let shell = checkbox("Read PATH and variables from the login shell")
+    private let shellInteractive = checkbox("Include interactive startup files such as .zshrc")
     private let openFiles = NSPopUpButton()
-    private let quitLast = NSButton(checkboxWithTitle: "Quit when the last window closes", target: nil, action: nil)
-    private let windowTabs = NSButton(
-        checkboxWithTitle: "Open new windows as tabs of the front window", target: nil, action: nil)
-    private let holdToRepeat = NSButton(
-        checkboxWithTitle: "Hold a key to repeat it (instead of the accent menu)", target: nil, action: nil)
-    private let surfaces: [(NativeSurface, NSButton)] = NativeSurface.allCases.map {
-        ($0, NSButton(checkboxWithTitle: $0.title, target: nil, action: nil))
-    }
+    private let quitLast = checkbox("Quit when the last window closes")
+    private let windowTabs = checkbox("Open new windows as tabs of the front window")
+    private let holdToRepeat = checkbox("Hold a key to repeat it (instead of the accent menu)")
+    /// Made when their page or a search first needs them.
+    private var surfaces: [(NativeSurface, NSButton)] = []
     private let optionMeta = NSPopUpButton()
     private let weight = NSPopUpButton()
-    private let ligatures = NSButton(
-        checkboxWithTitle: "Ligatures, such as -> and != (in fonts that have them)", target: nil, action: nil)
+    private let ligatures = checkbox("Ligatures, such as -> and != (in fonts that have them)")
     private let padding = NSTextField()
     private let paddingStepper = NSStepper()
     private let opacity = NSSlider(value: 1, minValue: 0.3, maxValue: 1, target: nil, action: nil)
     private let opacityValue = NSTextField(labelWithString: "100%")
-    private let blur = NSButton(
-        checkboxWithTitle: "Blur the desktop behind translucent windows", target: nil, action: nil)
-    private let useBackground = NSButton(
-        checkboxWithTitle: "Background when Neovim sets none:", target: nil, action: nil)
+    private let blur = checkbox("Blur the desktop behind translucent windows")
+    private let useBackground = checkbox("Background when Neovim sets none:")
     private let backgroundWell = NSColorWell()
-    private let animate = NSButton(checkboxWithTitle: "Animate cursor movement", target: nil, action: nil)
-    private let smoothScroll = NSButton(checkboxWithTitle: "Smooth scrolling", target: nil, action: nil)
-    private let multigrid = NSButton(
-        checkboxWithTitle: "Draw each Neovim window separately (experimental, new windows)", target: nil,
-        action: nil)
+    private let animate = checkbox("Animate cursor movement")
+    private let smoothScroll = checkbox("Smooth scrolling")
+    private let multigrid = checkbox("Draw each Neovim window separately (experimental, new windows)")
     private let particles = NSPopUpButton()
-    private let copyShine = NSButton(checkboxWithTitle: "Shine across text as you copy it", target: nil, action: nil)
-    private let floatShadows = NSButton(
-        checkboxWithTitle: "Shadows under floating windows (with separate windows)", target: nil, action: nil)
-    private let floatBlur = NSButton(
-        checkboxWithTitle: "Blur behind see-through floats (with separate windows)", target: nil, action: nil)
-    private let windowAnimations = NSButton(
-        checkboxWithTitle: "Animate splits opening, closing and resizing (with separate windows)", target: nil,
-        action: nil)
+    private let copyShine = checkbox("Shine across text as you copy it")
+    private let floatShadows = checkbox("Shadows under floating windows (with separate windows)")
+    private let floatBlur = checkbox("Blur behind see-through floats (with separate windows)")
+    private let windowAnimations = checkbox("Animate splits opening, closing and resizing (with separate windows)")
     private let speed = NSSlider(value: 0.12, minValue: 0.04, maxValue: 0.4, target: nil, action: nil)
     private let trail = NSSlider(value: 0.7, minValue: 0, maxValue: 1, target: nil, action: nil)
     private let iconColors = IconPicker()
@@ -293,13 +279,20 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         let native = SettingsPage(
             title: "Native UI",
             intro: "Each surface is optional. Off, PicoVim gives its shortcut and job back to Neovim.",
-            rows: surfaces.map { surface, box in
-                box.target = self
-                box.action = #selector(controlChanged(_:))
-                return SettingsRow("", [box], note: surface.detail)
-            }, outro: "Plugins you configure, such as nvim-notify, noice and fidget, always win.")
+            rows: { [weak self] in self?.surfaceRows() ?? [] },
+            outro: "Plugins you configure, such as nvim-notify, noice and fidget, always win.")
         window?.contentView = SettingsView(
             pages: [general, appearance, cursor, native], frame: NSRect(x: 0, y: 0, width: 660, height: 590))
+    }
+
+    private func surfaceRows() -> [SettingsRow] {
+        surfaces = NativeSurface.allCases.map { ($0, checkbox($0.title)) }
+        return surfaces.map { surface, box in
+            box.state = preferences.nativeSurfaces.contains(surface) ? .on : .off
+            box.target = self
+            box.action = #selector(controlChanged(_:))
+            return SettingsRow("", [box], note: surface.detail)
+        }
     }
 
     /// Fill the font menu, keeping the choice.
@@ -331,7 +324,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         shellInteractive.isEnabled = next.shellEnvironment
         next.quitWithLastWindow = quitLast.state == .on
         next.windowTabs = windowTabs.state == .on
-        next.nativeSurfaces = Set(surfaces.filter { $0.1.state == .on }.map(\.0))
+        if !surfaces.isEmpty { next.nativeSurfaces = Set(surfaces.filter { $0.1.state == .on }.map(\.0)) }
         next.holdToRepeat = holdToRepeat.state == .on
         next.optionKey = selected(optionMeta, Self.optionLabels, next.optionKey)
         next.fontWeight = Preferences.FontWeight(rawValue: weight.titleOfSelectedItem?.lowercased() ?? "") ?? .regular
@@ -417,4 +410,13 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         window?.makeFirstResponder(nil)
         controlChanged(nil)
     }
+}
+
+/// `NSButton(checkboxWithTitle:)` without its two rounds of measuring.
+@MainActor
+private func checkbox(_ title: String) -> NSButton {
+    let button = SettingsCheckbox()
+    button.setButtonType(.switch)
+    button.title = title
+    return button
 }

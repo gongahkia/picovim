@@ -40,7 +40,7 @@ struct PicoVim {
         LaunchTrace.mark("recent documents")
         let delegate = AppDelegate(parsed)
         LaunchTrace.mark("delegate")
-        app.setActivationPolicy(.regular)
+        app.setActivationPolicy(PageTiming.enabled ? .prohibited : .regular)
         app.delegate = delegate
         withExtendedLifetime(delegate) { app.run() }
     }
@@ -122,6 +122,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             let remembered = RememberedEnvironment(inherited: base, captured: captured)
             await MainActor.run {
                 shellAnswered = true
+                guard !PageTiming.enabled else { return }
                 UserDefaults.standard.set(remembered?.variables, forKey: rememberedKey(interactive: interactive))
             }
             return ShellEnvironment.merge(base, captured)
@@ -279,8 +280,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         LaunchTrace.mark("did finish launching")
-        installMenus()
-        LaunchTrace.mark("menus installed")
+        // The menus take a while to load. Neovim boots meanwhile.
+        defer {
+            installMenus()
+            LaunchTrace.mark("menus installed")
+        }
+        if PageTiming.enabled { return measurePages() }
         if #available(macOS 14.0, *) {
             NSApp.activate()
         } else {
@@ -290,6 +295,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         switch launch {
         case .success(let value): options = value
         case .failure(let error):
+            installMenus()
             let alert = NSAlert()
             alert.messageText = "Unknown PicoVim arguments"
             alert.informativeText = "\(error)\n\n\(LaunchOptions.usage)"
@@ -329,6 +335,18 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         services.windowHere = { [weak self] folders in self?.windowHere(folders) }
         NSApp.servicesProvider = services
         NSUpdateDynamicServices()
+    }
+
+    /// No activation, launcher requests, recent files or window frame.
+    private func measurePages() {
+        guard case .success(let options) = launch,
+            let controller = try? EditorWindowController(PageTiming.adjust(configuration(options)))
+        else { exit(1) }
+        controllers.append(controller)
+        controller.start()
+        Task {
+            await PageTiming.run(controller, preferences: preferences) { [weak self] in self?.paletteEntries() ?? [] }
+        }
     }
 
     /// The chosen icon in the Dock, following macOS between light and dark.

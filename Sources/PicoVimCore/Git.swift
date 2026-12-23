@@ -102,6 +102,7 @@ package enum Git {
             process.standardOutput = output
             process.standardError = error
             process.standardInput = FileHandle.nullDevice
+            let exit = ProcessExit(process)
             do { try process.run() } catch {
                 return Output(status: -1, output: Data(), error: "\(error)")
             }
@@ -110,7 +111,7 @@ package enum Git {
             let reader = Thread { errorData = error.fileHandleForReading.readDataToEndOfFile() }
             reader.start()
             let data = output.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
+            exit.wait()
             while !reader.isFinished { usleep(1000) }
             let message = String(decoding: errorData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             return Output(status: process.terminationStatus, output: data, error: message)
@@ -343,4 +344,27 @@ extension NeovimSession {
         if ok then return '' end
         return (tostring(err):gsub('^.-:%d+: ', ''):gsub('^Vim%(%a+%):', ''))
         """#
+}
+
+/// Waits for a short command to exit. On macOS `waitUntilExit()` often returns
+/// about 70 ms late when it is called just as the command ends.
+private struct ProcessExit {
+    private let process: Process
+    private let ended = DispatchSemaphore(value: 0)
+
+    /// Made before the process runs.
+    init(_ process: Process) {
+        self.process = process
+        #if canImport(Darwin)
+            process.terminationHandler = { [ended] _ in ended.signal() }
+        #endif
+    }
+
+    func wait() {
+        #if canImport(Darwin)
+            ended.wait()
+        #else
+            process.waitUntilExit()
+        #endif
+    }
 }

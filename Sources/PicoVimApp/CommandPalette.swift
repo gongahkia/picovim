@@ -43,6 +43,7 @@ final class CommandPalette: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     private let background = NSVisualEffectView()
     private let hint = NSTextField(labelWithString: "")
     private var entries: [PaletteEntry] = []
+    private let appEntries: [PaletteEntry]
     private var shown: [PaletteEntry] = []
     private var generation = 0
     private static let rowHeight: CGFloat = 30
@@ -52,6 +53,7 @@ final class CommandPalette: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
 
     init(entries: [PaletteEntry]) {
         self.entries = entries
+        appEntries = entries
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = 10
@@ -188,9 +190,10 @@ final class CommandPalette: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) ?? self }
 
     /// Neovim's entries, added once they arrive.
+    /// Neovim's entries, in place of any given before.
     func add(_ more: [PaletteEntry]) {
         // App actions first, then Neovim's shortcuts, then the long lists.
-        entries.insert(contentsOf: more.filter { $0.group == .neovim || $0.group == .plugins }, at: 0)
+        entries = more.filter { $0.group == .neovim || $0.group == .plugins } + appEntries
         entries += more.filter { $0.group != .neovim && $0.group != .plugins }
         if commandLine == nil {
             // Keep a moved selection. An untouched one stays on the best match.
