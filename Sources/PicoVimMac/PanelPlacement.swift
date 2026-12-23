@@ -16,6 +16,16 @@ package enum PanelPlacement {
             width: width, height: height)
     }
 
+    /// The command line's field: centred while it is one line, `line` high.
+    /// A longer command grows downwards, then up once it nears the bottom.
+    package static func commandLine(height: CGFloat, line: CGFloat, in bounds: CGRect, top: CGFloat) -> CGRect {
+        let width = min(720, max(240, bounds.width - 96))
+        let centred = ((bounds.height - line) / 2).rounded()
+        return CGRect(
+            x: ((bounds.width - width) / 2).rounded(), y: max(top, min(centred, bounds.height - height - margin)),
+            width: width, height: height)
+    }
+
     /// Stays centred as the window is resized.
     package static let resizing: NSView.AutoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
 }

@@ -1,10 +1,11 @@
 import AppKit
 import PicoVimCore
+import PicoVimMac
 import PicoVimPresentation
 import UserNotifications
 
-/// Draws what `ext_cmdline` and `ext_messages` hand over: the command line at
-/// the top, short messages as toasts, long output in a panel,
+/// Draws what `ext_cmdline` and `ext_messages` hand over: the command line in
+/// the centre, short messages as toasts, long output in a panel,
 /// confirm prompts as a sheet and the mode at the bottom right. Keys always
 /// go to Neovim, except while a panel or sheet is open.
 @MainActor
@@ -172,10 +173,10 @@ final class ExternalScreenPresenter {
     func layout() {
         guard let container else { return }
         let bounds = container.bounds
-        let width = min(720, max(240, bounds.width - 96))
         let titleHeight = (container as? WindowContainer)?.titleHeight ?? 0
-        let height = commandLine.preferredHeight
-        commandLine.frame = CGRect(x: (bounds.width - width) / 2, y: titleHeight + 52, width: width, height: height)
+        commandLine.frame = PanelPlacement.commandLine(
+            height: commandLine.preferredHeight, line: CommandLineView.height, in: bounds,
+            top: max(titleHeight + 8, OverlayPanel.top(in: container)))
         // Above Neovim's status line and command line.
         let bottom = bounds.height - ceil(font.ascender - font.descender) * 2 - 14
         if !mode.isHidden {
