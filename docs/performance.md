@@ -260,7 +260,9 @@ PICOVIM_MEASURE_PAGES="Settings,Problems" build/PicoVim.app/Contents/MacOS/PicoV
 | Source Control | 20 → 16 | 62 → 50 | 136 → 91 |
 | Packages | 12 → 10 | 73 → 54 | 75 → 74 |
 
-The palette does more before its first drawing because that drawing now has Neovim's commands too. The other panels draw in 1–10 ms and did not change. The sidebar draws in 10 ms but takes about 290 ms to fill, before and after; the cause has not been looked for.
+The palette does more before its first drawing because that drawing now has Neovim's commands too. The other panels draw in 1–10 ms and did not change.
+
+**Sidebar.** It drew in about 15 ms but took 294 ms to settle, because AppKit slid the rows for a quarter of a second as folders opened to reveal the current file. Folders opened for the user no longer animate; those the user opens still do. An unchanged file list is no longer rebuilt, and Git is asked while the files are listed. In three alternating runs, later openings went from 294 to 15 ms at best, and first openings from 328–334 to 90–130 ms.
 
 **Launch.** Neovim now starts before the menus load instead of after. Six alternating Finder-like launches at load 40–55, from `applicationDidFinishLaunching` to the first screen: median 974 → 788 ms, best 330 → 272 ms.
 

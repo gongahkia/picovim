@@ -173,6 +173,12 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
 
     func showFiles(_ tree: FileTree, root: String, note: String) {
         let changedRoot = root != self.root
+        if !changedRoot, tree == self.tree {
+            // Most openings: the rows are already right.
+            filesNote = note
+            if tab == .files, outline.selectedRow < 0 { revealCurrentFile() }
+            return updateStatus()
+        }
         self.tree = tree
         self.root = root
         filesNote = note
@@ -232,8 +238,8 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
 
     private func revealCurrentFile() {
         guard let tree, let path = relative(currentFile), let index = tree.index(of: path) else { return }
-        for folder in tree.ancestors(of: index) {
-            outline.expandItem(fileItems[folder])
+        withoutAnimation {
+            for folder in tree.ancestors(of: index) { outline.expandItem(fileItems[folder]) }
         }
         guard let row = row(forFile: index) else { return }
         outline.selectRowIndexes([row], byExtendingSelection: false)
@@ -253,7 +259,17 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
         return tree.entries[box.index].path
     }
 
-    private func restoreExpansion() {
+    /// Folders the user opens slide; those opened for them are just there.
+    private func withoutAnimation(_ change: () -> Void) {
+        NSAnimationContext.beginGrouping()
+        NSAnimationContext.current.duration = 0
+        change()
+        NSAnimationContext.endGrouping()
+    }
+
+    private func restoreExpansion() { withoutAnimation(expandAgain) }
+
+    private func expandAgain() {
         switch tab {
         case .files:
             guard let tree else { return }
@@ -280,7 +296,7 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
         cursorSymbol = outline.innermost(containing: cursorLine)
         guard tab == .outline else { return }
         self.outline.reloadData()
-        self.outline.expandItem(nil, expandChildren: true)
+        restoreExpansion()
         selectCursorSymbol()
         updateStatus()
     }
@@ -301,7 +317,9 @@ final class SidebarView: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             outline.deselectAll(nil)
             return
         }
-        for parent in symbols.ancestors(of: index) { outline.expandItem(symbolItems[parent]) }
+        withoutAnimation {
+            for parent in symbols.ancestors(of: index) { outline.expandItem(symbolItems[parent]) }
+        }
         let row = outline.row(forItem: symbolItems[index])
         guard row >= 0 else { return }
         outline.selectRowIndexes([row], byExtendingSelection: false)

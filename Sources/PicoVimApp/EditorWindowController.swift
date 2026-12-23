@@ -1900,6 +1900,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                 return
             }
             let directory = context.directory
+            // Git answers while the files are listed.
+            async let marks = Self.marks(in: directory)
             let index = await self.files(in: directory, fresh: fresh)
             guard !Task.isCancelled else { return }
             let paths = index.paths
@@ -1908,20 +1910,26 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             var note = index.truncated ? "first \(paths.count)" : ""
             if index.source == "walk" { note = "install ripgrep or use git to honour .gitignore" }
             sidebar.showFiles(tree, root: directory, note: note)
-            await self.reloadMarks(in: directory)
+            let found = await marks
+            guard !Task.isCancelled else { return }
+            sidebar.showMarks(found)
         }
     }
 
     private func reloadMarks(in directory: String) async {
-        let marks = await Task.detached(priority: .utility) { () -> FileMarks in
+        let marks = await Self.marks(in: directory)
+        guard !Task.isCancelled else { return }
+        sidebar?.showMarks(marks)
+    }
+
+    private nonisolated static func marks(in directory: String) async -> FileMarks {
+        await Task.detached(priority: .userInitiated) { () -> FileMarks in
             let folder = URL(fileURLWithPath: directory)
             async let root = Git.root(of: folder)
             async let status = Git.status(folder)
             guard let root = await root, let status = await status else { return FileMarks() }
             return FileMarks(status, gitRoot: root.path, root: directory)
         }.value
-        guard !Task.isCancelled else { return }
-        sidebar?.showMarks(marks)
     }
 
     private func files(in directory: String, fresh: Bool) async -> FileIndex {

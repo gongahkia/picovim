@@ -61,7 +61,7 @@ The owner asked to measure how long every page takes to open and to improve it.
 - `PICOVIM_MEASURE_PAGES` (`PageTiming`) times launch-to-panel work without showing a window. Results and method are in [performance](performance.md#every-page--23-december-2026).
 - Settings builds a page's controls when it is first shown and keeps them; Neovim starts before the menus load; the palette opens with the last known commands; Problems shows diagnostics before the TODO search ends; Packages asks mason only for its Tools section; Git no longer waits on `waitUntilExit()`.
 - Tried and dropped: replacing the panels' stack views and measuring buttons by hand. The work did not change.
-- Open: the sidebar takes about 290 ms to fill.
+- The sidebar, at the owner's request: no sliding rows when it reveals the current file, no rebuild of an unchanged list, Git asked alongside the file list. Later openings went from 294 to 15 ms. `SidebarView` has no automated test; it was measured, not looked at.
 - Evidence: 402 tests pass in both modes. Not yet seen in the running app.
 
 ### 22 December 2026 · in-app pass and memory comparison
