@@ -1,5 +1,6 @@
 import Foundation
 import IsolatedNeovim
+import PicoVimPresentation
 import Testing
 
 @testable import PicoVimCore
@@ -41,6 +42,66 @@ struct ExternalUITests {
             try await editor.setExternal(commandLine: false, messages: false)
             _ = try await nextMatch(in: editor.frames, "own command line") { !$0.externalCommandLine }
         }
+    }
+
+    @Test func repeatedUndoStaysShortWhileOneCommandsOutputStaysWhole() async throws {
+        try await withEditor { editor in
+            try await editor.setExternal(commandLine: true, messages: true)
+            _ = try await nextMatch(in: editor.frames, "messages external") { $0.externalMessages }
+            // The real thing: each undo writes a line and Neovim keeps them all.
+            for _ in 0..<7 { try await editor.input("oline<Esc>") }
+            for _ in 0..<7 { try await editor.input("u") }
+            let frame = try await nextMatch(in: editor.frames, "seven undos") {
+                $0.external.messages.filter { $0.text.contains("before #") }.count == 7
+            }
+            let start = Date(timeIntervalSince1970: 1_000_000)
+            var batch = MessageBatch()
+            // Even all at once, as when the key is held on a busy Mac.
+            #expect(batch.update(frame.external, at: start)?.count == 1)
+            #expect(batch.update(frame.external, at: start) == nil)
+            try await editor.input("<C-r>")
+            let redone = try await nextMatch(in: editor.frames, "redo") {
+                $0.external.messageRevision > frame.external.messageRevision
+            }
+            let shown = batch.update(redone.external, at: start.addingTimeInterval(1))
+            #expect(shown?.count == 1 && shown?.first == redone.external.messages.last)
+
+            // Twelve lines from one command are still long output.
+            try await editor.input(":for i in range(12) | echomsg 'row ' .. i | endfor<CR>")
+            let rows = try await nextMatch(in: editor.frames, "rows") {
+                $0.external.messages.last?.text == "row 11"
+            }
+            #expect(batch.update(rows.external, at: start.addingTimeInterval(2))?.count == 12)
+        }
+    }
+
+    @Test func messagesGroupByTheActionThatWroteThem() {
+        func screen(_ entries: [(String, String)]) -> ExternalScreen {
+            var screen = ExternalScreen()
+            for (index, entry) in entries.enumerated() {
+                screen.messages.append(
+                    ExternalMessage(kind: entry.0, content: [StyledChunk(entry.1)], revision: index + 1))
+            }
+            screen.messageRevision = entries.count
+            return screen
+        }
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        var batch = MessageBatch()
+        var entries = [("emsg", "E37"), ("emsg", "E162")]
+        // Two errors of one command, a moment apart, show together.
+        #expect(batch.update(screen([entries[0]]), at: start)?.count == 1)
+        #expect(batch.update(screen(entries), at: start.addingTimeInterval(0.05))?.count == 2)
+        // A later message stands alone, unless the output it adds to is on show.
+        entries.append(("echo", "next"))
+        #expect(batch.update(screen(entries), at: start.addingTimeInterval(2))?.map(\.text) == ["next"])
+        entries.append(("echo", "more"))
+        #expect(batch.update(screen(entries), at: start.addingTimeInterval(4), continuing: true)?.count == 2)
+        // A slow shell command keeps its earlier lines.
+        entries.append(("shell_cmd", ":!make"))
+        #expect(batch.update(screen(entries), at: start.addingTimeInterval(8))?.count == 1)
+        entries.append(("shell_out", "compiling"))
+        #expect(
+            batch.update(screen(entries), at: start.addingTimeInterval(12))?.map(\.text) == [":!make", "compiling"])
     }
 
     @Test func messagesHistoryAndAConfirmPromptArriveAsEvents() async throws {

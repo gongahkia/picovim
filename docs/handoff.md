@@ -50,6 +50,7 @@ The owner is using the app daily and asked for these.
 - The status bar follows the window's opacity: `GridRenderer.covers` paints its background and leaves out Neovim's cells beneath.
 - The Settings window follows the editor's opacity and blur.
 - A new weight that kept the cell size was not drawn until the next redraw; `EditorView.typography` now asks for one.
+- From the owner's screenshots: the mode moved into the native status bar (`ModeStatus`), and repeated undo no longer opens the Output panel (`MessageBatch`); the panel had counted every message since the last command.
 - Evidence: the new tests, with the weight test failing without its fix, and the full suite in both modes. Two timing tests can time out in a full run on a busy Mac and pass alone. Not yet seen in the running app.
 
 ### 22 December 2026 · in-app pass and memory comparison

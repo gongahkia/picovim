@@ -73,8 +73,11 @@ public struct ExternalMessage: Sendable, Equatable {
     public internal(set) var content: [StyledChunk]
     /// Neovim's ID for a message that may be updated, as text.
     public let id: String
+    /// `ExternalScreen.messageRevision` when it was last written.
+    public internal(set) var revision = 0
 
-    public init(kind: String, content: [StyledChunk], id: String = "") {
+    public init(kind: String, content: [StyledChunk], id: String = "", revision: Int = 0) {
+        self.revision = revision
         self.kind = kind
         self.content = content
         self.id = id
@@ -155,13 +158,15 @@ public struct ExternalScreen: Sendable, Equatable {
             if kind == "empty" && content.text.isEmpty {
                 messages = []
             } else if !id.isEmpty, let index = messages.lastIndex(where: { $0.id == id }) {
-                messages[index] = ExternalMessage(kind: kind, content: content, id: id)
+                messages[index] = ExternalMessage(kind: kind, content: content, id: id, revision: messageRevision)
             } else if append, !messages.isEmpty {
                 messages[messages.count - 1].content += content
+                messages[messages.count - 1].revision = messageRevision
             } else if replaceLast, !messages.isEmpty {
-                messages[messages.count - 1] = ExternalMessage(kind: kind, content: content, id: id)
+                messages[messages.count - 1] = ExternalMessage(
+                    kind: kind, content: content, id: id, revision: messageRevision)
             } else {
-                messages.append(ExternalMessage(kind: kind, content: content, id: id))
+                messages.append(ExternalMessage(kind: kind, content: content, id: id, revision: messageRevision))
                 if messages.count > 200 { messages.removeFirst(messages.count - 200) }
             }
         case "msg_clear":

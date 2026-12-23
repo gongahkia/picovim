@@ -25,7 +25,7 @@ final class ExternalScreenPresenter {
     private var modeText = ""
     private var panel: MessagesPanel?
     private var sheet: NSAlert?
-    private var lastRevision = 0
+    private var batch = MessageBatch()
     private var lastHistory = 0
     private var submitted: Date?
     private var font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
@@ -45,13 +45,10 @@ final class ExternalScreenPresenter {
         guard frame.externalMessages else {
             modeText = ""
             mode.isHidden = true
-            lastRevision = external.messageRevision
+            batch.skip(external)
             return
         }
-        if external.messageRevision != lastRevision {
-            lastRevision = external.messageRevision
-            showMessages(external.messages)
-        }
+        if let messages = batch.update(external, at: Date(), continuing: panel != nil) { showMessages(messages) }
         if external.historyRevision != lastHistory {
             lastHistory = external.historyRevision
             openPanel("Messages", external.history)
