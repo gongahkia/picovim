@@ -65,7 +65,8 @@ The owner asked to measure how long every page takes to open and to improve it.
 - A review of these changes found and fixed two slips: with the menus installed late, the first window was missing from the Window menu until renamed (also after changing the shortcut setting), and the debugger's toolbar could cover an open panel.
 - Typing and cursor movement, at the owner's request: every key repainted the whole window. `GridDamage` now marks only the changed rows, so a cursor move costs the app 0.13–0.20 ms instead of 8–12 ms with the native status bar, and about 2.5 ms with Neovim's own status line ([figures](performance.md#one-key--23-december-2026)). An earlier note here that partial redraws were not worth building was wrong.
 - `GridDamageTests` compares pictures: nothing outside the marked areas may differ, with and without file strips and in both modes. Watch in daily use for stale text or cursor marks; `EditorView.display` decides when to repaint everything.
-- What a key costs with the owner's configuration has not been measured. Next: confirm it feels quicker, then consider window creation at launch (about 75 ms).
+- It does not help when every row changes: scrolling, and moving up or down with `relativenumber`, still cost about 10 ms. Next, if the owner agrees: give rows their own layers, so AppKit no longer joins separate areas and a scroll can move rows already drawn; measure a prototype first. After that, window creation at launch (about 75 ms).
+- What a key costs with the owner's configuration has not been measured.
 - Evidence: 404 tests pass in both modes. Not yet seen in the running app.
 
 ### 22 December 2026 · in-app pass and memory comparison

@@ -280,7 +280,17 @@ What the app's main thread does for one new screen after a key, with the drawing
 | Changed rows only, native status bar | 0.13–0.20 | 0.28–0.57 | 1.0 |
 | Changed rows only, Neovim's own status line | 2.2–2.6 | 3.3–4.9 | 24 |
 
-With Neovim's own status line, the cursor and the bottom row both change, and AppKit repaints everything between them. The earlier figure of about 0.5 ms for a whole repaint was too low: it covered a repaint of an unchanged screen. An 8-bit layer was tried and made no steady difference. Not measured: the owner's configuration, input delivery and the time until pixels light up. Neovim's own part is about 0.5 ms with a bare profile.
+Changes that touch every row gain nothing. In a second run, three rounds of 120 at load 5–8 without a status line:
+
+| Change | Rows changed | Median, ms | Work, M instructions |
+| --- | ---: | ---: | ---: |
+| Cursor move with `cursorline` | 2 | 0.7–2.2 | 5 |
+| Cursor move with `relativenumber` | 45 | 9.5–15.9 | 43 |
+| Scroll by three lines | 45 | 9.0–11.5 | 41–42 |
+
+An 8-bit layer did the same work, and its times overlapped. Most of the time in a whole repaint goes to Core Graphics painting glyphs.
+
+With Neovim's own status line, the cursor and the bottom row both change, and AppKit repaints everything between them. The earlier figure of about 0.5 ms for a whole repaint was too low: it covered a repaint of an unchanged screen. Not measured: the owner's configuration, input delivery and the time until pixels light up. Neovim's own part is about 0.5 ms with a bare profile.
 
 ## Apple silicon soak · 17 December 2026
 
