@@ -65,9 +65,19 @@ The owner asked to measure how long every page takes to open and to improve it.
 - A review of these changes found and fixed two slips: with the menus installed late, the first window was missing from the Window menu until renamed (also after changing the shortcut setting), and the debugger's toolbar could cover an open panel.
 - Typing and cursor movement, at the owner's request: every key repainted the whole window. `GridDamage` now marks only the changed rows, so a cursor move costs the app 0.13–0.20 ms instead of 8–12 ms with the native status bar, and about 2.5 ms with Neovim's own status line ([figures](performance.md#one-key--23-december-2026)). An earlier note here that partial redraws were not worth building was wrong.
 - `GridDamageTests` compares pictures: nothing outside the marked areas may differ, with and without file strips and in both modes. Watch in daily use for stale text or cursor marks; `EditorView.display` decides when to repaint everything.
-- It does not help when every row changes: scrolling, and moving up or down with `relativenumber`, still cost about 10 ms. Next, if the owner agrees: give rows their own layers, so AppKit no longer joins separate areas and a scroll can move rows already drawn; measure a prototype first. After that, window creation at launch (about 75 ms).
+- It does not help when every row changes: scrolling, and moving up or down with `relativenumber`, still cost about 10 ms. Row layers, below, now cover both.
 - What a key costs with the owner's configuration has not been measured.
 - Evidence: 404 tests pass in both modes. Not yet seen in the running app.
+
+### 23 December 2026 · scrolling with row layers
+
+The owner asked for faster scrolling, and for smooth scrolling if PicoVim lacked it. It exists (Settings ▸ Smooth scrolling, off by default), but each step repainted the whole grid.
+- `GridLayers` draws each row in its own layer; a prototype was measured first. Scrolling by three lines costs 0.44 ms instead of 5.3, moving with `relativenumber` 0.8 instead of 5.4, a step of a smooth scroll 0.05 instead of 10.2 ([figures](performance.md#scrolling--23-december-2026)).
+- A held key now glides: a scroll that starts before the last one settled carries on from it. `ScrollFinder` recognises scrolls Neovim draws without reporting.
+- `GridLayersTests` compares pictures of the layers with a whole redraw after 15 kinds of change, with and without file strips and see-through windows, and at frozen moments of a slide. It found and fixed a cut-off cursor outline and misplaced outgoing rows.
+- **Not yet seen in the running app.** Look for: colours that differ slightly between text and the native bars, seams between rows, and flashes when a pop-up with a shadow opens or text is composed. `EditorView.rowLayers = false` brings back the old drawing.
+- Next: confirm it on screen, then window creation at launch (about 75 ms).
+- Evidence: 407 tests pass in both modes; `liveWorkspaceBarDefersToCustomTablineAndResumes` can time out in a full run on a busy Mac and passes alone.
 
 ### 22 December 2026 · in-app pass and memory comparison
 

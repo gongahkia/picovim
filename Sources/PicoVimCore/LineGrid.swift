@@ -99,6 +99,10 @@ public struct Frame: Sendable, Equatable {
 
         /// A split window: neither a float, the message area nor grid 1.
         public var split: Bool { !floating && !message && grid != 1 }
+
+        package func contains(row: Int, column: Int) -> Bool {
+            (self.row..<(self.row + height)).contains(row) && (self.column..<(self.column + width)).contains(column)
+        }
     }
 
     /// A window's view of its buffer, 1-based lines, from `win_viewport`.

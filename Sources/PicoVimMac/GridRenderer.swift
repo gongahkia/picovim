@@ -101,6 +101,9 @@ package final class GridRenderer {
     /// default background. Cells with their own colour stay opaque.
     package var clearBackground: CGColor?
 
+    /// What an empty part of the grid is painted with.
+    func canvas(_ screen: Screen) -> CGColor { clearBackground ?? color(screen.palette.normal.background) }
+
     /// Cells whose text is not drawn, by row: the fold columns the native
     /// gutter draws over. Their backgrounds still are.
     package var hiddenText: [Int: [Int]] = [:]
@@ -111,6 +114,9 @@ package final class GridRenderer {
         let row: Int
         let columns: Range<Int>
         let background: Int?
+
+        /// The same cover wherever its row is.
+        var placed: Cover { Cover(row: 0, columns: columns, background: background) }
     }
     var covers: [Cover] = []
     /// The opacity of the covers' backgrounds.

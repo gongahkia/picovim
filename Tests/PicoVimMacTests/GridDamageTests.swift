@@ -61,6 +61,7 @@ struct GridDamageTests {
                     && $0.cursor?.column == 2
             }
             let view = EditorView(demo: false, scale: 2)
+            view.rowLayers = false
             let host = EditorHost(editor: view, fileTabs: strips)
             host.frame = CGRect(x: 0, y: 0, width: 620, height: 420)
             view.display(try #require(Screen(last) as Screen?))

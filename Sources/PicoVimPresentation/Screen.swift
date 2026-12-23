@@ -14,6 +14,9 @@ package struct Style: Sendable, Equatable {
     package let dim: Bool
     package let concealed: Bool
 
+    /// Its underline repeats a pattern from where a run of cells starts.
+    package var patterned: Bool { [.curl, .dotted, .dashed].contains(underline) }
+
     fileprivate init(_ highlight: Frame.Highlight?, defaults: Frame.Highlight?, background fallback: Int?) {
         func rgb(_ color: Int?) -> Int? {
             guard let color, (0...0xff_ffff).contains(color) else { return nil }
@@ -70,6 +73,11 @@ package struct Palette: Sendable {
     }
 
     package subscript(_ id: Int) -> Style { styles[id] ?? normal }
+
+    /// The highlights that look different from `old`.
+    package func changes(from old: Palette) -> Set<Int> {
+        Set(styles.keys).union(old.styles.keys).filter { self[$0] != old[$0] }
+    }
 }
 
 /// A presentation of a complete frame from one session. Rows and the resolved

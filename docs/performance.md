@@ -292,6 +292,19 @@ An 8-bit layer did the same work, and its times overlapped. Most of the time in 
 
 With Neovim's own status line, the cursor and the bottom row both change, and AppKit repaints everything between them. The earlier figure of about 0.5 ms for a whole repaint was too low: it covered a repaint of an unchanged screen. Not measured: the owner's configuration, input delivery and the time until pixels light up. Neovim's own part is about 0.5 ms with a bare profile.
 
+## Scrolling · 23 December 2026
+
+The same setup as [one key](#one-key--23-december-2026), with the editor view drawing the grid whole and as one layer per row in turn: three rounds of 120 screens (60 for a slide) at load 6–13. The rounds agreed within 5%.
+
+| Change | Whole grid, ms | Rows, ms | Work, M instructions |
+| --- | ---: | ---: | ---: |
+| Scroll by three lines | 5.3 | 0.44 | 41 → 7 |
+| Move with `relativenumber` | 5.4 | 0.8 | 43 → 14 |
+| Move with `cursorline` | 0.4 | 0.24 | 5 → 3 |
+| One step of a smooth scroll | 10.2 | 0.05 | 68 → 0.6 |
+
+The rows also took less memory than one picture of the grid, but the readings varied too much to give a figure. Not measured: the compositor's own work, the owner's configuration, or a window on screen.
+
 ## Apple silicon soak · 17 December 2026
 
 An Apple silicon MacBook with 16 GB, macOS 26.5.2, Swift 6.3.3 release bundle, Neovim 0.13.0. `Scripts/soak-macos` drives the bundled app through its editing cycle (open, scroll, insert and undo, write, split, a 5,000-line file in a new tab, search, close) about 12 times a minute. Test suites ran alongside at times, so treat CPU as an upper bound.

@@ -626,7 +626,7 @@ package final class EditorView: NSView {
     /// Draws a rounded bar in each colour along the bottom of its text, with
     /// a faint outline so it shows on a background of the same colour. None
     /// under floats, or while windows slide.
-    private func drawColors(_ screen: Screen, context: CGContext) {
+    private func drawColors(_ screen: Screen, context: CGContext, only row: Int? = nil) {
         guard !colors.swatches.isEmpty, windowMotion == nil else { return }
         let frame = screen.frame
         let floats = frame.layers.filter(\.floating)
@@ -636,7 +636,7 @@ package final class EditorView: NSView {
             blue: CGFloat(rgb & 255) / 255, alpha: 0.35)
         let scale = renderer.geometry.scale
         context.saveGState()
-        for swatch in colors.swatches {
+        for swatch in colors.swatches where row == nil || swatch.row == row {
             guard let color = swatch.rgb, swatch.row < frame.height,
                 !colors.covers.contains(where: { $0.contains(row: swatch.row, column: swatch.column) }),
                 !floats.contains(where: {
@@ -674,7 +674,7 @@ package final class EditorView: NSView {
     /// Draws each guide as a hairline at the left of its cell, only where
     /// the cell is blank and no float covers it, so a guide never crosses
     /// text or a pop-up. None while windows slide.
-    private func drawIndentGuides(_ screen: Screen, context: CGContext) {
+    private func drawIndentGuides(_ screen: Screen, context: CGContext, only: Int? = nil) {
         guard !indentGuides.rows.isEmpty, windowMotion == nil else { return }
         let frame = screen.frame
         let floats = frame.layers.filter(\.floating)
@@ -685,7 +685,8 @@ package final class EditorView: NSView {
             CGColor(
                 srgbRed: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
                 blue: CGFloat(rgb & 255) / 255, alpha: 0.18))
-        for (row, columns) in indentGuides.rows where frame.rows.indices.contains(row) {
+        let shown = only.map { row in indentGuides.rows[row].map { [row: $0] } ?? [:] } ?? indentGuides.rows
+        for (row, columns) in shown where frame.rows.indices.contains(row) {
             let cells = frame.rows[row]
             for column in columns where cells.indices.contains(column) {
                 guard cells[column].text == " ",
@@ -811,29 +812,84 @@ package final class EditorView: NSView {
     private var seenScroll = 0
     private var scrollTimer: Timer?
 
+    /// The clock scrolling runs on. Tests hold it still with `holdScroll`.
+    private var heldScrollTime: TimeInterval?
+    private var scrollTime: TimeInterval { heldScrollTime ?? ProcessInfo.processInfo.systemUptime }
+
+    /// Holds the scrolling clock at `seconds` after now, or lets it run.
+    package func holdScroll(_ seconds: TimeInterval?) {
+        let now = scrollTime
+        heldScrollTime = seconds.map { now + $0 }
+        needsDisplay = true
+    }
+
     private func beginScrollAnimation(from old: Screen?, to next: Screen) {
-        defer { seenScroll = next.frame.sequence }
+        let scrolls = newScrolls(from: old, to: next)
+        pendingScrolls = (pendingScrolls + scrolls).suffix(32)
+        seenScroll = next.frame.sequence
         guard smoothScroll, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let old,
             old.frame.width == next.frame.width, old.frame.height == next.frame.height,
-            let scroll = ScrollAnimation.latest(in: next.frame, after: seenScroll)
+            let scroll = ScrollAnimation.latest(of: scrolls)
         else { return }
-        scrollAnimation = ScrollAnimation(scroll, at: ProcessInfo.processInfo.systemUptime)
+        let now = scrollTime
+        var remaining = 0.0
+        if usesRows, let current = scrollAnimation, GridLayers.Region(current.scroll) == GridLayers.Region(scroll) {
+            remaining = current.offset(at: now)
+        }
+        scrollAnimation = ScrollAnimation(scroll, at: now, remaining: remaining)
         scrolledFrom = old
         guard scrollTimer == nil else { return }
         let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, let animation = self.scrollAnimation else { return }
-                if animation.finished(at: ProcessInfo.processInfo.systemUptime) { self.endScrollAnimation() }
-                self.needsDisplay = true
+                let now = self.scrollTime
+                if animation.finished(at: now) { self.endScrollAnimation() }
+                if self.usesRows, self.rowsShown {
+                    // The rows are drawn; only their layer moves.
+                    self.gridLayers?.slide(to: animation.offset(at: now))
+                } else {
+                    self.needsDisplay = true
+                }
             }
         }
         RunLoop.main.add(timer, forMode: .common)
         scrollTimer = timer
     }
 
+    /// Scrolls since the rows' layers were last updated.
+    private var pendingScrolls: [Frame.Scroll] = []
+
+    /// The scrolls Neovim reported, and those it drew without saying so.
+    private func newScrolls(from old: Screen?, to next: Screen) -> [Frame.Scroll] {
+        let frame = next.frame
+        var scrolls = frame.scrolls.filter { $0.sequence > seenScroll && $0.sequence <= frame.sequence }
+        guard let old, rowLayers || smoothScroll else { return scrolls }
+        var areas: [ScrollFinder.Area] = []
+        let splits = frame.layers.filter(\.split)
+        if !splits.isEmpty {
+            areas = splits.map {
+                ScrollFinder.Area(top: $0.row, bottom: $0.row + $0.height, left: $0.column, right: $0.column + $0.width)
+            }
+        } else if let workspace, workspace.state.columns == frame.width, workspace.state.rows == frame.height {
+            areas = workspace.active.windows.filter { !$0.floating }.map {
+                ScrollFinder.Area(top: $0.row, bottom: $0.row + $0.height, left: $0.column, right: $0.column + $0.width)
+            }
+        }
+        if areas.isEmpty { areas = [ScrollFinder.Area(top: 0, bottom: frame.height, left: 0, right: frame.width)] }
+        for area in areas {
+            let reported = scrolls.contains {
+                $0.top < area.bottom && $0.bottom > area.top && $0.left < area.right && $0.right > area.left
+            }
+            if !reported, let scroll = ScrollFinder.scroll(from: old.frame, to: frame, in: area) {
+                scrolls.append(scroll)
+            }
+        }
+        return scrolls
+    }
+
     /// The animated scroll's current offset in rows, for tests. nil when none.
     package var scrollAnimationRows: Double? {
-        scrollAnimation?.offset(at: ProcessInfo.processInfo.systemUptime)
+        scrollAnimation?.offset(at: scrollTime)
     }
 
     private func endScrollAnimation() {
@@ -841,13 +897,14 @@ package final class EditorView: NSView {
         scrollTimer = nil
         scrollAnimation = nil
         scrolledFrom = nil
+        gridLayers?.endSlide()
     }
 
     /// Draws the scrolled region partway: the new rows shifted back toward
     /// where they were, and the rows that scrolled away in the gap.
     private func drawScrollAnimation(_ screen: Screen, context: CGContext, focused: Bool) {
         guard let animation = scrollAnimation, let previous = scrolledFrom else { return }
-        let rows = animation.offset(at: ProcessInfo.processInfo.systemUptime)
+        let rows = animation.offset(at: scrollTime)
         let scroll = animation.scroll
         guard rows != 0, scroll.bottom <= screen.frame.height, scroll.right <= screen.frame.width else { return }
         let geometry = renderer.geometry
@@ -997,7 +1054,11 @@ package final class EditorView: NSView {
 
     private func invalidateCursor() {
         let now = ProcessInfo.processInfo.systemUptime
-        for area in animatedAreas(at: now) { setNeedsDisplay(area) }
+        if rowsShown, usesRows {
+            showCursorLayer()
+        } else {
+            for area in animatedAreas(at: now) { setNeedsDisplay(area) }
+        }
         if !particles.alive(at: now) { drawnParticles = .null }
         // This tick erases it.
         if shine?.alive(at: now) == false { shine = nil }
@@ -1660,7 +1721,11 @@ package final class EditorView: NSView {
         if shine != nil, reflow || next.frame.scrolls.contains(where: { $0.sequence > shineSequence }) { endShine() }
         if moved && hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
         updateCursor(jump: reflow)
-        if !reflow, !recolored, windowMotion == nil, scrollAnimation == nil, !hasMarkedText(),
+        if usesRows || rowsShown {
+            // Each row works out for itself what changed.
+            needsDisplay = true
+            changedAreas = nil
+        } else if !reflow, !recolored, windowMotion == nil, scrollAnimation == nil, !hasMarkedText(),
             let rows = GridDamage.rows(from: previous, to: next, covers: renderer.covers)
         {
             var changed = rows.flatMap(areas(ofRow:))
@@ -1800,15 +1865,170 @@ package final class EditorView: NSView {
         frameOverlay.autoresizingMask = [.minXMargin, .maxYMargin]
     }
 
+    /// The cursor and the effects around it, over everything else.
+    private func drawCursor(_ screen: Screen, context: CGContext, focused: Bool) {
+        drawnCursor = .null
+        if cursorVisible || !focused, screen.cursor != nil {
+            let now = ProcessInfo.processInfo.systemUptime
+            let shape = animator.quad(at: now)
+            renderer.drawCursor(
+                screen, shape: shape, landed: animator.settled(at: now), offset: cursorOffset, focused: focused,
+                context: context)
+            drawnCursor = shape.bounds
+        }
+        drawShine(screen, context: context)
+        drawParticles(screen, context: context)
+    }
+
+    // MARK: Rows as layers
+
+    /// Whether finished rows are sliding into place, for tests.
+    package var rowsSliding: Bool { gridLayers?.isSliding ?? false }
+
+    /// Whether rows may have their own layers. Tests turn it off to compare.
+    package var rowLayers = true {
+        didSet { if rowLayers != oldValue { needsDisplay = true } }
+    }
+    private var gridLayers: GridLayers?
+    /// Whether the rows' layers show the grid now, rather than this view's own.
+    package private(set) var rowsShown = false
+    /// Set while drawing into a bitmap, which knows nothing of the layers.
+    private var drawingBitmap = false
+
+    /// What the last screen repainted, for tests.
+    package var repaintedRows: (tiles: Int, columns: Int) { gridLayers?.repainted ?? (0, 0) }
+
+    /// Effects that cross rows still draw the whole grid at once: moving
+    /// windows, blur and shadows under floats, text being composed, and a
+    /// split taller than its neighbours' file strips.
+    private var usesRows: Bool {
+        guard rowLayers, !drawingBitmap, let frame = screen?.frame, windowMotion == nil, !hasMarkedText(),
+            !fileLayout.slices.contains(where: { $0.clear != nil })
+        else { return false }
+        if floatBlur, !frame.underlays.isEmpty { return false }
+        return !(floatShadows && frame.layers.contains(where: \.floating))
+    }
+
+    package override var wantsUpdateLayer: Bool { usesRows }
+
+    package override func cacheDisplay(in rect: NSRect, to bitmap: NSBitmapImageRep) {
+        drawingBitmap = true
+        defer { drawingBitmap = false }
+        super.cacheDisplay(in: rect, to: bitmap)
+    }
+
+    package override func updateLayer() {
+        guard let screen, let layer else { return }
+        let started = showsFrameTimes ? ProcessInfo.processInfo.systemUptime : 0
+        // This view's own picture would show behind a see-through window's.
+        layer.contents = nil
+        let grid =
+            gridLayers
+            ?? GridLayers(
+                in: layer,
+                paint: { [weak self] context, row, area in self?.drawRow(row, area: area, context: context) },
+                cursor: { [weak self] context in
+                    guard let self, let screen = self.screen else { return }
+                    self.drawCursor(screen, context: context, focused: self.window?.isKeyWindow == true)
+                })
+        gridLayers = grid
+        grid.isHidden = false
+        rowsShown = true
+        let frame = screen.frame
+        let geometry = renderer.geometry
+        let offsets = frame.rows.indices.map { row in
+            let rect = geometry.rect(row: row, column: 0)
+            let center = CGPoint(x: rect.midX, y: rect.midY)
+            return fileLayout.slices.first { $0.source.contains(center) }?.offset ?? 0
+        }
+        let guides = visibleGuides(frame)
+        let swatches = visibleSwatches(frame)
+        grid.show(
+            screen,
+            look: GridLayers.Look(
+                geometry: geometry, columns: frame.width, typography: renderer.typography, font: frame.guiFont,
+                normal: screen.palette.normal, clear: renderer.clearBackground, coverOpacity: renderer.coverOpacity),
+            offsets: offsets, bounds: bounds, canvas: renderer.canvas(screen), scrolls: pendingScrolls,
+            sliding: scrollAnimation.map { GridLayers.Region($0.scroll) }
+        ) { row in
+            GridLayers.Content(
+                cells: frame.rows[row], covers: renderer.covers.filter { $0.row == row }.map(\.placed),
+                hidden: renderer.hiddenText[row] ?? [], guides: guides[row] ?? [], swatches: swatches[row] ?? [])
+        }
+        pendingScrolls = []
+        if let scrollAnimation { grid.slide(to: scrollAnimation.offset(at: scrollTime)) }
+        showCursorLayer()
+        if showsFrameTimes { recordFrame(since: started) }
+        didDraw?(screen)
+    }
+
+    /// Draws one row and the marks within it; `area` is in grid coordinates.
+    private func drawRow(_ row: Int, area: CGRect, context: CGContext) {
+        guard let screen else { return }
+        renderer.draw(screen, in: context, bounds: area, focused: false, cursor: false)
+        let offset = cellsRect(row: row, column: 0, width: 1).minY - renderer.geometry.rect(row: row, column: 0).minY
+        context.saveGState()
+        context.clip(to: area)
+        context.translateBy(x: 0, y: -offset)
+        drawIndentGuides(screen, context: context, only: row)
+        drawColors(screen, context: context, only: row)
+        context.restoreGState()
+    }
+
+    private func showCursorLayer() {
+        let now = ProcessInfo.processInfo.systemUptime
+        var area = CGRect.null
+        if screen?.cursor != nil {
+            // The outline of an unfocused window goes straight to its cell.
+            area = window?.isKeyWindow == true ? animator.quad(at: now).bounds : animator.target ?? .null
+        }
+        if let bounds = particles.bounds(at: now) { area = area.union(bounds.insetBy(dx: -8, dy: -8)) }
+        if let shine, shine.alive(at: now) { area = area.union(shine.bounds) }
+        gridLayers?.showCursor(in: area.isNull ? area : area.insetBy(dx: -2, dy: -2).intersection(bounds))
+    }
+
+    /// Guide columns by row, without those a float hides.
+    private func visibleGuides(_ frame: Frame) -> [Int: [Int]] {
+        guard !indentGuides.rows.isEmpty else { return [:] }
+        let floats = frame.layers.filter(\.floating)
+        return indentGuides.rows.reduce(into: [:]) { result, entry in
+            result[entry.key] = entry.value.filter { column in
+                !indentGuides.covers.contains { $0.contains(row: entry.key, column: column) }
+                    && !floats.contains { $0.contains(row: entry.key, column: column) }
+            }
+        }
+    }
+
+    private func visibleSwatches(_ frame: Frame) -> [Int: [GridLayers.Content.Swatch]] {
+        let floats = frame.layers.filter(\.floating)
+        var result: [Int: [GridLayers.Content.Swatch]] = [:]
+        for swatch in colors.swatches {
+            guard let rgb = swatch.rgb,
+                !colors.covers.contains(where: { $0.contains(row: swatch.row, column: swatch.column) }),
+                !floats.contains(where: { $0.contains(row: swatch.row, column: swatch.column) })
+            else { continue }
+            result[swatch.row, default: []].append(
+                GridLayers.Content.Swatch(
+                    column: swatch.column, width: swatch.width, rgb: rgb, alpha: Double(swatch.alpha)))
+        }
+        return result
+    }
+
+    private func recordFrame(since started: TimeInterval) {
+        let now = ProcessInfo.processInfo.systemUptime
+        frameTimes.record(now - started, at: now)
+        frameOverlay.show(frameTimes, refresh: window?.screen?.maximumFramesPerSecond ?? 60)
+    }
+
     package override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
+        if !drawingBitmap, rowsShown {
+            gridLayers?.isHidden = true
+            rowsShown = false
+        }
         let started = showsFrameTimes ? ProcessInfo.processInfo.systemUptime : 0
         defer {
-            if showsFrameTimes {
-                let now = ProcessInfo.processInfo.systemUptime
-                frameTimes.record(now - started, at: now)
-                frameOverlay.show(frameTimes, refresh: window?.screen?.maximumFramesPerSecond ?? 60)
-            }
+            if showsFrameTimes { recordFrame(since: started) }
         }
         if let screen {
             let focused = window?.isKeyWindow == true
@@ -1819,17 +2039,7 @@ package final class EditorView: NSView {
             drawColors(screen, context: context)
             drawFloatBlur(screen, context: context, focused: focused)
             drawFloatShadows(screen, context: context)
-            drawnCursor = .null
-            if cursorVisible || !focused, screen.cursor != nil {
-                let now = ProcessInfo.processInfo.systemUptime
-                let shape = animator.quad(at: now)
-                renderer.drawCursor(
-                    screen, shape: shape, landed: animator.settled(at: now), offset: cursorOffset, focused: focused,
-                    context: context)
-                drawnCursor = shape.bounds
-            }
-            drawShine(screen, context: context)
-            drawParticles(screen, context: context)
+            drawCursor(screen, context: context, focused: focused)
             if hasMarkedText() { drawComposition() }
             didDraw?(screen)
         } else {
