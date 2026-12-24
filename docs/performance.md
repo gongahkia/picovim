@@ -314,6 +314,22 @@ The same setup as [one key](#one-key--23-december-2026), with the editor view dr
 
 The rows also took less memory than one picture of the grid, but the readings varied too much to give a figure. Not measured: the compositor's own work, the owner's configuration, or a window on screen.
 
+## Typing with real plugins, and many files · 24 December 2026
+
+A temporary benchmark drove `WindowSession` and `EditorHost` in a window that was never shown, with the owner's configuration and native surfaces, on generated scratch files. The Mac was busy (load 8–26), so per-key work is given in millions of instructions, which repeated within about 15%.
+
+| Per key, typing | Neovim | PicoVim |
+| --- | ---: | ---: |
+| No plugins, 400-line file | 2.5 | 2.9 |
+| Owner's plugins | 39–44 | 5.4 |
+| Owner's plugins and native surfaces | 45 | 6.5 |
+| Owner's plugins, 20,000-line file | 162–168 | 4.4 |
+
+- A key repaints one or two rows and about five columns, with plugins too. Scrolling repaints the line numbers. Moving with `relativenumber` costs PicoVim about 21.
+- Plugins account for the rest. In the 20,000-line file, completing words from the buffer was nearly half of Neovim's share (147 → 81–83 without it or with a size limit).
+- Typing with 1,000 files open costs what it does with 10 (3.2 and 3.1 ms median). Switching files took 43–48 ms instead of 16–19, of which 6–8 on the main thread instead of 3–4.
+- Not measured: language servers, since none is installed for the owner's configuration, and separate windows (multigrid).
+
 ## Apple silicon soak · 17 December 2026
 
 An Apple silicon MacBook with 16 GB, macOS 26.5.2, Swift 6.3.3 release bundle, Neovim 0.13.0. `Scripts/soak-macos` drives the bundled app through its editing cycle (open, scroll, insert and undo, write, split, a 5,000-line file in a new tab, search, close) about 12 times a minute. Test suites ran alongside at times, so treat CPU as an upper bound.

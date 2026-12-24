@@ -69,6 +69,10 @@ The owner asked to measure how long every page takes to open and to improve it.
 - What a key costs with the owner's configuration has not been measured.
 - Evidence: 404 tests pass in both modes. Not yet seen in the running app.
 
+### 24 December 2026 · typing with plugins, many open files
+
+Measured at the owner's request ([figures](performance.md#typing-with-real-plugins-and-many-files--24-december-2026)); PicoVim needed no change. Its share of a key is small beside the plugins', and 1,000 open files do not slow typing. Next: look at row layers and launch in the running app.
+
 ### 24 December 2026 · launch
 
 - Neovim starts at the top of `main` and attaches while macOS still makes the first window (`EarlyNeovim`, `NeovimSession.prepare`). First screen drawn: 321 → 249 ms from a terminal, 325 → 264 like Finder ([figures](performance.md)).
