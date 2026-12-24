@@ -24,6 +24,8 @@ package enum EditorNotice: Equatable, Sendable {
     case picker(PickerSnapshot)
     /// Folds starting in each window's visible lines.
     case folds(FoldSnapshot)
+    /// Oil folders to show as native lists.
+    case folders(FolderSnapshot)
     /// Text was just yanked: where it shows.
     case yank(YankSnapshot)
     /// The terminal drawer's terminals and where its native bar goes.
@@ -117,6 +119,8 @@ package enum EditorNotice: Equatable, Sendable {
             self = .scroll(ScrollSnapshot(info))
         case "picovim_folds":
             self = .folds(FoldSnapshot(info))
+        case "picovim_folders":
+            self = .folders(FolderSnapshot(info))
         case "picovim_yank":
             self = .yank(YankSnapshot(info))
         case "picovim_terminals":

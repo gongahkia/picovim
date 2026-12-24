@@ -13,7 +13,8 @@ package final class EditorView: NSView {
     private var background: Int?
     private var dragging: MouseInput.Button?
     private var scroll = ScrollAccumulator()
-    private var composition = Composition()
+    private var composition = Composition() { didSet { placeComposition() } }
+    private var compositionView: CompositionView?
     private var workspace: WorkspaceProjection?
     private var strips: [WindowID: TabStrip] = [:]
     private var fileLayout = FileStripLayout()
@@ -185,6 +186,7 @@ package final class EditorView: NSView {
         placeFolds()
         placeScopes()
         placeStatusBars()
+        placeFolders()
         placeCallouts()
         placeMinimaps()
         placeTerminalBar()
@@ -198,6 +200,7 @@ package final class EditorView: NSView {
                 self.placeFolds()
                 self.placeScopes()
                 self.placeStatusBars()
+                self.placeFolders()
                 self.placeCallouts()
                 self.placeMinimaps()
                 self.placeTerminalBar()
@@ -217,6 +220,7 @@ package final class EditorView: NSView {
         placeScrollbars()
         placeFolds()
         placeStatusBars()
+        placeFolders()
         placeCallouts()
         placeMinimaps()
         placeTerminalBar()
@@ -561,10 +565,8 @@ package final class EditorView: NSView {
         guard let frame = screen?.frame else { return }
         var covers: [GridRenderer.Cover] = []
         defer {
-            if renderer.covers != covers {
-                renderer.covers = covers
-                needsDisplay = true
-            }
+            statusCovers = covers
+            coverCells()
         }
         for state in statusStates {
             let view = statusBars[state.window] ?? NativeStatusBar()
@@ -1071,6 +1073,7 @@ package final class EditorView: NSView {
         cursorMoved = ProcessInfo.processInfo.systemUptime
         cursorVisible = true
         scheduleCursor()
+        placeFolders()
         needsDisplay = true
     }
 
@@ -1269,6 +1272,122 @@ package final class EditorView: NSView {
     /// Rows whose fold column Neovim's text is hidden in, for tests.
     package var hiddenFoldRows: [Int] { renderer.hiddenText.keys.sorted() }
 
+    /// Cells a native view draws instead of the grid.
+    private var statusCovers: [GridRenderer.Cover] = []
+    private var folderCovers: [GridRenderer.Cover] = []
+
+    private func coverCells() {
+        let covers = statusCovers + folderCovers
+        guard renderer.covers != covers else { return }
+        renderer.covers = covers
+        needsDisplay = true
+    }
+
+    /// Rows a native folder list draws over, for tests.
+    var folderRows: [Int] { Set(folderCovers.map(\.row)).sorted() }
+
+    /// What floats cover: under multigrid their place is in the frame;
+    /// otherwise Neovim reports it.
+    private func covers(_ reported: [FoldSnapshot.Cover]) -> [FoldSnapshot.Cover] {
+        guard let frame = screen?.frame, !frame.layers.isEmpty else { return reported }
+        return frame.layers.filter { $0.floating || $0.message }.map {
+            FoldSnapshot.Cover(row: $0.row, column: $0.column, width: $0.width, height: $0.height)
+        }
+    }
+
+    private var folderViews: [Int: FolderListView] = [:]
+    private var folders = FolderSnapshot()
+    /// The cursor is on a native list's row, which stands for it.
+    private var cursorInFolder = false
+
+    /// An entry of a native folder list was clicked, or double-clicked to open.
+    package var folderEntryChosen: (_ window: Int, _ line: Int, _ open: Bool) -> Void = { _, _, _ in }
+
+    /// Shows Oil's folders as native lists; an empty snapshot clears them.
+    package func showFolders(_ snapshot: FolderSnapshot) {
+        folders = snapshot
+        placeFolders()
+    }
+
+    private func placeFolders() {
+        guard !folders.windows.isEmpty || !folderViews.isEmpty else { return }
+        let wanted = Set(folders.windows.map(\.window))
+        for (id, view) in folderViews where !wanted.contains(id) {
+            view.removeFromSuperview()
+            folderViews[id] = nil
+        }
+        var drawn: [GridRenderer.Cover] = []
+        var onCursor = false
+        defer {
+            folderCovers = drawn
+            coverCells()
+            if cursorInFolder != onCursor {
+                cursorInFolder = onCursor
+                needsDisplay = true
+            }
+        }
+        guard let screen else { return }
+        let frame = screen.frame
+        let covers = covers(folders.covers)
+        for state in folders.windows {
+            var top = state.row
+            // As for folds: under multigrid, the frame knows a new place first.
+            if let layer = frame.layers.first(where: { $0.split && $0.window == state.window }) {
+                top = layer.row + layer.marginTop
+            }
+            let columns = state.column..<(state.column + state.width)
+            guard top >= 0, top + state.height <= frame.height, columns.upperBound <= frame.width else {
+                folderViews.removeValue(forKey: state.window)?.removeFromSuperview()
+                continue
+            }
+            let over = covers.filter {
+                $0.row < top + state.height && $0.row + $0.height > top && $0.column < columns.upperBound
+                    && $0.column + $0.width > columns.lowerBound
+            }
+            for row in top..<(top + state.height) {
+                let floats = over.filter { row >= $0.row && row < $0.row + $0.height }
+                var left = IndexSet(integersIn: columns)
+                for float in floats { left.remove(integersIn: float.column..<(float.column + float.width)) }
+                // The window's own background, without its guides or cursor line.
+                drawn += left.rangeView.map { GridRenderer.Cover(row: row, columns: $0, background: nil) }
+            }
+            if let cursor = frame.cursor, state.current, (top..<(top + state.height)).contains(cursor.row),
+                drawn.contains(where: { $0.row == cursor.row && $0.columns.contains(cursor.column) })
+            {
+                onCursor = true
+            }
+            let view = folderViews[state.window] ?? FolderListView()
+            if view.superview == nil {
+                addSubview(view)
+                folderViews[state.window] = view
+            }
+            let window = state.window
+            view.choose = { [weak self] line, open in
+                guard let self else { return }
+                self.window?.makeFirstResponder(self)
+                self.folderEntryChosen(window, line, open)
+            }
+            let rects = (top..<(top + state.height)).map {
+                cellsRect(row: $0, column: state.column, width: state.width)
+            }
+            var bounds = rects.reduce(rects[0]) { $0.union($1) }
+            let origin = bounds.origin
+            func local(_ rect: CGRect) -> CGRect { rect.offsetBy(dx: -origin.x, dy: -origin.y) }
+            if let (target, box) = riding(grid: grid(showing: state.window)) {
+                bounds.origin.x += box.minX - target.minX
+                bounds.origin.y += box.minY - target.minY
+            }
+            if view.frame != bounds { view.frame = bounds }
+            view.show(
+                state, rows: rects.map(local),
+                covered: over.flatMap { cover in
+                    (max(top, cover.row)..<min(top + state.height, cover.row + cover.height)).map {
+                        local(cellsRect(row: $0, column: cover.column, width: cover.width))
+                    }
+                }, focused: self.window?.isKeyWindow == true)
+        }
+    }
+
     private func placeFolds() {
         let wanted = Set(foldStates.map(\.window))
         for (id, view) in foldGutters where !wanted.contains(id) {
@@ -1284,14 +1403,8 @@ package final class EditorView: NSView {
         }
         guard let screen else { return }
         let frame = screen.frame
-        // A float over the column shows whole, with no triangles on it. Under
-        // multigrid its place is in the frame; otherwise Neovim reports it.
-        let covers =
-            frame.layers.isEmpty
-            ? foldCovers
-            : frame.layers.filter { $0.floating || $0.message }.map {
-                FoldSnapshot.Cover(row: $0.row, column: $0.column, width: $0.width, height: $0.height)
-            }
+        // A float over the column shows whole, with no triangles on it.
+        let covers = covers(foldCovers)
         func covered(_ row: Int, _ column: Int) -> Bool {
             covers.contains {
                 row >= $0.row && row < $0.row + $0.height && column >= $0.column && column < $0.column + $0.width
@@ -1392,6 +1505,9 @@ package final class EditorView: NSView {
                 background: color(palette.background))
         }
     }
+
+    /// The native folder lists shown, by window, for tests.
+    var folderLists: [Int: FolderListView] { folderViews }
 
     /// The sticky headers shown, by window, for tests.
     package var scopeHeaderViews: [Int: NSView] { scopeHeaders }
@@ -1520,11 +1636,15 @@ package final class EditorView: NSView {
         placeLightbulb()
         placeScopes()
         placeStatusBars()
+        placeFolders()
         placeCallouts()
         placeMinimaps()
         placeTerminalBar()
         if old != fileLayout.reserved { viewportChanged(gridSize) }
-        if hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
+        if hasMarkedText() {
+            placeComposition()
+            inputContext?.invalidateCharacterCoordinates()
+        }
         updateCursor(jump: false)
         needsDisplay = true
     }
@@ -1720,14 +1840,18 @@ package final class EditorView: NSView {
         if viewportScrollbars, !next.frame.layers.isEmpty { placeScrollbars() }
         if !foldStates.isEmpty { placeFolds() }
         if !statusStates.isEmpty { placeStatusBars() }
+        placeFolders()
         if shine != nil, reflow || next.frame.scrolls.contains(where: { $0.sequence > shineSequence }) { endShine() }
-        if moved && hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
+        if moved, hasMarkedText() {
+            placeComposition()
+            inputContext?.invalidateCharacterCoordinates()
+        }
         updateCursor(jump: reflow)
         if usesRows || rowsShown {
             // Each row works out for itself what changed.
             needsDisplay = true
             changedAreas = nil
-        } else if !reflow, !recolored, windowMotion == nil, scrollAnimation == nil, !hasMarkedText(),
+        } else if !reflow, !recolored, windowMotion == nil, scrollAnimation == nil,
             let rows = GridDamage.rows(from: previous, to: next, covers: renderer.covers)
         {
             var changed = rows.flatMap(areas(ofRow:))
@@ -1819,7 +1943,10 @@ package final class EditorView: NSView {
         if renderer.geometry != old {
             if workspace != nil { layoutFiles() }
             jumpCursor()
-            if hasMarkedText() { inputContext?.invalidateCharacterCoordinates() }
+            if hasMarkedText() {
+                placeComposition()
+                inputContext?.invalidateCharacterCoordinates()
+            }
             viewportChanged(gridSize)
             needsDisplay = true
         }
@@ -1870,7 +1997,7 @@ package final class EditorView: NSView {
     /// The cursor and the effects around it, over everything else.
     private func drawCursor(_ screen: Screen, context: CGContext, focused: Bool) {
         drawnCursor = .null
-        if cursorVisible || !focused, screen.cursor != nil {
+        if cursorVisible || !focused, !cursorInFolder, screen.cursor != nil {
             let now = ProcessInfo.processInfo.systemUptime
             let shape = animator.quad(at: now)
             renderer.drawCursor(
@@ -1901,10 +2028,9 @@ package final class EditorView: NSView {
     package var repaintedRows: (tiles: Int, columns: Int) { gridLayers?.repainted ?? (0, 0) }
 
     /// Effects that cross rows still draw the whole grid at once: moving
-    /// windows, blur and shadows under floats, text being composed, and a
-    /// split taller than its neighbours' file strips.
+    /// windows, blur and shadows under floats, and a split taller than its neighbours' file strips.
     private var usesRows: Bool {
-        guard rowLayers, !drawingBitmap, let frame = screen?.frame, windowMotion == nil, !hasMarkedText(),
+        guard rowLayers, !drawingBitmap, let frame = screen?.frame, windowMotion == nil,
             !fileLayout.slices.contains(where: { $0.clear != nil })
         else { return false }
         if floatBlur, !frame.underlays.isEmpty { return false }
@@ -1980,7 +2106,7 @@ package final class EditorView: NSView {
     private func showCursorLayer() {
         let now = ProcessInfo.processInfo.systemUptime
         var area = CGRect.null
-        if screen?.cursor != nil {
+        if screen?.cursor != nil, !cursorInFolder {
             // The outline of an unfocused window goes straight to its cell.
             area = window?.isKeyWindow == true ? animator.quad(at: now).bounds : animator.target ?? .null
         }
@@ -2042,7 +2168,6 @@ package final class EditorView: NSView {
             drawFloatBlur(screen, context: context, focused: focused)
             drawFloatShadows(screen, context: context)
             drawCursor(screen, context: context, focused: focused)
-            if hasMarkedText() { drawComposition() }
             didDraw?(screen)
         } else {
             NSColor.textBackgroundColor.setFill()
@@ -2269,7 +2394,6 @@ package final class EditorView: NSView {
         if hasMarkedText() {
             composition.cancel()
             inputContext?.discardMarkedText()
-            needsDisplay = true
         } else if !demo && !sendInput("<Esc>") {
             NSSound.beep()
         }
@@ -2307,7 +2431,6 @@ extension EditorView: @preconcurrency NSTextInputClient {
             NSSound.beep()
             return
         }
-        needsDisplay = true
         inputContext?.invalidateCharacterCoordinates()
     }
 
@@ -2326,10 +2449,7 @@ extension EditorView: @preconcurrency NSTextInputClient {
             NSSound.beep()
             return false
         }
-        if hasMarkedText() {
-            composition.cancel()
-            needsDisplay = true
-        }
+        if hasMarkedText() { composition.cancel() }
         return true
     }
 
@@ -2349,8 +2469,6 @@ extension EditorView: @preconcurrency NSTextInputClient {
             string: composition.text,
             attributes: [
                 .font: renderer.compositionFont, .foregroundColor: NSColor.textColor,
-                .backgroundColor: NSColor.textBackgroundColor,
-                .underlineStyle: NSUnderlineStyle.single.rawValue,
             ])
         if composition.selection.length > 0 {
             attributed.addAttributes(
@@ -2383,18 +2501,27 @@ extension EditorView: @preconcurrency NSTextInputClient {
         return rect
     }
 
-    private func drawComposition() {
-        let string = preedit
-        let rect = anchor(for: string)
-        NSColor.textBackgroundColor.setFill()
-        rect.fill()
-        string.draw(at: CGPoint(x: rect.minX, y: rect.midY - string.size().height / 2))
-        if composition.selection.length == 0 {
-            let line = CTLineCreateWithAttributedString(string)
-            let x = rect.minX + CTLineGetOffsetForStringIndex(line, composition.selection.location, nil)
-            NSColor.textColor.setFill()
-            CGRect(x: x, y: rect.minY, width: renderer.geometry.pixel, height: rect.height).fill()
+    /// Where the composed text shows, for tests.
+    package var compositionFrame: CGRect? { compositionView?.frame }
+
+    private func placeComposition() {
+        guard hasMarkedText() else {
+            compositionView?.removeFromSuperview()
+            compositionView = nil
+            return
         }
+        let view = compositionView ?? CompositionView()
+        if compositionView == nil {
+            compositionView = view
+            addSubview(view)
+            // Above views added later.
+            view.wantsLayer = true
+            view.layer?.zPosition = 2
+        }
+        let string = preedit
+        view.show(
+            string, caret: composition.selection.length == 0 ? composition.selection.location : nil,
+            in: anchor(for: string))
     }
 
     package func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {

@@ -281,17 +281,20 @@ struct GridLayersTests {
             let found = try layered(view).differences(try whole(view))
             #expect(found.count == 0, "after two: \(found)")
 
-            // Text being composed is drawn over the whole grid, then the rows return.
+            // Text being composed has its own view; the rows stay as they are.
             view.sendInput = { _ in true }
             let nowhere = NSRange(location: NSNotFound, length: 0)
             let before = try layered(view)
             view.setMarkedText("´", selectedRange: NSRange(location: 1, length: 0), replacementRange: nowhere)
             let composing = try layered(view)
-            #expect(!view.rowsShown)
-            #expect(composing.differences(before).count > 0, "the pending accent shows")
+            #expect(view.rowsShown)
+            // The accent's cell stands out, not only the accent's few pixels.
+            let shown = try #require(view.compositionFrame)
+            let cell = Int(shown.width * 2) * Int(shown.height * 2)
+            #expect(composing.differences(before).count > cell, "the pending accent shows")
             view.insertText("é", replacementRange: nowhere)
             let after = try layered(view)
-            #expect(view.rowsShown)
+            #expect(view.rowsShown && view.compositionFrame == nil)
             #expect(after.differences(before).count == 0, "nothing of it stays")
             try await editor.discardFixture()
         } catch {

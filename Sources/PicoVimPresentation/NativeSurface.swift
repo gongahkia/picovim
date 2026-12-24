@@ -36,6 +36,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
     case languageServers
     case fileStatus
     case folding
+    case folderList
     case lightbulb
     case stickyScope
     case indentGuides
@@ -90,6 +91,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .languageServers: "Language Servers panel"
         case .fileStatus: "File status in file strips"
         case .folding: "Folding gutter"
+        case .folderList: "Oil file list"
         case .lightbulb: "Code-action lightbulb"
         case .stickyScope: "Sticky scope header"
         case .indentGuides: "Indent guides"
@@ -146,6 +148,8 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .packages: "lazy.nvim, vim.pack and mason in one panel (⇧⌘X). Off: use :Lazy and :Mason."
         case .keyHints:
             "which-key's list of the keys that can follow, drawn natively at the bottom of the window; click an entry to type it. which-key still reads every key, so Escape, Backspace and your own which-key settings work as before. Off: which-key's own popup."
+        case .folderList:
+            "Oil's folders as a native list with file icons and your Oil columns, and a spinner while one loads. Your keys still go to Oil; its text returns while you edit names, until you save. Off: Oil draws in the grid."
         case .folding:
             "Triangles beside every fold, from Tree-sitter, LSP, indent, markers or manual folds; click to fold or unfold, Option-click for the folds inside too. PicoVim sets 'foldcolumn' to 1 in windows with folds and draws its triangles there. Off, or where you set 'foldcolumn' or 'statuscolumn' yourself (statuscol.nvim): Neovim's own column."
         case .minimap:

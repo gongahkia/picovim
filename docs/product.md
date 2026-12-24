@@ -116,7 +116,11 @@ While an nvim-dap session runs, a small bar at the top offers continue or pause,
 
 With per-window file strips (Tabs set to one strip per window), the current window's strip ends in **breadcrumbs**: the symbol path at the cursor, such as `Point › x`, kept current as you move. Click a part for a menu of the symbols beside it; choosing one jumps there. When space is short the outer parts shrink first. A window with its own `winbar`, as nvim-navic, barbecue and dropbar set, has no file strip and so no breadcrumbs. Breadcrumbs read symbols when you change buffer or pause editing outside Insert mode, never while you type.
 
-nvim-tree, Neo-tree, Oil and aerial keep working in the grid. Switch the sidebar off in **Settings ▸ Native UI** and ⌘B goes to your own mapping.
+nvim-tree, Neo-tree and aerial keep working in the grid. Switch the sidebar off in **Settings ▸ Native UI** and ⌘B goes to your own mapping.
+
+## Oil
+
+A folder opened with oil.nvim shows as a native list: a file icon, the name, a link's target, and your own Oil columns at the right. The keyboard still goes to Oil, so `j`, `/`, Return, `-` and your mappings work as before, and the selected row is Neovim's cursor. A click selects and a double-click opens. In Insert or Visual mode, or with unsaved changes, Oil's own text returns so you can edit names; the list comes back after `:w` or undo. While Oil reads a slow folder, or waits for macOS's permission prompt, a spinner replaces its text bar. Oil's floating and preview windows, and a window with 'wrap' on, stay in the grid. Switch off **Oil file list** in **Settings ▸ Native UI** to have Oil draw everything.
 
 ## Scrollbar
 

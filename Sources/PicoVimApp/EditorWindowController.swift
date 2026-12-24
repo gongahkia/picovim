@@ -56,6 +56,7 @@ struct WindowLook: Equatable {
     var references = true
     var languageCommands = true
     var folding = true
+    var folderList = true
     var lightbulb = true
     var stickyScope = false
     var indentGuides = false
@@ -231,6 +232,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         view.colorClicked = { [weak self] swatch, _ in self?.editColor(swatch) }
         colorPicker.write = { [weak session] swatch, expected, replacement, join in
             await session?.replaceColor(swatch, expected: expected, with: replacement, join: join) ?? false
+        }
+        view.folderEntryChosen = { [weak session] window, line, open in
+            session?.chooseFolderEntry(window: window, line: line, open: open)
         }
         view.foldToggled = { [weak session] window, line, recursive in
             session?.toggleFold(window: window, line: line, recursive: recursive)
@@ -466,6 +470,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         session.nativeScrollbars = look.scrollbars
         editorView.viewportScrollbars = look.scrollbars
         session.nativeFolds = look.folding
+        session.nativeFolders = look.folderList
         session.nativeLightbulb = look.lightbulb
         session.nativeScope = look.stickyScope
         session.nativeIndentGuides = look.indentGuides
@@ -488,6 +493,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         session.nativeKeyHints = look.keyHints
         if !look.keyHints { showKeyHints(nil) }
         if !look.folding { editorView.showFolds([]) }
+        if !look.folderList { editorView.showFolders(FolderSnapshot()) }
         editorView.acceptsDrops = look.drops && !configuration.options.mode.isolated
         editorView.contextClick =
             look.contextMenu && !configuration.options.mode.isolated
@@ -636,6 +642,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
         if case .yank(let snapshot) = notice {
             editorView.showYank(snapshot.spans)
+            return
+        }
+        if case .folders(let snapshot) = notice {
+            editorView.showFolders(currentLook.folderList ? snapshot : FolderSnapshot())
             return
         }
         if case .folds(let snapshot) = notice {

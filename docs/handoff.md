@@ -69,6 +69,16 @@ The owner asked to measure how long every page takes to open and to improve it.
 - What a key costs with the owner's configuration has not been measured.
 - Evidence: 404 tests pass in both modes. Not yet seen in the running app.
 
+### 24 December 2026 · Oil as a native list, a clearer pending accent
+
+At the owner's request, from a screenshot of Oil's text loading bar behind a macOS permission prompt.
+
+- **Oil file list** (to-do item 37, on by default): `Folders.swift` reads the visible entries through Oil's functions and `FolderListView` draws them over the same rows. A loading folder shows a spinner after 200 ms, when Oil would draw its bar.
+- **Pending accent:** the owner saw nothing after ⌥E in the installed app. It could not be reproduced: with the owner's settings, in a window placed off screen and captured as macOS composes it, the accent was drawn, but as a few pixels in a black cell. It now has its own view (`CompositionView`), tinted in the accent colour, and the grid no longer changes how it draws while text is composed.
+- **Evidence:** 410/410 tests with separate windows off and on. `FolderListTests` drives pinned Oil in both modes: entries, columns, links, clicks, Insert mode, unsaved changes, a float, loading and opening. Pictures of the whole app with the owner's configuration showed the list, a split, a float over it, loading and Insert mode as intended.
+- **Not checked:** either change in a focused window on screen; Oil over SSH; loading behind a real permission prompt (Oil's loading state was set by hand).
+- **Next action:** the owner tries ⌥E and Oil after installing. If the accent still doesn't show, log `setMarkedText` in the focused app.
+
 ### 24 December 2026 · launch and scrolling in the running app
 
 A copy of the app with its own bundle identifier, the owner's settings and configuration, and scratch files. It found two defects, both fixed:
@@ -318,7 +328,7 @@ The owner chose the "p" with a block cursor as the app icon and asked for colour
 
 ## Left to do · 23 December 2026
 
-Built: to-do items 3 to 36 of the [running to-do](native-ui.md#running-to-do-17-december-2026). Item 12 covers Telescope and Snacks; fzf-lua keeps its results inside the fzf process, so it stays terminal-drawn.
+Built: to-do items 3 to 37 of the [running to-do](native-ui.md#running-to-do-17-december-2026). Item 12 covers Telescope and Snacks; fzf-lua keeps its results inside the fzf process, so it stays terminal-drawn.
 
 **Next, in order.**
 

@@ -1,0 +1,256 @@
+/// One window showing a folder through oil.nvim, to draw as a native list
+/// exactly over Oil's own lines. Rows and columns are grid cells, 0-based.
+package struct FolderWindow: Equatable, Sendable {
+    package struct Entry: Equatable, Sendable {
+        package let name: String
+        /// Oil's type: `file`, `directory`, `link`, `socket`, `fifo`…
+        package let type: String
+        /// Where a link points, or empty.
+        package let target: String
+        /// The user's Oil columns as Oil writes them, but not the icon.
+        package let columns: [String]
+
+        package init(name: String, type: String, target: String = "", columns: [String] = []) {
+            self.name = name
+            self.type = type
+            self.target = target
+            self.columns = columns
+        }
+    }
+
+    package let window: Int
+    /// The text area, without number columns or a window bar; with them while loading.
+    package let row: Int
+    package let column: Int
+    package let width: Int
+    package let height: Int
+    package let path: String
+    /// Oil is still reading the folder; there are no entries yet.
+    package let loading: Bool
+    /// The first entry's buffer line, 1-based, and the cursor's.
+    package let top: Int
+    package let cursor: Int
+    package let current: Bool
+    package let entries: [Entry]
+
+    package init(
+        window: Int, row: Int, column: Int, width: Int, height: Int, path: String, loading: Bool = false,
+        top: Int = 1, cursor: Int = 1, current: Bool = true, entries: [Entry] = []
+    ) {
+        self.window = window
+        self.row = row
+        self.column = column
+        self.width = width
+        self.height = height
+        self.path = path
+        self.loading = loading
+        self.top = top
+        self.cursor = cursor
+        self.current = current
+        self.entries = entries
+    }
+
+    init?(_ value: Value) {
+        guard case .map(let fields) = value else { return nil }
+        func number(_ key: String) -> Int? {
+            if case .int(let value)? = fields[key] { return Int(clamping: value) }
+            return nil
+        }
+        guard let window = number("window"), let row = number("row"), let column = number("column"),
+            let width = number("width"), let height = number("height"), row >= 0, column >= 0, width > 0, height > 0
+        else { return nil }
+        var entries: [Entry] = []
+        // Each entry as [name, type, target, column…].
+        if case .array(let items)? = fields["entries"] {
+            entries = items.prefix(1_000).compactMap { item in
+                guard case .array(let parts) = item, parts.count >= 3 else { return nil }
+                let texts = parts.map { (try? $0.text) ?? "" }
+                return Entry(name: texts[0], type: texts[1], target: texts[2], columns: Array(texts[3...]))
+            }
+        }
+        self.init(
+            window: window, row: row, column: column, width: width, height: height,
+            path: (try? fields["path"]?.text) ?? "", loading: fields["loading"] == .bool(true),
+            top: number("top") ?? 1, cursor: number("cursor") ?? 1, current: fields["current"] == .bool(true),
+            entries: entries)
+    }
+}
+
+package struct FolderSnapshot: Equatable, Sendable {
+    package let windows: [FolderWindow]
+    package let covers: [FoldSnapshot.Cover]
+
+    package init(windows: [FolderWindow] = [], covers: [FoldSnapshot.Cover] = []) {
+        self.windows = windows
+        self.covers = covers
+    }
+
+    init(_ info: [String: Value]) {
+        var windows: [FolderWindow] = []
+        if case .array(let values)? = info["windows"] { windows = values.compactMap(FolderWindow.init) }
+        self.init(windows: windows, covers: FoldSnapshot(info).covers)
+    }
+}
+
+extension NeovimSession {
+    /// Sends `picovim_folders` while `enabled`: the entries each ordinary
+    /// window shows of an oil.nvim folder, or that Oil has been loading it
+    /// for 200 ms (when Oil draws its own bar). A folder being edited, in
+    /// Insert or Visual mode or with unsaved changes, is left out so Oil's
+    /// text shows. Oil's buffers and options are only read.
+    package func watchFolders(enabled: Bool) async throws {
+        try await rpc.call(
+            "nvim_exec_lua", [.string(Self.folderScript), .array([.int(capabilities.channel), .bool(enabled)])])
+    }
+
+    /// Moves the cursor to an entry and, if asked, opens it as Oil's own
+    /// `select` does.
+    package func chooseFolderEntry(window: Int, line: Int, open: Bool) async throws {
+        try await rpc.call(
+            "nvim_exec_lua",
+            [
+                .string(
+                    """
+                    local window, line, open = ...
+                    local api = vim.api
+                    if not api.nvim_win_is_valid(window) then return end
+                    local buffer = api.nvim_win_get_buf(window)
+                    if vim.bo[buffer].filetype ~= 'oil' or line < 1 or line > api.nvim_buf_line_count(buffer) then return end
+                    api.nvim_set_current_win(window)
+                    local column = api.nvim_win_get_cursor(window)[2]
+                    api.nvim_win_set_cursor(window, { line, column })
+                    if open then require('oil').select() end
+                    """), .array([.int(window), .int(line), .bool(open)]),
+            ])
+    }
+
+    private static let folderScript = #"""
+        local channel, enabled = ...
+        local api = vim.api
+        local group = api.nvim_create_augroup('PicoVimFolders' .. channel, { clear = true })
+        local key = '__picovim_folders_' .. channel
+        _G[key] = (_G[key] or 0) + 1
+        local generation = _G[key]
+        local namespace = api.nvim_create_namespace('picovim_folders')
+        local function notify(payload) pcall(vim.rpcnotify, channel, 'picovim_folders', payload) end
+        if not enabled then
+          pcall(api.nvim_set_decoration_provider, namespace, {})
+          return notify({ windows = {} })
+        end
+
+        \#(NeovimSession.coversScript)
+
+        local soon
+        local since, read_rows = {}, {}
+
+        -- The visible entries, or nil if a line isn't one Oil wrote.
+        local function rows(buffer, first, last)
+          local tick = api.nvim_buf_get_changedtick(buffer)
+          local known = read_rows[buffer]
+          if known and known.tick == tick and known.first == first and known.last == last then return known.rows end
+          local oil, cache = require('oil'), require('oil.cache')
+          local adapter = require('oil.util').get_adapter(buffer, true)
+          local render = require('oil.columns')
+          local columns = adapter and render.get_supported_columns(adapter) or {}
+          local result = {}
+          for line = first, last do
+            local entry = oil.get_entry_on_line(buffer, line)
+            if not entry or not entry.id then return nil end
+            local target = type(entry.meta) == 'table' and entry.meta.link or ''
+            local item = { entry.name, entry.type or 'file', type(target) == 'string' and target or '' }
+            local raw = cache.get_entry_by_id(entry.id)
+            for _, column in ipairs(columns) do
+              if (type(column) == 'table' and column[1] or column) ~= 'icon' then
+                local ok, chunk = pcall(render.render_col, adapter, column, raw, buffer)
+                local text = ok and raw and (type(chunk) == 'table' and chunk[1] or chunk) or ''
+                item[#item + 1] = type(text) == 'string' and vim.trim(text) or ''
+              end
+            end
+            result[#result + 1] = item
+          end
+          read_rows[buffer] = { tick = tick, first = first, last = last, rows = result }
+          return result
+        end
+
+        local function read(window)
+          local buffer = api.nvim_win_get_buf(window)
+          if vim.bo[buffer].filetype ~= 'oil' and not api.nvim_buf_get_name(buffer):match('^oil[%w%-]*://') then
+            return nil
+          end
+          if not package.loaded['oil'] then return nil end
+          local info = vim.fn.getwininfo(window)[1]
+          local state = {
+            window = window, row = info.winrow - 1 + info.winbar, column = info.wincol - 1 + info.textoff,
+            width = info.width - info.textoff, height = info.height,
+            path = require('oil').get_current_dir(buffer) or api.nvim_buf_get_name(buffer),
+            current = window == api.nvim_get_current_win(),
+          }
+          if require('oil.loading').is_loading(buffer) then
+            since[buffer] = since[buffer] or vim.uv.now()
+            soon(100)
+            if vim.uv.now() - since[buffer] < 200 then return nil end
+            state.loading = true
+            -- The number column would count the lines of Oil's bar.
+            state.column, state.width = info.wincol - 1, info.width
+            return state
+          end
+          since[buffer] = nil
+          if vim.bo[buffer].filetype ~= 'oil' or vim.b[buffer].oil_rendering then return nil end
+          -- Oil's own text while it is being edited.
+          if vim.bo[buffer].modified or vim.wo[window].wrap then return nil end
+          if state.current and api.nvim_get_mode().mode:match('^[iRvVsS\22\19]') then return nil end
+          state.top = info.topline
+          state.cursor = api.nvim_win_get_cursor(window)[1]
+          local last = math.min(api.nvim_buf_line_count(buffer), info.topline + info.height - 1)
+          if last == 1 and api.nvim_buf_get_lines(buffer, 0, 1, false)[1] == '' then
+            if not vim.b[buffer].oil_ready then return nil end
+            state.entries = {}
+            return state
+          end
+          state.entries = rows(buffer, info.topline, last)
+          return state.entries and state or nil
+        end
+
+        local last
+        local function send()
+          if _G[key] ~= generation then return end
+          local windows = {}
+          for _, window in ipairs(api.nvim_tabpage_list_wins(0)) do
+            if api.nvim_win_get_config(window).relative == '' then
+              local ok, state = pcall(read, window)
+              if ok and state then windows[#windows + 1] = state end
+            end
+          end
+          if #windows == 0 and not last then return end
+          local payload = { windows = windows, covers = #windows > 0 and covers() or {} }
+          if last and vim.deep_equal(last, payload) then return end
+          last = #windows > 0 and payload or nil
+          notify(payload)
+        end
+
+        local pending = {}
+        soon = function(delay)
+          if pending[delay] then return end
+          pending[delay] = true
+          local function run()
+            pending[delay] = nil
+            send()
+          end
+          if delay == 0 then vim.schedule(run) else vim.defer_fn(run, delay) end
+        end
+        api.nvim_set_decoration_provider(namespace, {
+          on_win = function()
+            if _G[key] == generation then soon(0) end
+            return false
+          end,
+        })
+        api.nvim_create_autocmd({ 'CursorMoved', 'ModeChanged', 'OptionSet', 'TextChanged', 'WinScrolled',
+          'WinResized', 'WinEnter', 'WinClosed', 'BufEnter', 'BufWinEnter', 'FileType', 'TabEnter', 'VimResized',
+          'CompleteChanged', 'CompleteDone' }, { group = group, callback = function() soon(0) end })
+        api.nvim_create_autocmd('User', { group = group, pattern = 'OilEnter', callback = function() soon(0) end })
+        api.nvim_create_autocmd('BufWipeout', { group = group, callback = function(event)
+          since[event.buf], read_rows[event.buf] = nil, nil
+        end })
+        soon(0)
+        """#
+}

@@ -23,7 +23,8 @@ These keep working as usual; PicoVim adds a native view of the same state, and e
 | neotest | Tested | **Tests** (⌃⌘T): every test with its result; run, stop, output and go to a test | neotest finds and runs the tests; a test shows its result once its file is open |
 | conform.nvim | Tested | **Format Document** (⌥⇧⌘F) calls conform's `format()` | Without conform, the language server formats |
 | lualine.nvim | Tested | Its status line drawn as a **native status bar**, with menus for encoding, line endings and language | lualine still decides what each section says |
-| nvim-tree, Neo-tree, Oil | Tested | A native **sidebar** (⌘B) beside them | With the sidebar off, ⌘B goes to your mapping |
+| Oil | Tested | Its folders as a **native list** with file icons and your columns, and a loading spinner | Oil keeps the keyboard; its text returns while you edit names |
+| nvim-tree, Neo-tree | Tested | A native **sidebar** (⌘B) beside them | With the sidebar off, ⌘B goes to your mapping |
 | nvim-lspconfig, built-in LSP | Tested | **Problems**, **Go to Symbol**, **Find References**, **Call Hierarchy**, **Rename**, **Code Actions** with a lightbulb, **Quick Info** and **Language Servers** as native panels, breadcrumbs | Neovim's LSP client does the work |
 | bufferline.nvim, a custom `tabline` | Tested | Nothing: they replace PicoVim's native tab strips | PicoVim's strips come back when the custom tabline goes |
 

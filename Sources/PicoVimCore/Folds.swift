@@ -145,6 +145,38 @@ extension NeovimSession {
             ])
     }
 
+    /// Lua: `covers()`, the screen cells floats and the completion menu take.
+    static let coversScript = #"""
+        -- What lies over the ordinary windows, borders included.
+        local function covers()
+          local result = {}
+          for _, window in ipairs(api.nvim_tabpage_list_wins(0)) do
+            local config = api.nvim_win_get_config(window)
+            if config.relative ~= '' and not config.hide then
+              local border = type(config.border) == 'table' and config.border or {}
+              local function side(index)
+                if #border == 0 then return 0 end
+                local part = border[(index - 1) % #border + 1]
+                if type(part) == 'table' then part = part[1] end
+                return part ~= '' and 1 or 0
+              end
+              local position = api.nvim_win_get_position(window)
+              result[#result + 1] = {
+                position[1], position[2],
+                api.nvim_win_get_width(window) + side(4) + side(8),
+                api.nvim_win_get_height(window) + side(2) + side(6),
+              }
+            end
+          end
+          local menu = vim.fn.pum_getpos()
+          if menu.row then
+            -- The menu pads its text with a column on each side.
+            result[#result + 1] = { menu.row, menu.col - 1, menu.width + 2, menu.height }
+          end
+          return result
+        end
+        """#
+
     private static let foldScript = #"""
         local channel, enabled = ...
         local api = vim.api
@@ -232,34 +264,7 @@ extension NeovimSession {
           end)
         end
 
-        -- What lies over the ordinary windows, borders included.
-        local function covers()
-          local result = {}
-          for _, window in ipairs(api.nvim_tabpage_list_wins(0)) do
-            local config = api.nvim_win_get_config(window)
-            if config.relative ~= '' and not config.hide then
-              local border = type(config.border) == 'table' and config.border or {}
-              local function side(index)
-                if #border == 0 then return 0 end
-                local part = border[(index - 1) % #border + 1]
-                if type(part) == 'table' then part = part[1] end
-                return part ~= '' and 1 or 0
-              end
-              local position = api.nvim_win_get_position(window)
-              result[#result + 1] = {
-                position[1], position[2],
-                api.nvim_win_get_width(window) + side(4) + side(8),
-                api.nvim_win_get_height(window) + side(2) + side(6),
-              }
-            end
-          end
-          local menu = vim.fn.pum_getpos()
-          if menu.row then
-            -- The menu pads its text with a column on each side.
-            result[#result + 1] = { menu.row, menu.col - 1, menu.width + 2, menu.height }
-          end
-          return result
-        end
+        \#(NeovimSession.coversScript)
 
         local last = nil
         local function send()

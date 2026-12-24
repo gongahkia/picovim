@@ -96,6 +96,9 @@ Each panel can be switched off in Settings ▸ Native UI. Try each one on, then 
 - [ ] **Tests panel (⌃⌘T)**, with neotest and a real adapter. Before anything has run the panel says so; ⌘R runs everything and fills the tree; open a test file to see each test's result; Return reruns one and the header counts it running; ⌘O shows output; double-click goes to the test.
 - [ ] **Terminal drawer (⌃\`).** It opens at the bottom with your shell in Terminal mode; ⌃\` again hides it and brings back the same shell. ⌃⇧\` adds a tab; clicking tabs switches; × closes one; `exit` closes it. With toggleterm in your config, ⌃\` opens toggleterm instead and no bar shows. With your own `` <C-`> `` mapping, turn the drawer off and check yours runs.
 
+- [ ] **Oil as a native list.** Open a folder with `-` or Ctrl-N. Move, search, open and go up with your usual keys; rename a file (the text returns, then `:w` brings the list back); double-click a folder.
+- [ ] **Pending accent.** In Insert mode press ⌥E and pause: a tinted `´` shows at the cursor until the next letter.
+
 ## Windows and appearance
 
 - [ ] **Motion.** The cursor glides with its trail and blinks per `guicursor`. Turn on Reduce Motion and it jumps instead. Zoom with ⌘+, ⌘− and a pinch.

@@ -261,6 +261,21 @@ package final class WindowSession {
         Task { try? await editor.toggleFold(window: window, line: line, recursive: recursive) }
     }
 
+    /// Sends `picovim_folders` for Oil's native list. Live.
+    package var nativeFolders = false {
+        didSet {
+            guard nativeFolders != oldValue, phase == .running, let editor else { return }
+            let native = nativeFolders
+            Task { try? await editor.watchFolders(enabled: native) }
+        }
+    }
+
+    /// Moves to an entry of an Oil folder, and opens it if asked.
+    package func chooseFolderEntry(window: Int, line: Int, open: Bool) {
+        guard phase == .running, let editor else { return }
+        Task { try? await editor.chooseFolderEntry(window: window, line: line, open: open) }
+    }
+
     /// Sends `picovim_markdown` for the Markdown preview. Live.
     package var nativeMarkdown = false {
         didSet {
@@ -584,6 +599,7 @@ package final class WindowSession {
                 if self?.nativeScrollbars == true { try await editor.watchScrollbars(enabled: true) }
                 if self?.copyShine == true { try await editor.watchYanks(enabled: true) }
                 if self?.nativeFolds == true { try await editor.watchFolds(enabled: true) }
+                if self?.nativeFolders == true { try await editor.watchFolders(enabled: true) }
                 if self?.nativeLightbulb == true { try await editor.watchLightbulb(enabled: true) }
                 if self?.nativeScope == true { try await editor.watchScope(enabled: true) }
                 if self?.nativeIndentGuides == true { try await editor.watchIndentGuides(enabled: true) }
