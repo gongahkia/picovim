@@ -284,12 +284,15 @@ struct GridLayersTests {
             // Text being composed is drawn over the whole grid, then the rows return.
             view.sendInput = { _ in true }
             let nowhere = NSRange(location: NSNotFound, length: 0)
+            let before = try layered(view)
             view.setMarkedText("´", selectedRange: NSRange(location: 1, length: 0), replacementRange: nowhere)
-            _ = try layered(view)
+            let composing = try layered(view)
             #expect(!view.rowsShown)
+            #expect(composing.differences(before).count > 0, "the pending accent shows")
             view.insertText("é", replacementRange: nowhere)
-            _ = try layered(view)
+            let after = try layered(view)
             #expect(view.rowsShown)
+            #expect(after.differences(before).count == 0, "nothing of it stays")
             try await editor.discardFixture()
         } catch {
             try? await editor.discardFixture()

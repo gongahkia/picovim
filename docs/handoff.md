@@ -75,7 +75,8 @@ A copy of the app with its own bundle identifier, the owner's settings and confi
 - **The remembered environment was wiped by launches through macOS** (Finder, the Dock). Apps start with `XPC_FLAGS=1` and their children get `0x0`; `RememberedEnvironment` took that for an unknown shell variable, forgot everything, and the next launch waited for the login shell. macOS's own process variables are now ignored. The earlier "Finder-like" timing started the binary directly, without that variable, so it missed this. `PICOVIM_MEASURE_PAGES` never saves the environment either; `--service` does and opens no window. Started that way through `open`, the old build lost all 12 remembered values and the fixed one kept them, twice each ([figures](performance.md#every-page--23-december-2026)).
 - **A tall see-through split beside stacked ones was drawn twice** (`FileStripLayout.Slice.clear` was filled without being cleared first), since file strips and see-through windows were first combined. `aTallSplitBesideStackedOnesIsPaintedOnceWhenSeeThrough` fails without the fix.
 - The test runs found a third: the cursor timer could stop in the tick in which the last particles died, leaving their area to be redrawn with every later cursor move. `scheduleCursor` now runs until that area is cleared.
-- Not looked at, because the owner came back: smooth scrolling, composing accented characters, and both fixes in a window.
+- A second pass the same day, on the installed `a3413c4`: both fixes hold in a window (12 values kept after a launch; no second text in the tall split). Smooth scrolling was caught mid-slide in one window (row layers) and in a tall split beside stacked ones (which still uses the whole-grid drawing): text aligned, no seams, rows clipped cleanly at the edges. In an unfocused window the cursor's outline goes straight to its cell while the text still glides.
+- Option-E, E typed `é` in the unfocused window. The pending `´` was not visible there. `GridLayersTests` now checks in the picture that it is drawn and leaves nothing behind, so the background key delivery is the likely reason; **not confirmed in a focused window**.
 - Evidence: 409 tests pass in both modes, run one at a time. In parallel on a busy Mac (load 45–100) five timing tests timed out, and each passed alone.
 
 ### 24 December 2026 · typing with plugins, many open files
@@ -96,8 +97,7 @@ The owner asked for faster scrolling, and for smooth scrolling if PicoVim lacked
 - `GridLayers` draws each row in its own layer; a prototype was measured first. Scrolling by three lines costs 0.44 ms instead of 5.3, moving with `relativenumber` 0.8 instead of 5.4, a step of a smooth scroll 0.05 instead of 10.2 ([figures](performance.md#scrolling--23-december-2026)).
 - A held key now glides: a scroll that starts before the last one settled carries on from it. `ScrollFinder` recognises scrolls Neovim draws without reporting.
 - `GridLayersTests` compares pictures of the layers with a whole redraw after 15 kinds of change, with and without file strips and see-through windows, and at frozen moments of a slide. It found and fixed a cut-off cursor outline and misplaced outgoing rows.
-- Seen in the running app on 24 December without smooth scrolling: no seams or uneven colours. Still look for flashes when a pop-up with a shadow opens or text is composed. `EditorView.rowLayers = false` brings back the old drawing.
-- Next: smooth scrolling on screen.
+- Seen in the running app on 24 December, with and without smooth scrolling: no seams or uneven colours. Still look for flashes when a pop-up with a shadow opens or text is composed. `EditorView.rowLayers = false` brings back the old drawing.
 - Evidence: 407 tests pass in both modes; `liveWorkspaceBarDefersToCustomTablineAndResumes` can time out in a full run on a busy Mac and passes alone.
 
 ### 22 December 2026 · in-app pass and memory comparison

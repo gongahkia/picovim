@@ -116,7 +116,8 @@ Each panel can be switched off in Settings ▸ Native UI. Try each one on, then 
 
 Add one line per problem, newest first.
 
-- 24 December 2026, a test copy with the owner's settings and configuration. **Smooth scrolling and accented typing not looked at**: the owner came back to the Mac first.
+- 24 December 2026, a test copy with the owner's settings and configuration. **Pending accent not seen**: press Option-E in Insert mode in the focused window; a `´` should show at the cursor until the next letter. It did not show in an unfocused window, where `é` was still typed correctly.
+- 24 December 2026, same copy. Looked at and right: smooth scrolling mid-slide in one window and in splits, and both fixes below.
 - 24 December 2026, same copy. Fixed: beside stacked splits, a tall see-through split was drawn twice, so its background was too dark and faint copies of its text showed under the real text.
 - 24 December 2026, same copy. Fixed: launching from Finder or the Dock forgot the remembered shell environment, so the next launch waited for the login shell again.
 - 24 December 2026, same copy. Looked at and right: scrolling with `j`, `<C-d>`, `<C-u>` and `<C-e>` in one window and in three splits (only the scrolled side moved; no lines between rows or uneven colours), and opening a file while PicoVim was closed (one window, one Neovim).
