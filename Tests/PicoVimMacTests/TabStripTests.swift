@@ -55,6 +55,56 @@ struct TabStripTests {
         }
     }
 
+    @Test func aTallSplitBesideStackedOnesIsPaintedOnceWhenSeeThrough() async throws {
+        _ = NSApplication.shared
+        let profile = try Profile(
+            config: """
+                vim.o.shortmess = vim.o.shortmess .. 'I' vim.o.termguicolors = true
+                vim.api.nvim_create_autocmd('VimEnter', { callback = function()
+                  vim.api.nvim_buf_set_name(0, 'tall.txt')
+                  local lines = {} for i = 1, 60 do lines[i] = 'MMMM' end
+                  vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+                  vim.cmd('vsplit | wincmd l | split | wincmd h')
+                end })
+                """)
+        defer { withExtendedLifetime(profile) {} }
+        let editor = try await profile.launch(width: 80, height: 24)
+        do {
+            _ = try await nextMatch(in: editor.frames, "text") { $0.rows[10].first?.text == "M" }
+            try await editor.setNativeTabline(true)
+            var frame = try await nextMatch(in: editor.frames, "splits") { $0.externalTabline }
+            let model = try #require(WorkspaceProjection(try await editor.state()))
+            try #require(model.active.windows.count == 3)
+            while frame.width != model.state.columns || frame.height != model.state.rows
+                || !frame.rows[20].prefix(4).allSatisfy({ $0.text == "M" })
+            {
+                frame = try await nextMatch(in: editor.frames, "text") { _ in true }
+            }
+            let view = EditorView(demo: false, scale: 1)
+            view.opacity = 0.5
+            let host = EditorHost(editor: view, fileTabs: true)
+            view.display(try #require(Screen(frame)))
+            view.setFrameSize(NSSize(width: 900, height: 620))
+            host.update(model)
+            let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: image)
+            let tall = try #require(model.active.windows.first { $0.column == 0 })
+            // Beside the text, from below the strip to the pane's end: one
+            // coat of the background, and no text from the first drawing.
+            let cell = view.cellsRect(row: tall.row, column: 10, width: 1)
+            let end = view.cellsRect(row: tall.row + tall.height - 1, column: 10, width: 1).maxY
+            let scale = CGFloat(image.pixelsWide) / view.bounds.width
+            for y in stride(from: cell.minY + 2, to: end - 2, by: 3) {
+                let color = try #require(image.colorAt(x: Int(cell.midX * scale), y: Int(y * scale)))
+                #expect(abs(color.alphaComponent - 0.5) < 0.02, "alpha \(color.alphaComponent) at \(y)")
+            }
+            try await editor.discardFixture()
+        } catch {
+            try? await editor.discardFixture()
+            throw error
+        }
+    }
+
     @Test func draggingATabSlidesItsNeighboursAndSendsTheNewPlace() async throws {
         _ = NSApplication.shared
         let profile = try Profile.smoke()

@@ -116,6 +116,10 @@ Each panel can be switched off in Settings ▸ Native UI. Try each one on, then 
 
 Add one line per problem, newest first.
 
+- 24 December 2026, a test copy with the owner's settings and configuration. **Smooth scrolling and accented typing not looked at**: the owner came back to the Mac first.
+- 24 December 2026, same copy. Fixed: beside stacked splits, a tall see-through split was drawn twice, so its background was too dark and faint copies of its text showed under the real text.
+- 24 December 2026, same copy. Fixed: launching from Finder or the Dock forgot the remembered shell environment, so the next launch waited for the login shell again.
+- 24 December 2026, same copy. Looked at and right: scrolling with `j`, `<C-d>`, `<C-u>` and `<C-e>` in one window and in three splits (only the scrolled side moved; no lines between rows or uneven colours), and opening a file while PicoVim was closed (one window, one Neovim).
 - 22 December 2026, test profile with a transparent Normal at 90% opacity. Fixed: the native command line was black, and with separate windows on, see-through floats were tinted with black and could miss their colours until another highlight changed. Looked at and right: plain text, Oil, splits, the terminal drawer, sidebar, file strips, messages, which-key hints, completion, floats, callouts, scope header, minimap, status bar, palette and Problems. Not looked at: the Markdown preview.
 - 22 December 2026, same profile. **See-through floats stay darker without separate windows.** Neovim blends them itself, against black, and sends only the result. Turn on separate windows to get the chosen background. Neovim's limit.
 - 22 December 2026, same profile. Fixed: a float covering the fold column lost its border and text in that column, and fold triangles showed on top of it.

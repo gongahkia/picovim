@@ -1008,7 +1008,9 @@ package final class EditorView: NSView {
     private func scheduleCursor() {
         let now = ProcessInfo.processInfo.systemUptime
         var delay = Double.infinity
-        if !animator.settled(at: now) || particles.alive(at: now) || shine != nil { delay = 1.0 / 120 }
+        // Particles that died since the tick began still need one to clear them.
+        let particlesLeft = particles.alive(at: now) || !drawnParticles.isNull
+        if !animator.settled(at: now) || particlesLeft || shine != nil { delay = 1.0 / 120 }
         if let cursor = screen?.cursor, window?.isKeyWindow == true {
             let blink = CursorBlink(wait: cursor.style.blinkWait, on: cursor.style.blinkOn, off: cursor.style.blinkOff)
             let phase = blink.phase(after: now - cursorMoved)

@@ -69,16 +69,25 @@ The owner asked to measure how long every page takes to open and to improve it.
 - What a key costs with the owner's configuration has not been measured.
 - Evidence: 404 tests pass in both modes. Not yet seen in the running app.
 
+### 24 December 2026 · launch and scrolling in the running app
+
+A copy of the app with its own bundle identifier, the owner's settings and configuration, and scratch files. It found two defects, both fixed:
+- **The remembered environment was wiped by launches through macOS** (Finder, the Dock). Apps start with `XPC_FLAGS=1` and their children get `0x0`; `RememberedEnvironment` took that for an unknown shell variable, forgot everything, and the next launch waited for the login shell. macOS's own process variables are now ignored. The earlier "Finder-like" timing started the binary directly, without that variable, so it missed this. `PICOVIM_MEASURE_PAGES` never saves the environment either; `--service` does and opens no window. Started that way through `open`, the old build lost all 12 remembered values and the fixed one kept them, twice each ([figures](performance.md#every-page--23-december-2026)).
+- **A tall see-through split beside stacked ones was drawn twice** (`FileStripLayout.Slice.clear` was filled without being cleared first), since file strips and see-through windows were first combined. `aTallSplitBesideStackedOnesIsPaintedOnceWhenSeeThrough` fails without the fix.
+- The test runs found a third: the cursor timer could stop in the tick in which the last particles died, leaving their area to be redrawn with every later cursor move. `scheduleCursor` now runs until that area is cleared.
+- Not looked at, because the owner came back: smooth scrolling, composing accented characters, and both fixes in a window.
+- Evidence: 409 tests pass in both modes, run one at a time. In parallel on a busy Mac (load 45–100) five timing tests timed out, and each passed alone.
+
 ### 24 December 2026 · typing with plugins, many open files
 
-Measured at the owner's request ([figures](performance.md#typing-with-real-plugins-and-many-files--24-december-2026)); PicoVim needed no change. Its share of a key is small beside the plugins', and 1,000 open files do not slow typing. Next: look at row layers and launch in the running app.
+Measured at the owner's request ([figures](performance.md#typing-with-real-plugins-and-many-files--24-december-2026)); PicoVim needed no change. Its share of a key is small beside the plugins', and 1,000 open files do not slow typing.
 
 ### 24 December 2026 · launch
 
-- Neovim starts at the top of `main` and attaches while macOS still makes the first window (`EarlyNeovim`, `NeovimSession.prepare`). First screen drawn: 321 → 249 ms from a terminal, 325 → 264 like Finder ([figures](performance.md)).
+- Neovim starts at the top of `main` and attaches while macOS still makes the first window (`EarlyNeovim`, `NeovimSession.prepare`). First screen drawn: 321 → 249 ms from a terminal, 325 → 264 from an environment like Finder's, which held in practice only once the remembered environment stopped being wiped, above ([figures](performance.md)).
 - The prepared Neovim is taken only for the same executable, arguments, environment and folder; otherwise, as when Finder opens a file, it is discarded before it reads any configuration (`aPreparedNeovimLoadsNothingUntilItIsAttached`). `--service`, `--server` and isolated modes never prepare one.
 - The grid size is remembered in the `FirstWindowGrid` preference with what decides it (window size, scale, font, tabs, status bar). A wrong size only costs a resize.
-- **Not yet checked in the running app:** the remembered size on a second launch, and Finder opening a file. Row layers, below, are also still unseen. What is left of launch is mostly AppKit and the owner's configuration.
+- Checked in the running app on 24 December, above. What is left of launch is mostly AppKit and the owner's configuration.
 - Evidence: the full suite in both modes.
 
 ### 23 December 2026 · scrolling with row layers
@@ -87,8 +96,8 @@ The owner asked for faster scrolling, and for smooth scrolling if PicoVim lacked
 - `GridLayers` draws each row in its own layer; a prototype was measured first. Scrolling by three lines costs 0.44 ms instead of 5.3, moving with `relativenumber` 0.8 instead of 5.4, a step of a smooth scroll 0.05 instead of 10.2 ([figures](performance.md#scrolling--23-december-2026)).
 - A held key now glides: a scroll that starts before the last one settled carries on from it. `ScrollFinder` recognises scrolls Neovim draws without reporting.
 - `GridLayersTests` compares pictures of the layers with a whole redraw after 15 kinds of change, with and without file strips and see-through windows, and at frozen moments of a slide. It found and fixed a cut-off cursor outline and misplaced outgoing rows.
-- **Not yet seen in the running app.** Look for: colours that differ slightly between text and the native bars, seams between rows, and flashes when a pop-up with a shadow opens or text is composed. `EditorView.rowLayers = false` brings back the old drawing.
-- Next: confirm it on screen.
+- Seen in the running app on 24 December without smooth scrolling: no seams or uneven colours. Still look for flashes when a pop-up with a shadow opens or text is composed. `EditorView.rowLayers = false` brings back the old drawing.
+- Next: smooth scrolling on screen.
 - Evidence: 407 tests pass in both modes; `liveWorkspaceBarDefersToCustomTablineAndResumes` can time out in a full run on a busy Mac and passes alone.
 
 ### 22 December 2026 · in-app pass and memory comparison

@@ -228,6 +228,12 @@ struct ShellEnvironmentTests {
         ]
         let remembered = RememberedEnvironment(inherited: base, captured: plain)
         #expect(remembered?.variables == ["PATH": "/opt/bin:/usr/bin", "EDITOR": "nvim", "LC_ALL": "C"])
+        // macOS starts apps with XPC_FLAGS=1 and their children with 0x0.
+        var app = base
+        app["XPC_FLAGS"] = "1"
+        var shell = plain
+        shell["XPC_FLAGS"] = "0x0"
+        #expect(RememberedEnvironment(inherited: app, captured: shell) == remembered)
         // A variable that may be a secret is never kept: the launch waits.
         var secret = plain
         secret["SOME_API_KEY"] = "hidden"

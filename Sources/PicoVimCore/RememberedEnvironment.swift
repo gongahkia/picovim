@@ -20,6 +20,12 @@ public struct RememberedEnvironment: Equatable, Sendable {
         "PYENV_SHELL", "RBENV_SHELL", "CONDA_SHLVL", "P9K_SSH", "P9K_TTY",
     ]
     static let ignoredPrefixes = ["FNM_", "STARSHIP_"]
+    /// macOS's own notes about a process. They differ between an app and the
+    /// shell it runs, whatever the shell's startup files do.
+    static let system: Set<String> = [
+        "XPC_FLAGS", "XPC_SERVICE_NAME", "OSLogRateLimit", "COMMAND_MODE", "SECURITYSESSIONID",
+        "__CFBundleIdentifier", "__CF_USER_TEXT_ENCODING",
+    ]
 
     public init(variables: [String: String]) { self.variables = variables }
 
@@ -28,7 +34,7 @@ public struct RememberedEnvironment: Equatable, Sendable {
     public init?(inherited: [String: String], captured: [String: String]) {
         var kept: [String: String] = [:]
         for (name, value) in captured
-        where inherited[name] != value && !ShellEnvironment.transient.contains(name) {
+        where inherited[name] != value && !ShellEnvironment.transient.contains(name) && !Self.system.contains(name) {
             if Self.kept.contains(name) || name.hasPrefix("LC_") {
                 kept[name] = value
             } else if !Self.ignored.contains(name), !Self.ignoredPrefixes.contains(where: name.hasPrefix) {

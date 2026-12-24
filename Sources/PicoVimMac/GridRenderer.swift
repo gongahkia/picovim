@@ -84,7 +84,11 @@ package final class GridRenderer {
             return
         }
         for slice in layout.slices {
-            if let clear = slice.clear { context.fill(clear) }
+            if let clear = slice.clear {
+                // Instead of the band drawn here before, not over it.
+                if tint == 1, clearBackground != nil { context.clear(clear) }
+                context.fill(clear)
+            }
             guard slice.destination.intersects(context.boundingBoxOfClipPath) else { continue }
             context.saveGState()
             context.clip(to: slice.destination)

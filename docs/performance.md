@@ -273,6 +273,8 @@ The palette does more before its first drawing because that drawing now has Neov
 | From a terminal | 321 (291) | 249 (221) |
 | Finder-like environment | 325 (303) | 264 (226) |
 
+The second row started the program directly with Finder's variables. Real launches through macOS also wiped the remembered environment, which that could not show, so they waited for the login shell until this was fixed later the same day. In four alternating pairs through `open`, no window shown, the first screen took 1,060 ms at best (median 1,742) with the environment forgotten and 347 (1,110) with it kept. The load was above 100, so only the direction is reliable.
+
 Neovim attached at 85 instead of 190. The measuring mode attaches at a fixed 80×24. A real launch without a matching remembered size still starts Neovim early but attaches once the window exists, about 20 ms sooner than before. `PICOVIM_TRACE_LAUNCH=1` now prints instructions too.
 
 **Waiting for Git.** `Process.waitUntilExit()` returned about 70 ms late for 45 of 80 short Git commands run in pairs. A termination handler was never more than 0.1 ms late in 80, so `Git.run` uses one on macOS.
