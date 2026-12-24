@@ -26,10 +26,19 @@ enum PageTiming {
     /// What a measurement must not touch: history, swap files and sessions.
     static func adjust(_ configuration: WindowConfiguration) -> WindowConfiguration {
         var result = configuration
-        result.options.editorOptions += ["-n", "-i", "NONE"]
+        result.options = adjust(configuration.options)
         result.look.sessions = false
         return result
     }
+
+    static func adjust(_ options: LaunchOptions) -> LaunchOptions {
+        var result = options
+        result.editorOptions += ["-n", "-i", "NONE"]
+        return result
+    }
+
+    /// What Neovim attaches with before the window is there to ask.
+    static let size = GridSize(columns: 80, rows: 24)
 
     static func run(
         _ controller: EditorWindowController, preferences: Preferences, palette: @escaping () -> [PaletteEntry]

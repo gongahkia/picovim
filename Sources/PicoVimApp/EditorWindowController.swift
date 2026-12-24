@@ -22,6 +22,8 @@ struct WindowConfiguration {
     /// Set when `environment` is the one remembered from last time: what has
     /// changed since, once the login shell has answered.
     var lateEnvironment: (@Sendable () async -> [RememberedEnvironment.Change])?
+    /// A Neovim already attaching at this size, for the first window.
+    var early: (size: GridSize, neovim: Task<NeovimSession, Error>)?
 }
 
 /// Cursor motion, translucency and keyboard choices that apply live.
@@ -306,12 +308,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     required init?(coder: NSCoder) { return nil }
 
     /// Neovim's working directory. Finder starts apps in /, so fall back to home.
-    private var launchDirectory: URL {
-        if let directory = configuration.options.directory, LaunchOptions.directoryExists(directory) {
-            return URL(fileURLWithPath: directory, isDirectory: true)
-        }
-        return FileManager.default.homeDirectoryForCurrentUser
-    }
+    private var launchDirectory: URL { EarlyNeovim.directory(configuration.options) }
 
     // MARK: - Title
 
@@ -362,6 +359,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
     }
 
+    /// The cells that fit now, as Neovim is told when it attaches.
+    var gridSize: GridSize { editorView.gridSize }
+
     func start() {
         LaunchTrace.mark("window created")
         if !PageTiming.enabled { showWindow(nil) }
@@ -377,25 +377,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             }
         } else {
             let configuration = configuration
-            let arguments = configuration.options.neovimArguments
-            let directory = launchDirectory
-            let size = editorView.gridSize
             // Start Neovim now, off the main thread, so it boots while the
             // window draws its first frame instead of after it.
-            let pending = Task.detached(priority: .userInitiated) {
-                if let server = configuration.options.server {
-                    return try await NeovimSession.connect(
-                        address: server, width: size.columns, height: size.rows, multigrid: configuration.multigrid)
-                }
-                var environment = await configuration.environment()
-                if let profile = configuration.options.profile { environment["NVIM_APPNAME"] = profile }
-                LaunchTrace.mark("environment ready")
-                let editor = try await NeovimSession.launch(
-                    executable: configuration.executable, arguments: arguments, environment: environment,
-                    directory: directory, width: size.columns, height: size.rows, multigrid: configuration.multigrid)
-                LaunchTrace.mark("Neovim attached")
-                return editor
-            }
+            let size = configuration.early?.size ?? editorView.gridSize
+            let pending = configuration.early?.neovim ?? EarlyNeovim.launch(configuration, size: size)
             if let late = configuration.lateEnvironment, configuration.options.server == nil {
                 Task { [weak self] in
                     let changes = await late()

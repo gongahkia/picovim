@@ -23,6 +23,8 @@ The user's `nvim --embed` owns editing. `PicoVimCore` speaks MessagePack-RPC to 
 
 ### Windows, the launcher and the environment
 
+For the first window, [EarlyNeovim](../Sources/PicoVimApp/EarlyNeovim.swift) starts Neovim in `main` and attaches it before the window exists, at the grid size remembered from the last launch. The startup barrier keeps an unused one from reading any configuration, so it can be discarded.
+
 The app delegate owns any number of window controllers, each with one `WindowSession` and one Neovim. Arguments after `--embed` come only from [`LaunchOptions`](../Sources/PicoVimPresentation/LaunchOptions.swift): startup commands, a small set of pass-through options, then `--` and absolute paths. `NeovimSession.validateArguments` refuses options that would replace the embedded UI. The window's working directory is `--cwd`, a single folder argument, the launching directory, the first file's folder, then home.
 
 The `picovim` script runs the bundle executable with `--launcher`. That client parses and absolutizes its arguments, starts the app with `--service` if no instance is running and posts a distributed notification carrying a request ID, the arguments and its environment. It repeats every half second until the app answers `opened` or `failed`, and the app ignores IDs it has handled. With `--wait` it stays until `closed`, which carries Neovim's exit status, or until the app terminates. Notifications stay within the user's session. A request can do no more than running `nvim` in that user's terminal.

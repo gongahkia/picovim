@@ -267,6 +267,35 @@ struct ShellEnvironmentTests {
         }
     }
 
+    @Test func aPreparedNeovimLoadsNothingUntilItIsAttached() async throws {
+        let profile = try Profile(config: "vim.fn.writefile({'loaded'}, vim.env.PICOVIM_MARK)")
+        defer { withExtendedLifetime(profile) {} }
+        let mark = profile.root.appendingPathComponent("mark")
+        var environment = profile.environment
+        environment["PICOVIM_MARK"] = mark.path
+        func prepare() async throws -> NeovimSession.Prepared {
+            try await NeovimSession.prepare(
+                executable: profile.executable, arguments: [], environment: environment, directory: profile.root)
+        }
+        let unused = try await prepare()
+        let used = try await prepare()
+        try await Task.sleep(for: .milliseconds(200))
+        await unused.discard()
+        #expect(!FileManager.default.fileExists(atPath: mark.path))
+        await #expect(throws: (any Error).self) { try await unused.attach(width: 80, height: 24) }
+
+        let editor = try await used.attach(width: 70, height: 20)
+        do {
+            let size = try await editor.lua("return {vim.o.columns, vim.o.lines}")
+            #expect(size == .array([.int(70), .int(20)]))
+            #expect(FileManager.default.fileExists(atPath: mark.path))
+            try await editor.discardFixture()
+        } catch {
+            try? await editor.discardFixture()
+            throw error
+        }
+    }
+
     @Test func loginShellFallsBackFromInvalidValues() {
         #expect(ShellEnvironment.loginShell(["SHELL": "/bin/sh"]) == "/bin/sh")
         #expect(ShellEnvironment.loginShell(["SHELL": "zsh"]).hasPrefix("/"))

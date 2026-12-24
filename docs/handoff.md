@@ -69,6 +69,14 @@ The owner asked to measure how long every page takes to open and to improve it.
 - What a key costs with the owner's configuration has not been measured.
 - Evidence: 404 tests pass in both modes. Not yet seen in the running app.
 
+### 24 December 2026 · launch
+
+- Neovim starts at the top of `main` and attaches while macOS still makes the first window (`EarlyNeovim`, `NeovimSession.prepare`). First screen drawn: 321 → 249 ms from a terminal, 325 → 264 like Finder ([figures](performance.md)).
+- The prepared Neovim is taken only for the same executable, arguments, environment and folder; otherwise, as when Finder opens a file, it is discarded before it reads any configuration (`aPreparedNeovimLoadsNothingUntilItIsAttached`). `--service`, `--server` and isolated modes never prepare one.
+- The grid size is remembered in the `FirstWindowGrid` preference with what decides it (window size, scale, font, tabs, status bar). A wrong size only costs a resize.
+- **Not yet checked in the running app:** the remembered size on a second launch, and Finder opening a file. Row layers, below, are also still unseen. What is left of launch is mostly AppKit and the owner's configuration.
+- Evidence: the full suite in both modes.
+
 ### 23 December 2026 · scrolling with row layers
 
 The owner asked for faster scrolling, and for smooth scrolling if PicoVim lacked it. It exists (Settings ▸ Smooth scrolling, off by default), but each step repainted the whole grid.
@@ -76,7 +84,7 @@ The owner asked for faster scrolling, and for smooth scrolling if PicoVim lacked
 - A held key now glides: a scroll that starts before the last one settled carries on from it. `ScrollFinder` recognises scrolls Neovim draws without reporting.
 - `GridLayersTests` compares pictures of the layers with a whole redraw after 15 kinds of change, with and without file strips and see-through windows, and at frozen moments of a slide. It found and fixed a cut-off cursor outline and misplaced outgoing rows.
 - **Not yet seen in the running app.** Look for: colours that differ slightly between text and the native bars, seams between rows, and flashes when a pop-up with a shadow opens or text is composed. `EditorView.rowLayers = false` brings back the old drawing.
-- Next: confirm it on screen, then window creation at launch (about 75 ms).
+- Next: confirm it on screen.
 - Evidence: 407 tests pass in both modes; `liveWorkspaceBarDefersToCustomTablineAndResumes` can time out in a full run on a busy Mac and passes alone.
 
 ### 22 December 2026 · in-app pass and memory comparison

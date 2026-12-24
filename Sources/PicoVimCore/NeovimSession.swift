@@ -31,6 +31,19 @@ public final class NeovimSession: Sendable {
         multigrid: Bool = false
     ) async throws -> NeovimSession {
         try LineGrid.validateSize(width: width, height: height)
+        let prepared = try await prepare(
+            executable: executable, arguments: arguments, environment: environment, directory: directory,
+            requestTimeout: requestTimeout)
+        return try await prepared.attach(width: width, height: height, multigrid: multigrid)
+    }
+
+    /// Starts Neovim without a UI. `--embed` reads no configuration and opens
+    /// no file until one attaches, so discarding it instead leaves no trace.
+    public static func prepare(
+        executable: URL? = nil, arguments: [String] = [],
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        directory: URL? = nil, requestTimeout: TimeInterval = 5
+    ) async throws -> Prepared {
         guard requestTimeout.isFinite, requestTimeout > 0 else {
             throw NeovimError.transport("invalid request timeout")
         }
@@ -45,13 +58,32 @@ public final class NeovimSession: Sendable {
             NeovimSession.trace?("process started")
             let capabilities = try await Capabilities(rpc.call("nvim_get_api_info"))
             NeovimSession.trace?("api info")
-            try await rpc.attach(capabilities, width: width, height: height, multigrid: multigrid)
-            NeovimSession.trace?("ui attached")
-            return NeovimSession(rpc: rpc, capabilities: capabilities)
+            return Prepared(rpc: rpc, capabilities: capabilities)
         } catch {
             await rpc.abortAndCollect(disposable: false)
             throw error
         }
+    }
+
+    /// A Neovim waiting for its UI. Attach or discard it, once.
+    public struct Prepared: Sendable {
+        let rpc: RPCConnection
+        let capabilities: Capabilities
+
+        /// Loads the configuration and files.
+        public func attach(width: Int, height: Int, multigrid: Bool = false) async throws -> NeovimSession {
+            do {
+                try LineGrid.validateSize(width: width, height: height)
+                try await rpc.attach(capabilities, width: width, height: height, multigrid: multigrid)
+                NeovimSession.trace?("ui attached")
+                return NeovimSession(rpc: rpc, capabilities: capabilities)
+            } catch {
+                await rpc.abortAndCollect(disposable: false)
+                throw error
+            }
+        }
+
+        public func discard() async { await rpc.abortAndCollect(disposable: false) }
     }
 
     /// Attaches to a Neovim that is already running with `--listen ADDRESS`

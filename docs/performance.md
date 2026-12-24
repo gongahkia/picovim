@@ -266,6 +266,15 @@ The palette does more before its first drawing because that drawing now has Neov
 
 **Launch.** Neovim now starts before the menus load instead of after. Six alternating Finder-like launches at load 40–55, from `applicationDidFinishLaunching` to the first screen: median 974 → 788 ms, best 330 → 272 ms.
 
+**Launch, overlapped · 24 December 2026.** Counting instructions per stage showed that AppKit creating its first `NSWindow` takes about 200 of the 260 million spent on a window; PicoVim's own views take a few milliseconds. So that work is overlapped instead: `main` starts Neovim, which `--embed` keeps from reading any configuration until a UI attaches, and it attaches before the window is made, with the grid size remembered from the last launch. Nine alternating pairs of release bundles with the owner's configuration, no window shown, load 3–7, in ms from `main`, median (best):
+
+| Until the first screen is drawn | Before | After |
+| --- | ---: | ---: |
+| From a terminal | 321 (291) | 249 (221) |
+| Finder-like environment | 325 (303) | 264 (226) |
+
+Neovim attached at 85 instead of 190. The measuring mode attaches at a fixed 80×24. A real launch without a matching remembered size still starts Neovim early but attaches once the window exists, about 20 ms sooner than before. `PICOVIM_TRACE_LAUNCH=1` now prints instructions too.
+
 **Waiting for Git.** `Process.waitUntilExit()` returned about 70 ms late for 45 of 80 short Git commands run in pairs. A termination handler was never more than 0.1 ms late in 80, so `Git.run` uses one on macOS.
 
 Lessons: `cacheDisplay` renders in software and hid what opening a page costs; without `beginActivity` macOS slows a process that shows no window; and elapsed times from separate runs on a busy Mac cannot be compared, only alternating ones.

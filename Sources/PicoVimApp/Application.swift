@@ -34,6 +34,7 @@ struct PicoVim {
                 interactive: preferences.shellInteractive)
         }
         if LaunchTrace.enabled { NeovimSession.trace = { LaunchTrace.mark($0) } }
+        if case .success(let options) = parsed { AppDelegate.prepareNeovim(options) }
         let app = NSApplication.shared
         LaunchTrace.mark("NSApplication")
         _ = RecentDocuments()
@@ -127,6 +128,26 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             }
             return ShellEnvironment.merge(base, captured)
         }
+    }
+
+    /// Starts the first window's Neovim while AppKit loads, unless Finder or
+    /// the launcher will say what to open or the environment is unknown.
+    static func prepareNeovim(_ options: LaunchOptions) {
+        guard options.mode == .normal, !options.service, options.server == nil else { return }
+        let options = PageTiming.enabled ? PageTiming.adjust(options) : options
+        let preferences = Preferences(.standard)
+        var environment = ProcessInfo.processInfo.environment
+        let executable = preferences.executable(environment)
+        if preferences.shellEnvironment, ShellEnvironment.needsCapture(environment) {
+            let key = rememberedKey(interactive: preferences.shellInteractive)
+            guard let remembered = UserDefaults.standard.dictionary(forKey: key) as? [String: String] else { return }
+            environment = ShellEnvironment.merge(environment, remembered)
+        }
+        EarlyNeovim.prepare(
+            EarlyNeovim.Request(
+                executable: executable, arguments: options.neovimArguments,
+                environment: EarlyNeovim.environment(environment, options),
+                directory: EarlyNeovim.directory(options)))
     }
 
     init(_ launch: Result<LaunchOptions, Error>) {
@@ -282,6 +303,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         LaunchTrace.mark("did finish launching")
         // The menus take a while to load. Neovim boots meanwhile.
         defer {
+            EarlyNeovim.discard()
             installMenus()
             LaunchTrace.mark("menus installed")
         }
@@ -339,9 +361,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
 
     /// No activation, launcher requests, recent files or window frame.
     private func measurePages() {
-        guard case .success(let options) = launch,
-            let controller = try? EditorWindowController(PageTiming.adjust(configuration(options)))
-        else { exit(1) }
+        guard case .success(let options) = launch else { exit(1) }
+        var configuration = PageTiming.adjust(configuration(options))
+        configuration.early = (PageTiming.size, EarlyNeovim.launch(configuration, size: PageTiming.size))
+        guard let controller = try? EditorWindowController(configuration) else { exit(1) }
         controllers.append(controller)
         controller.start()
         Task {
@@ -456,6 +479,18 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
 
     @discardableResult
     private func openWindow(_ configuration: WindowConfiguration) -> EditorWindowController? {
+        var configuration = configuration
+        // The first window opens where the last one closed, so it probably
+        // also has as many cells. Neovim then loads while macOS makes it.
+        var signature: String?
+        if controllers.isEmpty, configuration.options.mode == .normal, let frame = lastWindowFrame {
+            let scale = NSScreen.main?.backingScaleFactor ?? 1
+            let current = EarlyNeovim.signature(configuration, frame: frame, scale: scale)
+            signature = current
+            if let size = EarlyNeovim.rememberedSize(current) {
+                configuration.early = (size, EarlyNeovim.launch(configuration, size: size))
+            }
+        }
         let controller: EditorWindowController
         do {
             controller = try EditorWindowController(configuration)
@@ -508,6 +543,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         }
         controllers.append(controller)
         controller.start()
+        if let signature { EarlyNeovim.remember(controller.gridSize, for: signature) }
         return controller
     }
 

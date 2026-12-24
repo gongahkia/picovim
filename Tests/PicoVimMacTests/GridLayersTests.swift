@@ -207,6 +207,14 @@ struct GridLayersTests {
         }
     }
 
+    /// Waits for a slide to end by its own timer, late when the Mac is busy.
+    private func settled(_ view: EditorView) async throws {
+        let start = ContinuousClock.now
+        while view.scrollAnimationRows != nil || view.rowsSliding, start.duration(to: .now) < .seconds(5) {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
     @Test func aSlideShowsWhatAWholeRedrawWould() async throws {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         _ = NSApplication.shared
@@ -252,7 +260,7 @@ struct GridLayersTests {
                     view.display(try #require(Screen(last) as Screen?))
                 }
                 view.holdScroll(nil)
-                try await Task.sleep(for: .milliseconds(300))
+                try await settled(view)
                 #expect(view.scrollAnimationRows == nil && !view.rowsSliding)
                 let found = try layered(view).differences(try whole(view))
                 #expect(found.count == 0, "after \(keys): \(found)")
@@ -268,7 +276,7 @@ struct GridLayersTests {
             }
             #expect(view.scrollAnimationRows == 2)
             view.holdScroll(nil)
-            try await Task.sleep(for: .milliseconds(300))
+            try await settled(view)
             #expect(!view.rowsSliding)
             let found = try layered(view).differences(try whole(view))
             #expect(found.count == 0, "after two: \(found)")
