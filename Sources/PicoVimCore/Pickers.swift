@@ -18,7 +18,7 @@ package struct PickerSnapshot: Sendable, Equatable {
 
     /// The prompt buffer, which names the picker in every request.
     package let buffer: Int
-    /// "telescope" or "snacks".
+    /// "telescope", "snacks" or "mini.pick".
     package let source: String
     package let title: String
     package let prompt: String
@@ -81,7 +81,7 @@ package struct PickerSnapshot: Sendable, Equatable {
 }
 
 extension NeovimSession {
-    /// Sends `picovim_picker` while a Telescope or Snacks picker is open,
+    /// Sends `picovim_picker` while a Telescope, Snacks or mini.pick picker is open,
     /// `enabled`: when its results finish updating and when its selection moves.
     package func watchPickers(enabled: Bool) async throws {
         try await rpc.call(
@@ -144,6 +144,22 @@ extension NeovimSession {
                         snacks.list:view(argument + 1)
                       else
                         type_keys(snacks.input.win.win)
+                      end
+                      return
+                    end
+                    local mini = _G.MiniPick
+                    if mini and mini.is_picker_active and mini.is_picker_active() then
+                      if mini.get_picker_state().buffers.main ~= buffer then return end
+                      if action == 'prompt' then
+                        mini.set_picker_query(vim.fn.split(argument, '\\zs'))
+                      elseif action == 'close' then
+                        mini.stop()
+                      elseif action == 'select' then
+                        local index = mini.get_picker_matches().all_inds[argument + 1]
+                        if index then mini.set_picker_match_inds({ index }, 'current') end
+                      else
+                        -- mini.pick reads keys itself, whichever window is current.
+                        api.nvim_input(argument)
                       end
                       return
                     end
@@ -356,6 +372,84 @@ extension NeovimSession {
           end
           soon(15)
         end
+
+        -- mini.pick: one picker at a time, which waits for keys in a loop of
+        -- its own. It says when it starts, finds and stops; a moved selection
+        -- only redraws, so every redraw is a look at what is current.
+        local mini = { namespace = api.nvim_create_namespace('picovim_minipick') }
+        local function mini_entry(item)
+          local text, path, line = item, '', 0
+          if type(item) == 'table' then
+            text = item.text or item.path or vim.inspect(item)
+            path, line = item.path or '', tonumber(item.lnum) or 0
+          elseif type(item) == 'string' then
+            local parts = vim.split(item, '\0', { plain = true })
+            path, line = parts[1], tonumber(parts[2]) or 0
+            text = #parts > 1 and table.concat(parts, ':') or item
+          end
+          path = type(path) == 'string' and path ~= '' and vim.fn.fnamemodify(path, ':p') or ''
+          if path ~= '' and not vim.uv.fs_stat(path) then path = '' end
+          return { text = tostring(text):gsub('\n', ' '):sub(1, 500), path = path, line = line }
+        end
+        -- mini.pick shows a preview only when asked, in place of its list;
+        -- for a file, the panel shows it beside the list.
+        local function mini_preview(entry)
+          local stat = entry and entry.path ~= '' and vim.uv.fs_stat(entry.path)
+          if not stat or stat.type ~= 'file' or stat.size > 1000000 then return {} end
+          local first = math.max(1, entry.line - 5)
+          local ok, lines = pcall(vim.fn.readfile, entry.path, '', first + 79)
+          if not ok then return {} end
+          return vim.tbl_map(function(line) return (line:gsub('[%z\n]', ' ')):sub(1, 400) end, vim.list_slice(lines, first))
+        end
+        function mini.send()
+          local pick = _G.MiniPick
+          if _G[key] ~= generation or not (pick and pick.is_picker_active()) then return end
+          local state = pick.get_picker_state()
+          local window = state.windows.main
+          if api.nvim_win_is_valid(window) and not api.nvim_win_get_config(window).hide then
+            pcall(api.nvim_win_set_config, window, { hide = true })
+          end
+          local matches, options = pick.get_picker_matches() or {}, pick.get_picker_opts() or {}
+          local entries, selected = {}, nil
+          for index, item in ipairs(matches.all or {}) do
+            if index > limit then break end
+            entries[index] = mini_entry(item)
+            if matches.all_inds[index] == matches.current_ind then selected = index - 1 end
+          end
+          mini.buffer = state.buffers.main
+          local payload = {
+            buffer = mini.buffer, source = 'mini.pick', title = tostring((options.source or {}).name or ''),
+            prompt = table.concat(pick.get_picker_query() or {}), entries = entries, selected = selected,
+            total = #(matches.all or {}), preview = mini_preview(selected and entries[selected + 1]),
+          }
+          if vim.deep_equal(payload, mini.last) then return end
+          mini.last = payload
+          pcall(vim.rpcnotify, channel, 'picovim_picker', payload)
+        end
+        function mini.soon()
+          if mini.waiting then return end
+          mini.waiting = true
+          vim.defer_fn(function() mini.waiting = false pcall(mini.send) end, 15)
+        end
+        api.nvim_create_autocmd('User', {
+          group = group, pattern = { 'MiniPickStart', 'MiniPickMatch' },
+          callback = function(event)
+            if event.match == 'MiniPickStart' then
+              api.nvim_set_decoration_provider(mini.namespace, { on_start = function() mini.soon() return false end })
+            end
+            mini.soon()
+          end,
+        })
+        api.nvim_create_autocmd('User', {
+          group = group, pattern = 'MiniPickStop',
+          callback = function()
+            api.nvim_set_decoration_provider(mini.namespace, {})
+            if mini.buffer then
+              pcall(vim.rpcnotify, channel, 'picovim_picker', { buffer = mini.buffer, closed = true })
+            end
+            mini.buffer, mini.last = nil, nil
+          end,
+        })
 
         api.nvim_create_autocmd('FileType', {
           group = group, pattern = 'snacks_picker_input',

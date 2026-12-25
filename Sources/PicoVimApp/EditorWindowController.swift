@@ -1097,7 +1097,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     }
     private var pickerPanel: PickerPanel?
 
-    /// A Telescope or Snacks picker opened, changed or closed.
+    /// A Telescope, Snacks or mini.pick picker opened, changed or closed.
     private func showPicker(_ snapshot: PickerSnapshot) {
         if let panel = pickerPanel, panel.snapshot.buffer == snapshot.buffer {
             panel.show(snapshot)
@@ -1226,7 +1226,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    /// ⌥⌘P: Harpoon 2's pinned files.
+    /// ⌥⌘P: Harpoon's pinned files.
     func toggleHarpoon() {
         if let harpoonPanel {
             harpoonPanel.close()

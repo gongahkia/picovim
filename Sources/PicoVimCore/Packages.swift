@@ -1,10 +1,10 @@
 import Foundation
 
-/// What lazy.nvim, Neovim's `vim.pack` and mason report about installed
+/// What lazy.nvim, vim-plug, Neovim's `vim.pack` and mason report about installed
 /// plugins and tools, for the native Packages panel. A hint only: the
 /// managers stay the source of truth and their own windows keep working.
 package struct PackageSnapshot: Sendable, Equatable {
-    package enum Manager: String, Sendable, CaseIterable { case lazy, pack, mason }
+    package enum Manager: String, Sendable, CaseIterable { case lazy, plug, pack, mason }
 
     package struct Plugin: Sendable, Equatable {
         package let manager: Manager
@@ -78,6 +78,9 @@ package enum PackageAction: Sendable, Equatable {
     case check, updateAll, sync, clean
     case update(plugin: String)
     case packUpdate
+    /// vim-plug's own commands, which show their progress in its window.
+    case plugInstall
+    case plugUpdate(plugin: String = "")
     case install(tool: String)
     case updateTool(String)
     case uninstall(tool: String)
@@ -90,6 +93,8 @@ package enum PackageAction: Sendable, Equatable {
         case .clean: [.string("clean"), .string("")]
         case .update(let plugin): [.string("update"), .string(plugin)]
         case .packUpdate: [.string("pack_update"), .string("")]
+        case .plugInstall: [.string("plug_install"), .string("")]
+        case .plugUpdate(let plugin): [.string("plug_update"), .string(plugin)]
         case .install(let tool): [.string("install"), .string(tool)]
         case .updateTool(let tool): [.string("install"), .string(tool)]
         case .uninstall(let tool): [.string("uninstall"), .string(tool)]
@@ -149,6 +154,32 @@ extension NeovimSession {
           end
         end
 
+        if type(vim.g.plugs) == 'table' and vim.fn.exists(':PlugUpdate') == 2 then
+          table.insert(managers, 'plug')
+          local paths = {}
+          for _, path in ipairs(vim.opt.runtimepath:get()) do paths[(vim.fs.normalize(path):gsub('/$', ''))] = true end
+          -- The commit checked out, without running Git for every plugin.
+          local function read(path)
+            local file = io.open(path)
+            local text = file and file:read('*l') or ''
+            if file then file:close() end
+            return text or ''
+          end
+          for name, spec in vim.spairs(vim.g.plugs) do
+            if #plugins >= 2000 then break end
+            local dir = vim.fs.normalize(spec.dir or ''):gsub('/$', '')
+            local head = read(dir .. '/.git/HEAD')
+            local ref = head:match('^ref: (.+)')
+            local commit = ref and read(dir .. '/.git/' .. ref) or head
+            table.insert(plugins, {
+              manager = 'plug', name = name, installed = vim.uv.fs_stat(dir) ~= nil,
+              loaded = paths[spec.rtp and spec.rtp ~= '' and dir .. '/' .. spec.rtp or dir] == true,
+              lazy = spec['on'] ~= nil or spec['for'] ~= nil, commit = commit:sub(1, 7), update = '', working = false,
+              error = '', source = (spec.uri or spec.dir or ''):gsub('git::@', ''),
+            })
+          end
+        end
+
         if type(vim.pack) == 'table' and type(vim.pack.get) == 'function' then
           local ok_pack, list = pcall(vim.pack.get, nil, {info = false})
           if ok_pack then
@@ -191,6 +222,10 @@ extension NeovimSession {
           local ok, err = pcall(function()
             if action == 'pack_update' then
               vim.pack.update(nil, {force = true})
+            elseif action == 'plug_install' then
+              vim.cmd('PlugInstall')
+            elseif action == 'plug_update' then
+              vim.cmd('PlugUpdate ' .. vim.fn.fnameescape(name))
             elseif action == 'install' or action == 'uninstall' then
               local pkg = require('mason-registry').get_package(name)
               if action == 'install' then pkg:install() else pkg:uninstall() end

@@ -157,7 +157,8 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .sourceControl:
             "Changes, staging and commits (⌃⌘G), with hunk buttons through gitsigns, vim-gitgutter or mini.diff. Off: use fugitive, neogit or :!git."
         case .debugToolbar: "Continue and step buttons while nvim-dap runs. Off: use your dap mappings or nvim-dap-ui."
-        case .packages: "lazy.nvim, vim.pack and mason in one panel (⇧⌘X). Off: use :Lazy and :Mason."
+        case .packages:
+            "lazy.nvim, vim-plug, vim.pack and mason in one panel (⇧⌘X). Off: use :Lazy, :PlugStatus and :Mason."
         case .keyHints:
             "which-key's list of the keys that can follow, drawn natively at the bottom of the window; click an entry to type it. which-key still reads every key, so Escape, Backspace and your own which-key settings work as before. Off: which-key's own popup."
         case .folderList:
@@ -205,7 +206,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .tests:
             "neotest's tests in a list (⌃⌘T), with each one's result: Return runs the selection, ⌘R runs them all, ⌘. stops, ⌘O shows a test's output, double-click goes to it. neotest finds and runs them. Off: ⌃⌘T goes to your mappings."
         case .harpoon:
-            "Harpoon 2's pinned files in a list (⌥⌘P): 1–9 opens, drag reorders, Delete unpins, ⌘D pins this file. Harpoon keeps the list. Off: ⌥⌘P goes to your mappings."
+            "Harpoon's pinned files in a list (⌥⌘P): 1–9 opens, drag reorders, Delete unpins, ⌘D pins this file. Harpoon keeps the list. Off: ⌥⌘P goes to your mappings."
         case .numberedPrompts:
             "Where Neovim asks for a number (z=, :tselect, g], inputlist() and :browse oldfiles) a list you can filter, click or still answer by number; and a dialog when a file has a swap file from another session. Needs the native command line and messages. Off: Neovim lists them as text."
         case .help:
@@ -217,7 +218,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .marks:
             "What each mark and register holds (⌥⌘'); and where the file was changed; jump to a mark or change, or put a register. Off: ⌥⌘' goes to your mappings; use :marks, :registers and :changes."
         case .pickers:
-            "Telescope's and Snacks' results in a native list with their preview; the plugin's sources, actions and your mappings stay in charge. fzf-lua stays in the grid. Off: pickers draw in the grid."
+            "Telescope's, Snacks' and mini.pick's results in a native list with their preview; the plugin's sources, actions and your mappings stay in charge. fzf-lua stays in the grid. Off: pickers draw in the grid."
         }
     }
 }

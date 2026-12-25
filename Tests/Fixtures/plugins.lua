@@ -270,6 +270,30 @@ function setup.harpoon()
   require('harpoon'):setup()
 end
 
+function setup.harpoon1()
+  load('plenary.nvim', 'harpoon1')
+  require('harpoon').setup({})
+end
+
+function setup.minipick()
+  load('mini.nvim')
+  require('mini.pick').setup({})
+  vim.keymap.set('n','<C-p>',function()
+    MiniPick.start({source={name='Find fixture', items={'alpha.lua', 'zeta.lua'}}})
+  end)
+end
+
+function setup.vimplug()
+  load('vim-plug')
+  vim.cmd('runtime plug.vim')
+  vim.g.plug_window = 'enew'
+  vim.fn['plug#begin'](fn.stdpath('data') .. '/plugged')
+  vim.cmd("Plug 'example/missing.nvim'")
+  vim.cmd("Plug '" .. root .. "/oil.nvim'")
+  vim.cmd("Plug '" .. root .. "/undotree', { 'on': 'UndotreeToggle' }")
+  vim.fn['plug#end']()
+end
+
 function setup.telescope()
   load('plenary.nvim','telescope.nvim')
   require('telescope').setup({defaults={file_ignore_patterns={},preview=false}})

@@ -109,13 +109,14 @@ package struct PackageList: Equatable {
         } else {
             status = .notLoaded
         }
-        let manager = plugin.manager == .pack ? "vim.pack" : "lazy.nvim"
+        let manager = [.pack: "vim.pack", .plug: "vim-plug"][plugin.manager] ?? "lazy.nvim"
         // A failure is the most useful detail, so it replaces the commit and source.
         let detail =
             plugin.error.isEmpty
             ? join([manager, plugin.commit, shortSource(plugin.source)]) : join([manager, plugin.error])
         var action: (String, PackageAction, Bool)?
         if plugin.manager == .lazy, case .update = status { action = ("Update", .update(plugin: plugin.name), false) }
+        if plugin.manager == .plug, plugin.installed { action = ("Update", .plugUpdate(plugin: plugin.name), false) }
         return Row(
             id: "\(plugin.manager.rawValue)/\(plugin.name)", title: plugin.name, detail: detail, status: status,
             action: action)

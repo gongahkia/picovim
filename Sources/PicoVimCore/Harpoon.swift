@@ -1,6 +1,6 @@
 import Foundation
 
-/// Harpoon 2's list of pinned files, for the Harpoon panel. Harpoon keeps
+/// Harpoon's list of pinned files (either version), for the Harpoon panel. Harpoon keeps
 /// the list; this only mirrors it, and every change goes through Harpoon.
 package struct HarpoonList: Sendable, Equatable {
     package struct Entry: Sendable, Equatable {
@@ -21,7 +21,7 @@ package struct HarpoonList: Sendable, Equatable {
         }
     }
 
-    /// False when Harpoon 2 is not installed or could not load.
+    /// False when Harpoon is not installed or could not load.
     package let loaded: Bool
     package let entries: [Entry]
     /// The slot holding the current buffer's file, if any.
@@ -65,7 +65,7 @@ package enum HarpoonAction: Sendable, Equatable {
 }
 
 extension NeovimSession {
-    /// Harpoon 2's default list. Requiring `harpoon` lets a lazy loader set
+    /// Harpoon 2's default list, or Harpoon 1's marks. Requiring `harpoon` lets a lazy loader set
     /// it up with the user's configuration first.
     package func harpoonList() async throws -> HarpoonList {
         try HarpoonList(
@@ -77,7 +77,23 @@ extension NeovimSession {
                         local api = vim.api
                         local ok, harpoon = pcall(require, 'harpoon')
                         if not ok or type(harpoon) ~= 'table' or type(harpoon.list) ~= 'function' then
-                          return { loaded = false }
+                          -- Harpoon 1.
+                          local found, marks = pcall(require, 'harpoon.mark')
+                          if not ok or not found or type(marks.get_marked_file) ~= 'function' then
+                            return { loaded = false }
+                          end
+                          local current = vim.fs.normalize(api.nvim_buf_get_name(0))
+                          local entries, slot_of_current = {}, nil
+                          for slot = 1, marks.get_length() do
+                            local mark = marks.get_marked_file(slot)
+                            local name = mark and mark.filename or ''
+                            if name ~= '' and name ~= '(empty)' then
+                              local path = vim.fs.normalize(vim.fn.fnamemodify(name, ':p'))
+                              entries[#entries + 1] = { slot = slot, text = name, path = path, line = tonumber(mark.row) or 0 }
+                              if path == current then slot_of_current = slot end
+                            end
+                          end
+                          return { loaded = true, entries = entries, current = slot_of_current }
                         end
                         local list = harpoon:list()
                         local root = vim.uv.cwd()
@@ -126,10 +142,21 @@ extension NeovimSession {
                     """
                     local action, argument = ...
                     local loaded, harpoon = pcall(require, 'harpoon')
-                    if not loaded or type(harpoon) ~= 'table' or type(harpoon.list) ~= 'function' then
-                      return 'Harpoon 2 is not installed'
-                    end
+                    if not loaded or type(harpoon) ~= 'table' then return 'Harpoon is not installed' end
                     local ok, err = pcall(function()
+                      if type(harpoon.list) ~= 'function' then
+                        local marks = require('harpoon.mark')
+                        if action == 'select' then
+                          require('harpoon.ui').nav_file(argument)
+                        elseif action == 'remove' then
+                          marks.rm_file(marks.get_marked_file(argument).filename)
+                        elseif action == 'add' then
+                          marks.add_file()
+                        elseif action == 'reorder' then
+                          marks.set_mark_list(vim.tbl_map(marks.get_marked_file, argument))
+                        end
+                        return
+                      end
                       local list = harpoon:list()
                       if action == 'select' then
                         list:select(argument)

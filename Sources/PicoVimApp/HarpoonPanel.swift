@@ -2,7 +2,7 @@ import AppKit
 import PicoVimCore
 import PicoVimPresentation
 
-/// ⌥⌘P: Harpoon 2's pinned files. Harpoon keeps the list and opens the
+/// ⌥⌘P: Harpoon's pinned files. Harpoon keeps the list and opens the
 /// files; this shows it and sends each change through Harpoon, so the
 /// user's own Harpoon mappings see the same order. 1–9 or Return opens,
 /// dragging or ⌥↑↓ reorders, Delete unpins, ⌘D pins the current file.
@@ -75,7 +75,7 @@ final class HarpoonPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelega
         table.reloadData()
         pin.isEnabled = list.loaded
         if !list.loaded {
-            note.stringValue = "Harpoon 2 is not installed. Switch this panel off in Settings ▸ Native UI."
+            note.stringValue = "Harpoon is not installed. Switch this panel off in Settings ▸ Native UI."
         } else if list.entries.isEmpty {
             note.stringValue = "Nothing pinned yet. ⌘D pins the current file."
         } else {

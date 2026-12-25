@@ -25,7 +25,8 @@ struct PinnedPluginTests {
             // Plugins the 19 December surfaces stand aside for, loaded late.
             tscontext, colorizer, hipatterns, lightbulbplugin, tinyinline, neominimap, minimap, neotest,
             // Popular plugins the 25 December surfaces read from.
-            airline, lightline, ministatusline, gitgutter, minidiff
+            airline, lightline, ministatusline, gitgutter, minidiff,
+            minipick, harpoon1, vimplug
     }
 
     @Test(arguments: Scenario.allCases.filter { pluginOnly?.contains($0.rawValue) ?? true })
@@ -563,8 +564,22 @@ struct PinnedPluginTests {
             try await nativePicker(editor, source: "telescope")
         case .snackspicker:
             try await nativePicker(editor, source: "snacks")
+        case .minipick:
+            try await nativePicker(editor, source: "mini.pick")
+        case .vimplug:
+            let snapshot = try await editor.packageSnapshot(tools: false)
+            #expect(snapshot.managers.contains(.plug))
+            let plugins = Dictionary(
+                snapshot.plugins.filter { $0.manager == .plug }.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
+            #expect(plugins["oil.nvim"]?.loaded == true && plugins["oil.nvim"]?.commit.count == 7)
+            #expect(plugins["undotree"]?.loaded == false && plugins["undotree"]?.onDemand == true)
+            #expect(plugins["missing.nvim"]?.installed == false)
+            #expect(plugins["missing.nvim"]?.source == "https://github.com/example/missing.nvim.git")
+            return
+        case .harpoon1:
+            try await harpoonList(editor, version: 1)
         case .harpoon:
-            try await harpoonList(editor)
+            try await harpoonList(editor, version: 2)
         case .dapinspect:
             try await debugInspection(editor)
             return
@@ -1522,7 +1537,7 @@ struct PinnedPluginTests {
     }
 
     /// The Harpoon panel's reads and actions all go through Harpoon 2.
-    private func harpoonList(_ editor: NeovimSession) async throws {
+    private func harpoonList(_ editor: NeovimSession, version: Int) async throws {
         #expect(try await editor.harpoonList() == HarpoonList(loaded: true))
         for file in ["alpha.lua", "zeta.lua"] {
             _ = try await editor.lua("vim.cmd.edit('\(file)')")
@@ -1536,7 +1551,10 @@ struct PinnedPluginTests {
         #expect(try await editor.harpoon(.reorder([2, 1])) == "")
         list = try await editor.harpoonList()
         #expect(list.entries.map(\.text) == ["zeta.lua", "alpha.lua"] && list.current == 1)
-        #expect(try await editor.lua("return require('harpoon'):list():get(1).value") == .string("zeta.lua"))
+        let first =
+            version == 1
+            ? "return require('harpoon.mark').get_marked_file_name(1)" : "return require('harpoon'):list():get(1).value"
+        #expect(try await editor.lua(first) == .string("zeta.lua"))
         #expect(try await editor.harpoon(.select(2)) == "")
         #expect(try await editor.lua("return vim.fn.expand('%:t')") == .string("alpha.lua"))
         #expect(try await editor.harpoonList().current == 2)
@@ -1588,6 +1606,19 @@ struct PinnedPluginTests {
                 return total > 2 and shown == 0 and vim.api.nvim_get_current_win() == picker.input.win.win
                 """)
             #expect(hidden == .bool(true))
+        } else if source == "mini.pick" {
+            let hidden = try await editor.lua(
+                "return vim.api.nvim_win_get_config(MiniPick.get_picker_state().windows.main).hide")
+            #expect(hidden == .bool(true))
+            // A selection moved by its own keys shows too.
+            try await editor.setPickerPrompt("", buffer: opened.buffer)
+            try await editor.sendPickerKeys("<C-n>", buffer: opened.buffer)
+            let moved = try await notice(editor, "selection moves") {
+                if case .picker(let p) = $0, p.prompt.isEmpty, p.selected == 1 { return true }
+                return nil
+            }
+            #expect(moved == true)
+            try await editor.setPickerPrompt("zeta", buffer: opened.buffer)
         } else {
             let hidden = try await editor.lua(
                 """

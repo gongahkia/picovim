@@ -3,7 +3,7 @@ import PicoVimCore
 import PicoVimMac
 import PicoVimPresentation
 
-/// The native Packages panel: lazy.nvim and `vim.pack` plugins, and mason
+/// The native Packages panel: lazy.nvim, vim-plug and `vim.pack` plugins, and mason
 /// tools, over the editor. It reads snapshots and runs actions through the
 /// managers' own functions, and opens their own windows on request.
 @MainActor
@@ -252,8 +252,8 @@ final class PackagesPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
         if !field.stringValue.isEmpty { return "No matches." }
         switch section {
         case .plugins:
-            return snapshot.managers.isDisjoint(with: [.lazy, .pack])
-                ? "No plugin manager found. PicoVim lists plugins from lazy.nvim and Neovim's vim.pack."
+            return snapshot.managers.isDisjoint(with: [.lazy, .plug, .pack])
+                ? "No plugin manager found. PicoVim lists plugins from lazy.nvim, vim-plug and Neovim's vim.pack."
                 : "No plugins."
         case .tools:
             return snapshot.managers.contains(.mason)
@@ -279,9 +279,14 @@ final class PackagesPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
                 ]
                 links.append(link("Open :Lazy", "Lazy"))
             }
+            if managers.contains(.plug) {
+                tools += [button("Install Missing", .plugInstall), button("Update All", .plugUpdate())]
+                links += [link("Open :PlugStatus", "PlugStatus"), link("Clean…", "PlugClean")]
+            }
             // Neovim 0.12 always has vim.pack. Offer it only when it manages something.
             if hasPack {
-                tools.append(button(managers.contains(.lazy) ? "Update vim.pack" : "Update All", .packUpdate))
+                tools.append(
+                    button(!managers.isDisjoint(with: [.lazy, .plug]) ? "Update vim.pack" : "Update All", .packUpdate))
             }
         case .tools:
             if managers.contains(.mason) { links.append(link("Open :Mason", "Mason")) }
