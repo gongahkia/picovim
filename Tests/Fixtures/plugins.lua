@@ -226,15 +226,15 @@ function setup.packages()
     pkg={enabled=false}, rocks={enabled=false}, readme={enabled=false},
   })
   package.preload['picovim-mason-registry'] = function()
-    return {picotool='picovim-mason-picotool', picolint='picovim-mason-picolint'}
+    return {picotool='picovim-mason-picotool', picolint='picovim-mason-picolint', picobad='picovim-mason-picobad'}
   end
-  for _, name in ipairs({'picotool', 'picolint'}) do
+  for _, name in ipairs({'picotool', 'picolint', 'picobad'}) do
     package.preload['picovim-mason-' .. name] = function()
       return {
         name=name, description='PicoVim fixture tool', homepage='https://example.invalid',
         licenses={'MIT'}, languages={'Lua'}, categories={'Formatter'},
         source={id='pkg:generic/picovim/' .. name .. '@1.2.0',
-                build={run='printf "#!/bin/sh\\necho ' .. name .. '\\n" > ' .. name .. ' && chmod +x ' .. name}},
+                build={run=name == 'picobad' and 'exit 3' or 'printf "#!/bin/sh\\necho ' .. name .. '\\n" > ' .. name .. ' && chmod +x ' .. name}},
         bin={[name]=name},
       }
     end
@@ -279,6 +279,14 @@ function setup.avante()
   for _, name in ipairs({ 'avante_templates', 'avante_tokenizers', 'avante_repo_map', 'avante_html2md', 'avante_llm' }) do
     package.preload[name] = function() return setmetatable({}, { __index = function() return function() return {} end end }) end
   end
+end
+
+function setup.codecompanion()
+  load('plenary.nvim', 'codecompanion.nvim')
+end
+
+function setup.copilotchat()
+  load('plenary.nvim', 'CopilotChat.nvim')
 end
 
 function setup.coc()

@@ -27,7 +27,7 @@ These keep working as usual; PicoVim adds a native view of the same state, and e
 | nvim-tree, Neo-tree, NERDTree | Tested | Their trees as **native rows** with file icons, Git marks and what is cut, copied or unsaved, and a native **sidebar** (⌘B) beside them | With the sidebar off, ⌘B goes to your mapping |
 | nvim-cmp, blink.cmp, coc.nvim, Neovim's own popup menu | Tested | A native **completion menu**, with documentation beside it | The plugin still filters, chooses and runs your mappings |
 | zen-mode.nvim | Tested | **Zen mode** (⌃⌘Z): the file alone, centred | Your width, options and callbacks apply |
-| avante.nvim, CodeCompanion, CopilotChat | avante tested | Replies as formatted text while another window has the keyboard | Enter the window for the plugin's own text and keys |
+| avante.nvim, CodeCompanion, CopilotChat | Tested | Replies as formatted text while another window has the keyboard | Enter the window for the plugin's own text and keys |
 | nvim-lspconfig, built-in LSP | Tested | **Problems**, **Go to Symbol**, **Find References**, **Call Hierarchy**, **Rename**, **Code Actions** with a lightbulb, **Quick Info** and **Language Servers** as native panels, breadcrumbs | Neovim's LSP client does the work |
 | bufferline.nvim, a custom `tabline` | Tested | Nothing: they replace PicoVim's native tab strips | PicoVim's strips come back when the custom tabline goes |
 

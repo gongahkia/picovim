@@ -91,3 +91,5 @@ neoclide/coc.nvim 2314ea9892c93a190c35b9aad0a0e069aac19076
 avante-corp/avante.nvim ffebfbdca26e24de2bae1b6207777e0d92a20c4d
 junegunn/vim-plug c403804ad386d2f73fed351e6aadf0ee31708c5d
 ThePrimeagen/harpoon 1bc17e3e42ea3c46b33c0bbad6a880792692a1b3 harpoon1
+olimorris/codecompanion.nvim e4a7dd33519b6fc379f62fc16d794dbb9113e4db
+CopilotC-Nvim/CopilotChat.nvim 2b7da97d655416462d4d5c38d0eb1f1eacc900a2

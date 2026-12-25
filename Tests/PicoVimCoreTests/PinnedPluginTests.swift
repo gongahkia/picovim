@@ -26,7 +26,7 @@ struct PinnedPluginTests {
             tscontext, colorizer, hipatterns, lightbulbplugin, tinyinline, neominimap, minimap, neotest,
             // Popular plugins the 25 December surfaces read from.
             airline, lightline, ministatusline, gitgutter, minidiff,
-            minipick, harpoon1, vimplug, coc, avante
+            minipick, harpoon1, vimplug, coc, avante, codecompanion, copilotchat
     }
 
     @Test(arguments: Scenario.allCases.filter { pluginOnly?.contains($0.rawValue) ?? true })
@@ -455,6 +455,11 @@ struct PinnedPluginTests {
                 return require('which-key.state').state ~= nil and view ~= nil
                   and vim.api.nvim_win_get_config(view.win).hide == true
                 """) == .bool(true))
+        // which-key's scroll keys move the native list; which-key repeats its list after.
+        try await editor.input("<C-d>")
+        #expect(try await next("scrolled on") { $0.scroll != 0 }.scroll == 1)
+        try await editor.input("<C-u>")
+        #expect(try await next("scrolled back") { $0.scroll != 0 }.items == hints.items)
         // Choosing the item sends its keys; which-key runs it and closes.
         try await editor.input(item.input)
         _ = try await next("which-key closed") { $0.items.isEmpty }
@@ -593,6 +598,46 @@ struct PinnedPluginTests {
                 return nil
             }
             #expect(chat?.path == "markdown.Avante" && chat?.chat?.contains("# Why slow?") == true)
+            return
+        case .codecompanion, .copilotchat:
+            try await editor.watchFolders(enabled: false, chats: true)
+            _ = try await editor.lua(
+                scenario == .codecompanion
+                    ? """
+                    require('codecompanion').setup({})
+                    require('codecompanion').chat()
+                    """
+                    : """
+                    require('CopilotChat').setup({ auto_insert_mode = false })
+                    require('CopilotChat').open()
+                    """)
+            let wanted = scenario == .codecompanion ? "codecompanion" : "copilot-chat"
+            _ = try await editor.rpc.call(
+                "nvim_exec_lua",
+                [
+                    .string(
+                        """
+                        local kind, found = ..., nil
+                        vim.wait(5000, function()
+                          for _, window in ipairs(vim.api.nvim_list_wins()) do
+                            local buffer = vim.api.nvim_win_get_buf(window)
+                            if vim.bo[buffer].filetype == kind then found = window end
+                          end
+                          return found
+                        end, 20)
+                        local buffer = vim.api.nvim_win_get_buf(found)
+                        vim.bo[buffer].modifiable = true
+                        vim.api.nvim_buf_set_lines(buffer, -1, -1, false, { '## Cause', '', 'The **loop** reads.' })
+                        vim.cmd('wincmd p')
+                        """), .array([.string(wanted)]),
+                ])
+            let chat = try await notice(editor, "\(scenario) chat") {
+                if case .folders(let shown) = $0 {
+                    return shown.windows.first { $0.chat?.contains("**loop**") == true }
+                }
+                return nil
+            }
+            #expect(chat?.path == wanted)
             return
         case .coc:
             // coc.nvim runs in Node; without it there is nothing to test.
@@ -1526,7 +1571,7 @@ struct PinnedPluginTests {
         let oil = try #require(lazy["oil.nvim"])
         #expect(oil.installed && oil.onDemand && !oil.loaded && oil.error.isEmpty && !oil.working)
         #expect(try #require(lazy["nvim-autopairs"]).loaded)
-        #expect(snapshot.tools.map(\.name).sorted() == ["picolint", "picotool"])
+        #expect(snapshot.tools.map(\.name).sorted() == ["picobad", "picolint", "picotool"])
         #expect(snapshot.tools.allSatisfy { !$0.installed && $0.latest == "1.2.0" })
         try await editor.runPackage(.install(tool: "picotool"))
         snapshot = try await packages(editor, "picotool installed") {
@@ -1549,6 +1594,27 @@ struct PinnedPluginTests {
         _ = try await packages(editor, "picotool removed") {
             $0.tools.allSatisfy { !$0.installed && !$0.installing }
         }
+        // A failed install keeps its reason, and trying again clears it first.
+        try await editor.runPackage(.install(tool: "picobad"))
+        snapshot = try await packages(editor, "picobad failed") {
+            $0.tools.contains { $0.name == "picobad" && !$0.error.isEmpty && !$0.installing }
+        }
+        #expect(snapshot.tools.first { $0.name == "picobad" }?.installed == false)
+        // A plugin no longer in the configuration is listed before Clean deletes it.
+        let stray = try await editor.lua(
+            """
+            local folder = require('lazy.core.config').options.root .. '/stray.nvim'
+            vim.fn.mkdir(folder, 'p')
+            require('lazy.core.plugin').update_state()
+            return folder
+            """)
+        snapshot = try await packages(editor, "stray listed") { $0.plugins.contains { $0.unused } }
+        #expect(snapshot.plugins.filter(\.unused).map(\.name) == ["stray.nvim"])
+        try await editor.runPackage(.clean)
+        _ = try await packages(editor, "stray deleted") { !$0.plugins.contains { $0.unused } }
+        #expect(
+            try await editor.rpc.call(
+                "nvim_exec_lua", [.string("return vim.uv.fs_stat(...) == nil"), .array([stray])]) == .bool(true))
     }
 
     /// The Variables and Call Stack panel reads nvim-dap's own session.
