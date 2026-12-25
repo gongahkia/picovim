@@ -77,7 +77,7 @@ At the owner's request, from a screenshot of Oil's text loading bar behind a mac
 - **Pending accent:** the owner saw nothing after ⌥E in the installed app. It could not be reproduced: with the owner's settings, in a window placed off screen and captured as macOS composes it, the accent was drawn, but as a few pixels in a black cell. It now has its own view (`CompositionView`), tinted in the accent colour, and the grid no longer changes how it draws while text is composed.
 - **Evidence:** 410/410 tests with separate windows off and on. `FolderListTests` drives pinned Oil in both modes: entries, columns, links, clicks, Insert mode, unsaved changes, a float, loading and opening. Pictures of the whole app with the owner's configuration showed the list, a split, a float over it, loading and Insert mode as intended.
 - **Not checked:** either change in a focused window on screen; Oil over SSH; loading behind a real permission prompt (Oil's loading state was set by hand).
-- **Next action:** the owner tries ⌥E and Oil after installing. If the accent still doesn't show, log `setMarkedText` in the focused app.
+- **Next action:** the owner runs [Do these first](manual-checks.md#do-these-first--none-done-yet), not started as of 25 December. If the accent still doesn't show, log `setMarkedText` in the focused app.
 
 ### 24 December 2026 · launch and scrolling in the running app
 

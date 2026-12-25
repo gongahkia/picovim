@@ -4,6 +4,20 @@ What the owner still needs to try by hand, through ordinary use of PicoVim on th
 
 Tick an item when it behaves as expected. When something is off, write one line under [Findings](#findings): what you did, what you expected and what happened. The next session reads this file first and fixes what is listed there. The older, scripted [desktop checklist](macos-acceptance.md#desktop-checklist) still applies; this list covers the work since then and the points it could not reach.
 
+## Do these first · none done yet
+
+Added 25 December 2026. **The owner has not run any of these.** They cover the newest changes, which automated tests pass but nobody has tried in a focused window. Use the installed app (`7295e3d` or later) and tick each one, or write what happened under [Findings](#findings).
+
+- [ ] **Half-typed accent.** In Insert mode press ⌥E and pause. A `´` on a tinted, underlined cell shows at the cursor. Press E: it becomes `é`. Before this version nothing appeared, and the cause was never reproduced, so say so if it still doesn't.
+- [ ] **Oil list.** Press `-` or Ctrl-N. Files show as native rows with icons, names and your permissions, size and date columns. Try `j`/`k`, `/`, Return to open and `-` to go up.
+- [ ] **Oil with the mouse.** Click a row to select it; double-click a folder, then a file.
+- [ ] **Renaming in Oil.** In a scratch folder, press `i` on a file: Oil's own text returns. Change the name, press Escape, then `:w` and confirm. The list comes back with the new name. Then change another name and press `u`: the list comes back unchanged.
+- [ ] **Oil loading.** Open a slow or very large folder, or one macOS asks permission for, such as Documents. A spinner with "Loading …" shows instead of Oil's `[ ==== ]` bar.
+- [ ] **Oil in a split, and switched off.** Open Oil beside a file, and open Telescope over it: the pop-up is not covered. Then switch off Settings ▸ Native UI ▸ Oil file list: Oil draws its own text again.
+- [ ] **Smooth scrolling.** Turn on Settings ▸ Cursor ▸ Smooth scrolling, then use `<C-d>` and hold `j`. Text glides without smearing.
+- [ ] **Launch from the Dock, twice.** The first launch after installing may be slow; the second should be quick.
+- [ ] **Tall split.** Put a tall split beside two stacked ones and scroll the tall one: no ghost text, and an even background.
+
 ## Launching and everyday editing
 
 - [ ] **Hold a key.** Hold `j` in Normal mode. The cursor keeps moving, with no accent pop-up. In Insert mode, holding a letter repeats it. Turning off "Hold a key to repeat it" in Settings brings the accent menu back.
@@ -95,9 +109,6 @@ Each panel can be switched off in Settings ▸ Native UI. Try each one on, then 
 - [ ] **Minimap** (Settings ▸ Native UI). In a long file it shows beside the scrollbar with the view band and cursor line; clicking and dragging scroll. A line long enough to reach it hides it until scrolled away. Check a light theme, and that a float or completion menu over it hides it.
 - [ ] **Tests panel (⌃⌘T)**, with neotest and a real adapter. Before anything has run the panel says so; ⌘R runs everything and fills the tree; open a test file to see each test's result; Return reruns one and the header counts it running; ⌘O shows output; double-click goes to the test.
 - [ ] **Terminal drawer (⌃\`).** It opens at the bottom with your shell in Terminal mode; ⌃\` again hides it and brings back the same shell. ⌃⇧\` adds a tab; clicking tabs switches; × closes one; `exit` closes it. With toggleterm in your config, ⌃\` opens toggleterm instead and no bar shows. With your own `` <C-`> `` mapping, turn the drawer off and check yours runs.
-
-- [ ] **Oil as a native list.** Open a folder with `-` or Ctrl-N. Move, search, open and go up with your usual keys; rename a file (the text returns, then `:w` brings the list back); double-click a folder.
-- [ ] **Pending accent.** In Insert mode press ⌥E and pause: a tinted `´` shows at the cursor until the next letter.
 
 ## Windows and appearance
 
