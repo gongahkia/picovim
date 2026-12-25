@@ -107,6 +107,7 @@ final class TestsPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
         note.stringValue = error ?? tree.hint
         let row = tree.items.firstIndex { $0.id == selectedID } ?? (tree.items.isEmpty ? -1 : 0)
         if row >= 0, table.selectedRow != row { table.selectRowIndexes([row], byExtendingSelection: false) }
+        fit(scroll)
     }
 
     private var selected: TestTree.Item? {
@@ -152,8 +153,8 @@ final class TestsPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
         runAll.frame = CGRect(x: stop.frame.minX - runWidth - 4, y: 10, width: runWidth, height: 28)
         header.frame = CGRect(x: 16, y: 12, width: 60, height: 18)
         summary.frame = CGRect(x: 76, y: 14, width: runAll.frame.minX - 88, height: 16)
-        note.frame = CGRect(x: 16, y: 34, width: bounds.width - 32, height: 16)
-        scroll.frame = CGRect(x: 6, y: 56, width: bounds.width - 12, height: bounds.height - 62)
+        layoutNote(note)
+        scroll.frame = CGRect(x: 6, y: 42, width: bounds.width - 12, height: bounds.height - 42 - 30)
         table.tableColumns.first?.width = scroll.contentSize.width
     }
 

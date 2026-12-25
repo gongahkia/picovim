@@ -157,6 +157,9 @@ final class SpellingPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDeleg
     @objc private func learnWord() { run(.learn) }
     @objc private func ignoreWord() { run(.ignore) }
 
+    /// Two lists: the system's look tells which has the keyboard.
+    override func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { nil }
+
     override func layout() {
         super.layout()
         header.frame = CGRect(x: 16, y: 12, width: bounds.width - 32, height: 18)

@@ -524,6 +524,8 @@ final class ProblemsPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
 
     // MARK: Table
 
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { PanelRowView() }
+
     func numberOfRows(in tableView: NSTableView) -> Int { list.rows.count }
 
     func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool {

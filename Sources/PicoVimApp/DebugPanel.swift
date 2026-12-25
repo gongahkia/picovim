@@ -105,6 +105,7 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
             ? inspection.frames.firstIndex(where: \.current) ?? 0 : rows.firstIndex { !$0.header } ?? 0
         if rows.indices.contains(selected) { table.selectRowIndexes([selected], byExtendingSelection: false) }
         updateNote()
+        fit(scroll)
     }
 
     private static func row(_ variable: DebugInspection.Variable, depth: Int) -> Row {
@@ -202,9 +203,8 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
     override func layout() {
         super.layout()
         sections.frame = CGRect(x: 16, y: 12, width: sections.fittingSize.width, height: 24)
-        note.frame = CGRect(
-            x: sections.frame.maxX + 12, y: 16, width: bounds.width - sections.frame.maxX - 28, height: 16)
-        scroll.frame = CGRect(x: 6, y: 44, width: bounds.width - 12, height: bounds.height - 50)
+        layoutNote(note)
+        scroll.frame = CGRect(x: 6, y: 44, width: bounds.width - 12, height: bounds.height - 44 - 30)
         table.tableColumns.first?.width = scroll.contentSize.width
     }
 

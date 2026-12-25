@@ -316,19 +316,7 @@ final class CommandPalette: NSView, NSTextFieldDelegate, NSTableViewDataSource, 
         return cell
     }
 
-    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { PaletteRowView() }
-}
-
-@MainActor
-private final class PaletteRowView: NSTableRowView {
-    override func drawSelection(in dirtyRect: NSRect) {
-        NSColor.controlAccentColor.withAlphaComponent(0.22).setFill()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 1), xRadius: 6, yRadius: 6).fill()
-    }
-    override var isEmphasized: Bool {
-        get { false }
-        set {}
-    }
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { PanelRowView() }
 }
 
 @MainActor

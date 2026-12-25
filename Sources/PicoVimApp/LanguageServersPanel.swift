@@ -87,6 +87,7 @@ final class LanguageServersPanel: OverlayPanel, NSTableViewDataSource, NSTableVi
         if list.clients.indices.contains(row) { table.selectRowIndexes([row], byExtendingSelection: false) }
         restart.isEnabled = !list.clients.isEmpty
         stop.isEnabled = !list.clients.isEmpty
+        fit(scroll)
     }
 
     private var selected: LanguageServerList.Client? {
@@ -134,8 +135,8 @@ final class LanguageServersPanel: OverlayPanel, NSTableViewDataSource, NSTableVi
             x -= 6
         }
         header.frame = CGRect(x: inset, y: 14, width: max(0, x - inset - 8), height: 18)
-        note.frame = CGRect(x: inset, y: 40, width: bounds.width - 2 * inset, height: 16)
-        scroll.frame = CGRect(x: 6, y: 62, width: bounds.width - 12, height: bounds.height - 68)
+        layoutNote(note)
+        scroll.frame = CGRect(x: 6, y: 42, width: bounds.width - 12, height: bounds.height - 42 - 30)
         table.tableColumns.first?.width = scroll.contentSize.width
     }
 

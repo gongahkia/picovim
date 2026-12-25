@@ -56,6 +56,7 @@ final class UndoHistoryPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDe
             guard let history = await self.load() else {
                 self.header.stringValue = "Undo History"
                 self.note.stringValue = "This buffer keeps no undo history."
+                self.fit(self.scroll)
                 return
             }
             self.show(history)
@@ -73,6 +74,7 @@ final class UndoHistoryPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDe
             table.selectRowIndexes([row], byExtendingSelection: false)
             table.scrollRowToVisible(row)
         }
+        fit(scroll)
     }
 
     var rows: [String] {
@@ -113,8 +115,8 @@ final class UndoHistoryPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDe
     override func layout() {
         super.layout()
         header.frame = CGRect(x: 16, y: 12, width: bounds.width - 32, height: 18)
-        note.frame = CGRect(x: 16, y: 32, width: bounds.width - 32, height: 16)
-        scroll.frame = CGRect(x: 6, y: 54, width: bounds.width - 12, height: bounds.height - 60)
+        layoutNote(note)
+        scroll.frame = CGRect(x: 6, y: 38, width: bounds.width - 12, height: bounds.height - 38 - 30)
         table.tableColumns.first?.width = scroll.contentSize.width
     }
 

@@ -261,6 +261,7 @@ final class ChoicePanel: OverlayPanel, NSTextFieldDelegate, NSTableViewDataSourc
         present(in: host, width: 560, height: 400, focus: field, editorFocus: editorFocus)
         table.reloadData()
         if !shown.isEmpty { table.selectRowIndexes([0], byExtendingSelection: false) }
+        fit(scroll)
     }
 
     override func willClose() { answered(answer) }

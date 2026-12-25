@@ -59,6 +59,7 @@ final class SwitcherPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDeleg
 
     func present(in host: NSView, editorFocus: @escaping () -> Void) {
         present(in: host, width: 520, height: 440, focus: table, editorFocus: editorFocus)
+        fit(scroll)
         if table.selectedRow >= 0 { table.scrollRowToVisible(table.selectedRow) }
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
             guard let self, self.superview != nil, event.window === self.window else { return event }

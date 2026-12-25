@@ -75,6 +75,7 @@ final class MarksPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
         table.reloadData()
         if numberOfRows(in: table) > 0 { table.selectRowIndexes([0], byExtendingSelection: false) }
         updateNote()
+        fit(scroll)
     }
 
     /// Each row's title and detail, for tests and VoiceOver.
@@ -150,9 +151,8 @@ final class MarksPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
     override func layout() {
         super.layout()
         sections.frame = CGRect(x: 16, y: 12, width: sections.fittingSize.width, height: 24)
-        note.frame = CGRect(
-            x: sections.frame.maxX + 12, y: 16, width: bounds.width - sections.frame.maxX - 28, height: 16)
-        scroll.frame = CGRect(x: 6, y: 44, width: bounds.width - 12, height: bounds.height - 50)
+        layoutNote(note)
+        scroll.frame = CGRect(x: 6, y: 44, width: bounds.width - 12, height: bounds.height - 44 - 30)
         table.tableColumns.first?.width = scroll.contentSize.width
     }
 
@@ -163,7 +163,7 @@ final class MarksPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
         guard rows.indices.contains(row) else { return nil }
         let cell = NSTableCellView()
         let title = NSTextField(labelWithString: rows[row].title)
-        title.font = .monospacedSystemFont(ofSize: 12, weight: .semibold)
+        title.font = .systemFont(ofSize: 13, weight: .medium)
         let detail = NSTextField(labelWithString: rows[row].detail)
         detail.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         detail.textColor = .secondaryLabelColor

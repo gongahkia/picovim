@@ -48,6 +48,35 @@ class OverlayPanel: NSView {
         }
     }
 
+    private var fitted = false
+    private var fullHeight: CGFloat = 0
+
+    /// Shrinks the panel to the rows its list holds, still centred. After
+    /// that it only grows, so it does not jump about as the list changes.
+    func fit(_ scroll: NSScrollView) {
+        guard let host = superview, let table = scroll.documentView as? NSTableView else { return }
+        layoutSubtreeIfNeeded()
+        if !fitted { fullHeight = bounds.height }
+        let last = table.numberOfRows - 1
+        let list = last < 0 ? 0 : table.rect(ofRow: last).maxY + 4
+        let height = min(fullHeight, max(fitted ? bounds.height : 72, bounds.height - scroll.frame.height + list))
+        fitted = true
+        guard abs(height - bounds.height) > 1 else { return }
+        frame = PanelPlacement.frame(
+            CGSize(width: bounds.width, height: height), minimum: CGSize(width: 360, height: 72), in: host.bounds,
+            top: Self.top(in: host))
+        layoutSubtreeIfNeeded()
+        if table.selectedRow >= 0 { table.scrollRowToVisible(table.selectedRow) }
+    }
+
+    /// Where every panel keeps its key hints, and what it has to say.
+    func layoutNote(_ note: NSTextField) {
+        note.frame = CGRect(x: 16, y: bounds.height - 24, width: bounds.width - 32, height: 16)
+    }
+
+    /// Asked of the subclasses, which are their lists' delegates.
+    @objc func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { PanelRowView() }
+
     func close(then action: (@MainActor () -> Void)? = nil) {
         guard superview != nil else { return }
         willClose()
@@ -65,6 +94,19 @@ class OverlayPanel: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) ?? self }
     override func cancelOperation(_ sender: Any?) { close() }
+}
+
+/// The one look of a selected row in PicoVim's panels.
+@MainActor
+final class PanelRowView: NSTableRowView {
+    override func drawSelection(in dirtyRect: NSRect) {
+        NSColor.controlAccentColor.withAlphaComponent(0.22).setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 1), xRadius: 6, yRadius: 6).fill()
+    }
+    override var isEmphasized: Bool {
+        get { false }
+        set {}
+    }
 }
 
 // MARK: - Go to File

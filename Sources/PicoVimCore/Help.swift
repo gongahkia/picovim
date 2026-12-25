@@ -39,10 +39,12 @@ extension NeovimSession {
         guard case .array(let lists) = reply, lists.count == 2, case .array(let tags) = lists[0],
             case .array(let files) = lists[1], tags.count == files.count
         else { throw NeovimError.malformed("help topics") }
-        return zip(tags, files).compactMap { tag, file in
+        let topics = zip(tags, files).compactMap { tag, file -> (key: String, topic: HelpTopic)? in
             guard case .string(let tag) = tag, case .string(let file) = file else { return nil }
-            return HelpTopic(tag: tag, file: file)
+            return (tag.lowercased(), HelpTopic(tag: tag, file: file))
         }
+        // Of two that differ only in case, `quickfix` before `Quickfix`.
+        return topics.sorted { $0.key == $1.key ? $0.topic.tag > $1.topic.tag : $0.key < $1.key }.map(\.topic)
     }
 
     /// Opens a topic with `:help`, or `:vertical help`. Neovim's error, or empty.

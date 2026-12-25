@@ -286,6 +286,7 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
         stagedCount = git.staged.count
         message.isEditable = root != nil
         updateComposer()
+        fit(scroll)
     }
 
     /// The commit button, the placeholder and the summary line's length:

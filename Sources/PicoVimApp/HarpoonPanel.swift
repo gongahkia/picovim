@@ -87,6 +87,7 @@ final class HarpoonPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelega
             table.selectRowIndexes([row], byExtendingSelection: false)
             table.scrollRowToVisible(row)
         }
+        fit(scroll)
     }
 
     private var selected: HarpoonList.Entry? {
@@ -146,8 +147,8 @@ final class HarpoonPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelega
         let width = pin.fittingSize.width + 8
         pin.frame = CGRect(x: bounds.width - width - 12, y: 10, width: width, height: 28)
         header.frame = CGRect(x: 16, y: 12, width: pin.frame.minX - 28, height: 18)
-        note.frame = CGRect(x: 16, y: 32, width: bounds.width - 32, height: 16)
-        scroll.frame = CGRect(x: 6, y: 54, width: bounds.width - 12, height: bounds.height - 60)
+        layoutNote(note)
+        scroll.frame = CGRect(x: 6, y: 42, width: bounds.width - 12, height: bounds.height - 42 - 30)
         table.tableColumns.first?.width = scroll.contentSize.width
     }
 

@@ -394,7 +394,8 @@ final class NotificationsPanel: NSView, NSTableViewDataSource, NSTableViewDelega
 
     func present(in host: NSView, editorFocus: @escaping () -> Void) {
         frame = PanelPlacement.frame(
-            CGSize(width: 560, height: 520), minimum: CGSize(width: 320, height: 220), in: host.bounds,
+            CGSize(width: 560, height: entries.isEmpty ? 220 : 520), minimum: CGSize(width: 320, height: 220),
+            in: host.bounds,
             top: OverlayPanel.top(in: host))
         autoresizingMask = PanelPlacement.resizing
         host.addSubview(self)
@@ -464,6 +465,8 @@ final class NotificationsPanel: NSView, NSTableViewDataSource, NSTableViewDelega
         let open = openCommand
         close { open("messages") }
     }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { PanelRowView() }
 
     func numberOfRows(in tableView: NSTableView) -> Int { entries.count }
 

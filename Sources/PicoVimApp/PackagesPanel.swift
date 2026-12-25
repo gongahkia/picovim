@@ -422,24 +422,13 @@ final class PackagesPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
         return view
     }
 
-    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { PackageRowView() }
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { PanelRowView() }
 }
 
 @MainActor
 private final class ActionButton: NSButton {
     var packageAction: PackageAction?
     var command: String?
-}
-
-private final class PackageRowView: NSTableRowView {
-    override func drawSelection(in dirtyRect: NSRect) {
-        NSColor.controlAccentColor.withAlphaComponent(0.22).setFill()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 1), xRadius: 6, yRadius: 6).fill()
-    }
-    override var isEmphasized: Bool {
-        get { false }
-        set {}
-    }
 }
 
 @MainActor
@@ -513,7 +502,7 @@ private final class PackageRow: NSTableCellView {
             switch row.status {
             case .failed: .systemRed
             case .update, .outdated: .systemOrange
-            case .loaded: .systemGreen
+            case .loaded: .secondaryLabelColor  // the usual state, so nothing to notice
             default: .secondaryLabelColor
             }
         if row.status == .working || row.status == .installing {
