@@ -1121,7 +1121,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    /// A Git mark on the scrollbar was clicked: its gitsigns hunk in a popover.
+    /// A Git mark on the scrollbar was clicked: its hunk in a popover.
     private func showHunk(window: Int, lines: ClosedRange<Int>, at rect: CGRect) {
         let session = session
         Task { @MainActor [weak self] in
@@ -1569,7 +1569,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         panel.hunk = { [weak self] action in
             Task { @MainActor in
                 guard let error = await session.hunk(action) else { return }
-                self?.report("gitsigns: \(error)")
+                self?.report("Could not \(action.rawValue) the hunk: \(error)")
             }
         }
         panel.changed = { session.gitChanged() }
@@ -1579,8 +1579,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             self.window?.makeFirstResponder(self.editorView)
         }
         Task { @MainActor [weak panel] in
-            let present = await session.hasGitsigns()
-            panel?.hasGitsigns = present
+            let plugin = await session.hunkPlugin()
+            panel?.hunkPlugin = plugin
         }
     }
 

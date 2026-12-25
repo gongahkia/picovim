@@ -51,10 +51,10 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
         case conflicts, staged, changes, untracked
     }
 
-    var hasGitsigns = false {
+    var hunkPlugin: String? {
         didSet {
-            if hasGitsigns, hunks.arrangedSubviews.isEmpty { buildHunks() }
-            hunks.isHidden = !hasGitsigns
+            if hunkPlugin != nil, hunks.arrangedSubviews.isEmpty { buildHunks() }
+            hunks.isHidden = hunkPlugin == nil
             needsLayout = true
         }
     }
@@ -148,7 +148,7 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
         updateComposer()
     }
 
-    /// gitsigns' buttons, only for those who have it.
+    /// The buttons gitsigns, vim-gitgutter or mini.diff can act on.
     private func buildHunks() {
         let label = NSTextField(labelWithString: "Hunk:")
         label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -159,13 +159,13 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
             (.stage, "plus", "Stage Hunk"), (.reset, "arrow.uturn.backward", "Reset Hunk (undo with u)"),
             (.preview, "eye", "Preview Hunk"), (.blame, "person.text.rectangle", "Blame Line"),
         ]
-        for (action, symbol, title) in actions {
+        for (action, symbol, title) in actions where action != .blame || hunkPlugin == "gitsigns" {
             let button = NSButton(
                 image: NSImage(systemSymbolName: symbol, accessibilityDescription: title) ?? NSImage(),
                 target: self, action: #selector(hunkClicked(_:)))
             button.bezelStyle = .recessed
             button.isBordered = false
-            button.toolTip = title + " (gitsigns)"
+            button.toolTip = title + " (\(hunkPlugin ?? ""))"
             button.tag = HunkAction.allCases.firstIndex(of: action) ?? 0
             button.setAccessibilityLabel(title)
             hunks.addArrangedSubview(button)

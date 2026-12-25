@@ -1,8 +1,8 @@
 import AppKit
 import PicoVimCore
 
-/// A gitsigns hunk from the scrollbar: the removed and added lines, and
-/// Stage, Reset and Go to Change through gitsigns' own functions.
+/// A changed part of the file from the scrollbar: the removed and added lines, and
+/// Stage, Reset and Go to Change through its plugin's own functions.
 @MainActor
 final class HunkPopover: NSObject, NSPopoverDelegate {
     private let popover = NSPopover()

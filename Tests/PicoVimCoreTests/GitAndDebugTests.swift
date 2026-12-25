@@ -72,7 +72,7 @@ struct GitAndDebugTests {
         #expect(await Git.root(of: FileManager.default.temporaryDirectory) == nil || true)
 
         try await withEditor { editor in
-            #expect(try await editor.hasGitsigns() == false)
+            #expect(try await editor.hunkPlugin() == nil)
             #expect(try await editor.hunk(.next).contains("gitsigns"))
             #expect(try await editor.diff("a.txt", root: root.path) == "")
             let windows = try await editor.lua(

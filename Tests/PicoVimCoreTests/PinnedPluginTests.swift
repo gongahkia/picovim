@@ -25,7 +25,7 @@ struct PinnedPluginTests {
             // Plugins the 19 December surfaces stand aside for, loaded late.
             tscontext, colorizer, hipatterns, lightbulbplugin, tinyinline, neominimap, minimap, neotest,
             // Popular plugins the 25 December surfaces read from.
-            airline, lightline, ministatusline
+            airline, lightline, ministatusline, gitgutter, minidiff
     }
 
     @Test(arguments: Scenario.allCases.filter { pluginOnly?.contains($0.rawValue) ?? true })
@@ -632,6 +632,9 @@ struct PinnedPluginTests {
         case .cmp, .blink:
             try await cmpBlinkScenario(editor, scenario)
             return
+        case .gitgutter, .minidiff:
+            try await otherHunksScenario(editor, scenario)
+            return
         case .gitsigns:
             try await gitsignsScenario(editor)
             return
@@ -898,6 +901,48 @@ struct PinnedPluginTests {
         }
         #expect(try await editor.lua("return vim.fn.getline('$')") == .string("PicoCandidate"))
         try await editor.input("<Esc>")
+    }
+
+    /// The scrollbar, its popover and the hunk buttons over vim-gitgutter or mini.diff.
+    private func otherHunksScenario(_ editor: NeovimSession, _ scenario: Scenario) async throws {
+        #expect(try await editor.hunkPlugin() == (scenario == .gitgutter ? "gitgutter" : "mini.diff"))
+        try await editor.watchScrollbars(enabled: true)
+        try await editor.input("gg0iChanged <Esc>jjdd")
+        let shown = try await notice(editor, "marks on the scrollbar") {
+            if case .scroll(let snapshot) = $0, let git = snapshot.windows.first?.git, git.contains(2), git.contains(3)
+            {
+                return true
+            }
+            return nil
+        }
+        #expect(shown == true)
+        let window = try await editor.lua("return vim.api.nvim_get_current_win()").number
+        let change = try #require(try await editor.gitHunk(window: window, near: 1...1))
+        #expect(change.kind == "change" && change.start == 1 && change.count == 1)
+        #expect(change.removed == ["local PicoCandidate = 42"] && change.added == ["Changed local PicoCandidate = 42"])
+        let deletion = try #require(try await editor.gitHunk(window: window, near: 2...2))
+        #expect(deletion.kind == "delete" && deletion.removed == ["print(PicoCandidate)"] && deletion.added.isEmpty)
+        try await editor.perform(.reset, on: deletion, in: window)
+        #expect(try await editor.lua("return vim.fn.getline(3)") == .string("print(PicoCandidate)"))
+        try await editor.input(":write<CR>G")
+        let settled = try await notice(editor, "only the change left") {
+            if case .scroll(let snapshot) = $0, let git = snapshot.windows.first?.git, git.contains(2), !git.contains(3)
+            {
+                return true
+            }
+            return nil
+        }
+        #expect(settled == true)
+        #expect(try await editor.hunk(.previous) == "")
+        #expect(try await editor.lua("return vim.fn.line('.')") == .int(1))
+        #expect(try await editor.hunk(.stage) == "")
+        let staged = try await editor.lua(
+            "return vim.wait(5000, function() return vim.fn.system({'git', 'diff', '--cached', '--name-only'}) == 'alpha.lua\\n' end, 50)"
+        )
+        #expect(staged == .bool(true))
+        #expect(try await editor.hunk(.blame).contains("no blame"))
+        // gitgutter tries vim-repeat, which is not installed, with silent!.
+        _ = try await editor.lua("vim.v.errmsg = ''")
     }
 
     /// The gitsigns scenario, kept out of `exercise` to bound the compiler's memory.

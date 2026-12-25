@@ -1,20 +1,37 @@
-/// One window showing a folder through oil.nvim, to draw as a native list
-/// exactly over Oil's own lines. Rows and columns are grid cells, 0-based.
+/// One window whose lines a plugin wrote as a list: a folder in oil.nvim, a
+/// file tree (NERDTree, nvim-tree, neo-tree) or fugitive's blame, to draw as
+/// native rows exactly over those lines. Rows and columns are grid cells, 0-based.
 package struct FolderWindow: Equatable, Sendable {
     package struct Entry: Equatable, Sendable {
         package let name: String
-        /// Oil's type: `file`, `directory`, `link`, `socket`, `fifo`…
+        /// Oil's type: `file`, `directory`, `link`, `socket`, `fifo`…; also
+        /// `root` (with its path as `target`) and `up` lead a tree, `text` is any other line of one, and
+        /// `commit` is a line of blame, with its hash as `target`.
         package let type: String
         /// Where a link points, or empty.
         package let target: String
         /// The user's Oil columns as Oil writes them, but not the icon.
         package let columns: [String]
+        /// How deep a tree's entry sits, and whether its folder is open.
+        package let depth: Int
+        package let expanded: Bool?
+        /// A tree's Git status, as one letter or the plugin's own symbol.
+        package let badge: String
+        /// Blame of the same commit as the line above.
+        package let repeated: Bool
 
-        package init(name: String, type: String, target: String = "", columns: [String] = []) {
+        package init(
+            name: String, type: String, target: String = "", columns: [String] = [], depth: Int = 0,
+            expanded: Bool? = nil, badge: String = "", repeated: Bool = false
+        ) {
             self.name = name
             self.type = type
             self.target = target
             self.columns = columns
+            self.depth = depth
+            self.expanded = expanded
+            self.badge = badge
+            self.repeated = repeated
         }
     }
 
@@ -60,12 +77,19 @@ package struct FolderWindow: Equatable, Sendable {
             let width = number("width"), let height = number("height"), row >= 0, column >= 0, width > 0, height > 0
         else { return nil }
         var entries: [Entry] = []
-        // Each entry as [name, type, target, column…].
+        // Each entry as [name, type, target, depth, state, badge, column…];
+        // state 1 is a closed folder or repeated blame, 2 an open folder.
         if case .array(let items)? = fields["entries"] {
             entries = items.prefix(1_000).compactMap { item in
-                guard case .array(let parts) = item, parts.count >= 3 else { return nil }
+                guard case .array(let parts) = item, parts.count >= 6 else { return nil }
                 let texts = parts.map { (try? $0.text) ?? "" }
-                return Entry(name: texts[0], type: texts[1], target: texts[2], columns: Array(texts[3...]))
+                let commit = texts[1] == "commit"
+                var depth = 0
+                if case .int(let value) = parts[3] { depth = min(max(0, Int(clamping: value)), 100) }
+                return Entry(
+                    name: texts[0], type: texts[1], target: texts[2], columns: Array(texts[6...]), depth: depth,
+                    expanded: commit || parts[4] == .int(0) ? nil : parts[4] == .int(2), badge: texts[5],
+                    repeated: commit && parts[4] == .int(1))
             }
         }
         self.init(
@@ -93,18 +117,19 @@ package struct FolderSnapshot: Equatable, Sendable {
 }
 
 extension NeovimSession {
-    /// Sends `picovim_folders` while `enabled`: the entries each ordinary
-    /// window shows of an oil.nvim folder, or that Oil has been loading it
+    /// Sends `picovim_folders` while `enabled`: the lines each ordinary
+    /// window shows of an oil.nvim folder, NERDTree, nvim-tree, neo-tree's
+    /// files, buffers or Git status, or fugitive's blame, or that Oil has been loading it
     /// for 200 ms (when Oil draws its own bar). A folder being edited, in
     /// Insert or Visual mode or with unsaved changes, is left out so Oil's
-    /// text shows. Oil's buffers and options are only read.
+    /// text shows. The plugins' buffers and options are only read.
     package func watchFolders(enabled: Bool) async throws {
         try await rpc.call(
             "nvim_exec_lua", [.string(Self.folderScript), .array([.int(capabilities.channel), .bool(enabled)])])
     }
 
     /// Moves the cursor to an entry and, if asked, opens it as Oil's own
-    /// `select` does.
+    /// `select` or the plugin's own Return does.
     package func chooseFolderEntry(window: Int, line: Int, open: Bool) async throws {
         try await rpc.call(
             "nvim_exec_lua",
@@ -115,11 +140,15 @@ extension NeovimSession {
                     local api = vim.api
                     if not api.nvim_win_is_valid(window) then return end
                     local buffer = api.nvim_win_get_buf(window)
-                    if vim.bo[buffer].filetype ~= 'oil' or line < 1 or line > api.nvim_buf_line_count(buffer) then return end
+                    local kind = vim.bo[buffer].filetype
+                    local known = { oil = true, nerdtree = true, NvimTree = true, ['neo-tree'] = true, fugitiveblame = true }
+                    if not known[kind] or line < 1 or line > api.nvim_buf_line_count(buffer) then return end
                     api.nvim_set_current_win(window)
                     local column = api.nvim_win_get_cursor(window)[2]
                     api.nvim_win_set_cursor(window, { line, column })
-                    if open then require('oil').select() end
+                    if not open then return end
+                    if kind == 'oil' then return require('oil').select() end
+                    api.nvim_feedkeys(api.nvim_replace_termcodes('<CR>', true, false, true), 'm', false)
                     """), .array([.int(window), .int(line), .bool(open)]),
             ])
     }
@@ -157,7 +186,7 @@ extension NeovimSession {
             local entry = oil.get_entry_on_line(buffer, line)
             if not entry or not entry.id then return nil end
             local target = type(entry.meta) == 'table' and entry.meta.link or ''
-            local item = { entry.name, entry.type or 'file', type(target) == 'string' and target or '' }
+            local item = { entry.name, entry.type or 'file', type(target) == 'string' and target or '', 0, 0, '' }
             local raw = cache.get_entry_by_id(entry.id)
             for _, column in ipairs(columns) do
               if (type(column) == 'table' and column[1] or column) ~= 'icon' then
@@ -172,8 +201,141 @@ extension NeovimSession {
           return result
         end
 
+        -- A Git status such as ' M', '.M', '??' or 'A ' as one letter.
+        local function letter(status)
+          local first = type(status) == 'string' and status:match('[^%s%.]') or ''
+          return first == '?' and 'U' or first == '!' and '' or first
+        end
+        local function root_row(path)
+          path = #path > 1 and path:gsub('/$', '') or path
+          local name = vim.fs.basename(path)
+          return { name ~= '' and name or path, 'root', path, 0, 0, '' }
+        end
+        local readers = {}
+
+        function readers.nerdtree(buffer, first, last)
+          return api.nvim_buf_call(buffer, function()
+            local root = vim.fn.eval('b:NERDTree.ui.getRootLineNum()')
+            local up = vim.fn.eval('b:NERDTree.ui.UpDirLine()')
+            local open = vim.g.NERDTreeDirArrowCollapsible or '▾'
+            local result = {}
+            for line = first, last do
+              local text = vim.fn.getline(line)
+              if line < root or text == '' then
+                result[#result + 1] = { text == up and '..' or text, text == up and 'up' or 'text', '', 0, 0, '' }
+              elseif line == root then
+                result[#result + 1] = root_row(vim.fn.eval('b:NERDTree.root.path.str()'))
+              else
+                local name = vim.fn.eval(('b:NERDTree.ui._stripMarkup(getline(%d))'):format(line))
+                local depth = vim.fn.eval(('b:NERDTree.ui._indentLevelFor(getline(%d))'):format(line))
+                local folder = name:sub(-1) == '/'
+                local flag = text:match('^[^%w%.]*%[([^%]]+)%]') or ''
+                result[#result + 1] = { (name:gsub('/$', '')), folder and 'directory' or 'file',
+                  text:match(' %-> (.+)$') or '', math.max(0, depth - 1),
+                  folder and (text:find(open, 1, true) and 2 or 1) or 0, flag }
+              end
+            end
+            return result
+          end)
+        end
+
+        function readers.NvimTree(buffer, first, last)
+          local core = require('nvim-tree.core')
+          local tree = core.get_explorer()
+          local start = core.get_nodes_starting_line()
+          local nodes, lines, result = tree:get_nodes_by_line(start), api.nvim_buf_get_lines(buffer, 0, last, false), {}
+          for line = first, last do
+            local node = nodes[line]
+            if not node then
+              if line >= start then return nil end
+              result[#result + 1] = line == 1 and start > 1 and root_row(tree.absolute_path)
+                or { vim.trim(lines[line] or ''), 'text', '', 0, 0, '' }
+            else
+              local name, depth, top = node.name, 0, node
+              -- Folders shown as one line, "a/b/c".
+              while top.parent and top.parent.group_next == top do
+                top = top.parent
+                name = top.name .. '/' .. name
+              end
+              local parent = top.parent
+              while parent and parent ~= tree do
+                if not parent.group_next then depth = depth + 1 end
+                parent = parent.parent
+              end
+              local folder = node.nodes ~= nil
+              local ok, codes = pcall(node.get_git_xy, node)
+              result[#result + 1] = { name, folder and 'directory' or node.type or 'file', node.link_to or '', depth,
+                folder and (node.open and 2 or 1) or 0, letter(ok and codes and codes[1] or '') }
+            end
+          end
+          return result
+        end
+
+        readers['neo-tree'] = function(buffer, first, last, window)
+          local source = vim.b[buffer].neo_tree_source
+          if source ~= 'filesystem' and source ~= 'buffers' and source ~= 'git_status' then return nil end
+          local state = require('neo-tree.sources.manager').get_state_for_window(window)
+          local known, git = pcall(require, 'neo-tree.git')
+          local result = {}
+          for line = first, last do
+            local node = state.tree:get_node(line)
+            if not node then return nil end
+            local folder, depth = node.type == 'directory', node:get_depth()
+            if depth == 1 then
+              result[#result + 1] = root_row(node.path or node.name)
+            elseif not folder and node.type ~= 'file' then
+              result[#result + 1] = { node.name or '', 'text', '', math.max(0, depth - 2), 0, '' }
+            else
+              local status
+              if known and git.find_existing_status_code then
+                local ok, code = pcall(git.find_existing_status_code, node.path, state.git_base_by_worktree)
+                status = ok and (type(code) == 'table' and code[1] or code) or nil
+              end
+              result[#result + 1] = { node.name, folder and 'directory' or 'file', node.is_link and node.link_to or '',
+                math.max(0, depth - 2), folder and (node:is_expanded() and 2 or 1) or 0, letter(status) }
+            end
+          end
+          return result
+        end
+
+        function readers.fugitiveblame(buffer, first, last)
+          local result, before = {}, nil
+          for index, line in ipairs(api.nvim_buf_get_lines(buffer, first - 1, last, false)) do
+            local hash, inside = line:match('^%^?(%x+)[^%(]*%((.*)$')
+            local author, day = (inside or ''):match('^(.-)%s+(%d%d%d%d%-%d%d%-%d%d)')
+            if not author then return nil end
+            result[#result + 1] = { author, 'commit', hash, 0, index > 1 and hash == before and 1 or 0, '', day }
+            before = hash
+          end
+          return result
+        end
+
+        -- A tree or blame, or nil where the plugin's own text should show.
+        local function read_list(window, buffer, reader)
+          if vim.wo[window].wrap then return nil end
+          local current = window == api.nvim_get_current_win()
+          if current and api.nvim_get_mode().mode:match('^[iRvVsS\22\19]') then return nil end
+          local info = vim.fn.getwininfo(window)[1]
+          local last = math.min(api.nvim_buf_line_count(buffer), info.topline + info.height - 1)
+          local tick, known = api.nvim_buf_get_changedtick(buffer), read_rows[buffer]
+          local entries
+          if known and known.tick == tick and known.first == info.topline and known.last == last then
+            entries = known.rows
+          else
+            entries = reader(buffer, info.topline, last, window)
+            read_rows[buffer] = { tick = tick, first = info.topline, last = last, rows = entries }
+          end
+          return entries and {
+            window = window, row = info.winrow - 1 + info.winbar, column = info.wincol - 1, width = info.width,
+            height = info.height, path = vim.bo[buffer].filetype, current = current, top = info.topline,
+            cursor = api.nvim_win_get_cursor(window)[1], entries = entries,
+          }
+        end
+
         local function read(window)
           local buffer = api.nvim_win_get_buf(window)
+          local reader = readers[vim.bo[buffer].filetype]
+          if reader then return read_list(window, buffer, reader) end
           if vim.bo[buffer].filetype ~= 'oil' and not api.nvim_buf_get_name(buffer):match('^oil[%w%-]*://') then
             return nil
           end

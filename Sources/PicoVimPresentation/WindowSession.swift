@@ -878,9 +878,9 @@ package final class WindowSession {
         return error.isEmpty ? nil : error
     }
 
-    package func hasGitsigns() async -> Bool {
-        guard phase == .running, let editor else { return false }
-        return (try? await editor.hasGitsigns()) ?? false
+    package func hunkPlugin() async -> String? {
+        guard phase == .running, let editor else { return nil }
+        return try? await editor.hunkPlugin()
     }
 
     package func gitChanged() {

@@ -2,9 +2,10 @@ import AppKit
 import PicoVimCore
 import UniformTypeIdentifiers
 
-/// A folder Oil shows, as native rows over Oil's own lines, whose text the
-/// grid leaves undrawn. The keyboard stays with Neovim: this view only shows
-/// its cursor as the selected row. A click moves there; a double-click opens.
+/// A folder in Oil, a file tree or fugitive's blame, as native rows over the
+/// plugin's own lines, whose text the grid leaves undrawn. The keyboard stays with Neovim: this view only shows
+/// its cursor as the selected row. A click moves there; a double-click, or a
+/// click on a folder's triangle, opens.
 @MainActor
 final class FolderListView: NSView {
     /// The entry's buffer line, and whether to open it.
@@ -53,7 +54,9 @@ final class FolderListView: NSView {
         label.isHidden = message.isEmpty || !covered.isEmpty
         spinner.isHidden = !state.loading || !covered.isEmpty
         if state.loading { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
-        setAccessibilityLabel("Folder \(name)")
+        setAccessibilityLabel(
+            state.entries.first?.type == "commit"
+                ? "Blame" : state.entries.contains { $0.expanded != nil } ? "File tree" : "Folder \(name)")
         setAccessibilityValue(message.isEmpty ? selected?.name : message)
         needsLayout = true
         needsDisplay = true
@@ -87,7 +90,7 @@ final class FolderListView: NSView {
     /// By type alone: looking at the file itself could be slow, or ask for
     /// permission.
     private static func icon(_ entry: FolderWindow.Entry) -> NSImage {
-        let folder = entry.type == "directory"
+        let folder = entry.type == "directory" || entry.type == "up"
         let key = folder ? "/" : (entry.name as NSString).pathExtension.lowercased()
         if let known = icons[key] { return known }
         let type: UTType = folder ? .folder : key.isEmpty ? .data : UTType(filenameExtension: key) ?? .data
@@ -110,6 +113,7 @@ final class FolderListView: NSView {
         let detailFont = NSFont.monospacedDigitSystemFont(ofSize: max(9, size - 1), weight: .regular)
         let columns = widths(state, font: detailFont)
         let side = min(height - 1, size + 5)
+        let tree = state.entries.contains { $0.expanded != nil || $0.type == "root" }
         for (index, entry) in state.entries.enumerated() where rows.indices.contains(index) {
             let rect = rows[index]
             let chosen = state.current && state.top + index == state.cursor
@@ -119,12 +123,36 @@ final class FolderListView: NSView {
                     .setFill()
                 NSBezierPath(roundedRect: rect.insetBy(dx: 2, dy: 0), xRadius: 4, yRadius: 4).fill()
             }
-            let quiet = entry.name.hasPrefix(".")
+            let secondary: NSColor = bright ? .alternateSelectedControlTextColor : .secondaryLabelColor
+            if entry.type == "commit" {
+                drawCommit(entry, in: rect, chosen: chosen, font: nameFont, detail: detailFont, color: secondary)
+                continue
+            }
+            if entry.type == "root" || entry.type == "text" {
+                let font = entry.type == "root" ? NSFont.systemFont(ofSize: size, weight: .semibold) : detailFont
+                text(entry.name, font: font, color: secondary, in: rect.insetBy(dx: 10, dy: 0))
+                continue
+            }
+            let quiet = entry.name.hasPrefix(".") && entry.type != "up"
+            let start = rect.minX + 8 + (tree ? CGFloat(entry.depth) * Self.indent + Self.indent : 0)
+            if let expanded = entry.expanded {
+                let name = expanded ? "chevron.down" : "chevron.right"
+                let configuration = NSImage.SymbolConfiguration(pointSize: size * 0.62, weight: .semibold)
+                    .applying(.init(paletteColors: [secondary]))
+                if let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+                    .withSymbolConfiguration(configuration)
+                {
+                    image.draw(
+                        in: CGRect(
+                            x: start - Self.indent / 2 - image.size.width / 2, y: rect.midY - image.size.height / 2,
+                            width: image.size.width, height: image.size.height), from: .zero, operation: .sourceOver,
+                        fraction: 1, respectFlipped: true, hints: nil)
+                }
+            }
             Self.icon(entry).draw(
-                in: CGRect(x: rect.minX + 8, y: rect.midY - side / 2, width: side, height: side), from: .zero,
+                in: CGRect(x: start, y: rect.midY - side / 2, width: side, height: side), from: .zero,
                 operation: .sourceOver, fraction: quiet ? 0.55 : 1, respectFlipped: true, hints: nil)
 
-            let secondary: NSColor = bright ? .alternateSelectedControlTextColor : .secondaryLabelColor
             var right = rect.maxX - 10
             for (column, width) in columns.enumerated().reversed() where width > 0 {
                 right -= width
@@ -133,7 +161,15 @@ final class FolderListView: NSView {
                     color: secondary, in: CGRect(x: right, y: rect.minY, width: width, height: rect.height))
                 right -= Self.gap
             }
-            let left = rect.minX + 8 + side + 6
+            if !entry.badge.isEmpty {
+                right -= 14
+                let color = bright ? .alternateSelectedControlTextColor : Self.badgeColor(entry.badge)
+                text(
+                    entry.badge, font: detailFont, color: color,
+                    in: CGRect(x: right, y: rect.minY, width: 16, height: rect.height))
+                right -= 4
+            }
+            let left = start + side + 6
             let area = CGRect(x: left, y: rect.minY, width: max(0, right - left), height: rect.height)
             let primary: NSColor =
                 bright ? .alternateSelectedControlTextColor : quiet ? .secondaryLabelColor : .labelColor
@@ -147,6 +183,44 @@ final class FolderListView: NSView {
     }
 
     private static let gap: CGFloat = 18
+    /// One level of a tree, which its triangles sit in.
+    private static let indent: CGFloat = 14
+
+    private static func badgeColor(_ badge: String) -> NSColor {
+        switch badge {
+        case "A", "U", "C": .systemGreen
+        case "D": .systemRed
+        case "M", "R", "T": .systemOrange
+        default: .secondaryLabelColor
+        }
+    }
+
+    /// Blame's commit: its colour, who and when; lines of the same commit
+    /// below the first show only the colour.
+    private func drawCommit(
+        _ entry: FolderWindow.Entry, in rect: CGRect, chosen: Bool, font: NSFont, detail: NSFont, color: NSColor
+    ) {
+        let uncommitted = entry.target.allSatisfy { $0 == "0" }
+        let hue = CGFloat((Int(entry.target.prefix(6), radix: 16) ?? 0) % 360) / 360
+        (uncommitted ? NSColor.tertiaryLabelColor : NSColor(hue: hue, saturation: 0.55, brightness: 0.85, alpha: 1))
+            .setFill()
+        NSRect(x: rect.minX + 4, y: rect.minY, width: 3, height: rect.height).fill()
+        guard !entry.repeated || chosen else { return }
+        let day = entry.columns.first ?? ""
+        let width = (day as NSString).size(withAttributes: [.font: detail]).width.rounded(.up)
+        var right = rect.maxX - 10
+        if !uncommitted, width + 60 < rect.width {
+            right -= width
+            text(
+                day, font: detail, color: color,
+                in: CGRect(x: right, y: rect.minY, width: width + 1, height: rect.height))
+            right -= 8
+        }
+        let left = rect.minX + 14
+        text(
+            uncommitted ? "Not committed" : entry.name, font: font, color: color,
+            in: CGRect(x: left, y: rect.minY, width: max(0, right - left), height: rect.height))
+    }
 
     /// Each column's width, or 0 for those a narrow window has no room for;
     /// the last ones stay.
@@ -192,8 +266,16 @@ final class FolderListView: NSView {
         line(at: convert(point, from: superview)) == nil ? nil : self
     }
 
+    private func onTriangle(_ location: CGPoint, line: Int) -> Bool {
+        guard let state, let rect = rows.dropFirst(line - state.top).first else { return false }
+        let entry = state.entries[line - state.top]
+        let left = rect.minX + 8 + CGFloat(entry.depth) * Self.indent
+        return entry.expanded != nil && (left..<(left + Self.indent)).contains(convert(location, from: nil).x)
+    }
+
     override func mouseDown(with event: NSEvent) {
         guard let line = line(at: convert(event.locationInWindow, from: nil)) else { return }
-        if event.clickCount < 3 { choose(line, event.clickCount == 2) }
+        guard event.clickCount < 3 else { return }
+        choose(line, event.clickCount == 2 || event.clickCount == 1 && onTriangle(event.locationInWindow, line: line))
     }
 }

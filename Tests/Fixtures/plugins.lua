@@ -24,7 +24,7 @@ local function git(args)
   fn.system(vim.list_extend(cmd, args))
   assert(vim.v.shell_error == 0, 'fixture git failed')
 end
-if ({gitsigns=1, telescope=1, telescopepicker=1, snackspicker=1, fugitive=1, diffview=1, gitblame=1, gitsignsblame=1})[scenario] then
+if ({gitsigns=1, telescope=1, telescopepicker=1, snackspicker=1, fugitive=1, diffview=1, gitblame=1, gitsignsblame=1, gitgutter=1, minidiff=1, fugitiveblame=1})[scenario] then
   git({'init', '-q'})
   git({'add', 'alpha.lua', 'zeta.lua'})
   git({'commit', '-qm', 'Disposable fixture'})
@@ -312,6 +312,14 @@ function setup.lualine()
     options={icons_enabled=false,theme='auto',section_separators='',component_separators=''},
     sections={lualine_a={'mode'},lualine_b={'filename'},lualine_c={},lualine_x={},lualine_y={},lualine_z={}},
   })
+end
+function setup.gitgutter()
+  vim.o.updatetime = 50
+  load('vim-gitgutter')
+end
+function setup.minidiff()
+  load('mini.nvim')
+  require('mini.diff').setup({delay={text_change=10}})
 end
 function setup.airline()
   load('vim-airline')

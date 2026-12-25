@@ -97,7 +97,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .languageServers: "Language Servers panel"
         case .fileStatus: "File status in file strips"
         case .folding: "Folding gutter"
-        case .folderList: "Oil file list"
+        case .folderList: "File lists and trees"
         case .completion: "Completion menu"
         case .markdownOutline: "Markdown headings in Outline"
         case .zenMode: "Zen mode"
@@ -130,7 +130,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .breadcrumbs:
             "The symbol path at the cursor in the file strip, each part a menu. Off, or with a winbar of your own: nothing is added."
         case .scrollbar:
-            "A thin bar per window marking diagnostics, search matches and gitsigns hunks; drag to scroll. Off, or with satellite.nvim or nvim-scrollbar: nothing is drawn."
+            "A thin bar per window marking diagnostics, search matches and Git changes from gitsigns, vim-gitgutter or mini.diff; drag to scroll. Off, or with satellite.nvim or nvim-scrollbar: nothing is drawn."
         case .formatDocument:
             "Formats the current file (⌥⇧⌘F) with conform.nvim when loaded, otherwise the language server. Off: ⌥⇧⌘F goes to your mappings."
         case .undoHistory:
@@ -155,13 +155,13 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .problems:
             "Diagnostics, quickfix and location lists (⇧⌘M), with title-bar counts. Off: use :copen and :lopen."
         case .sourceControl:
-            "Changes, staging and commits (⌃⌘G), with gitsigns hunks. Off: use fugitive, neogit or :!git."
+            "Changes, staging and commits (⌃⌘G), with hunk buttons through gitsigns, vim-gitgutter or mini.diff. Off: use fugitive, neogit or :!git."
         case .debugToolbar: "Continue and step buttons while nvim-dap runs. Off: use your dap mappings or nvim-dap-ui."
         case .packages: "lazy.nvim, vim.pack and mason in one panel (⇧⌘X). Off: use :Lazy and :Mason."
         case .keyHints:
             "which-key's list of the keys that can follow, drawn natively at the bottom of the window; click an entry to type it. which-key still reads every key, so Escape, Backspace and your own which-key settings work as before. Off: which-key's own popup."
         case .folderList:
-            "Oil's folders as a native list with file icons and your Oil columns, and a spinner while one loads. Your keys still go to Oil; its text returns while you edit names, until you save. Off: Oil draws in the grid."
+            "Oil's folders, NERDTree, nvim-tree, neo-tree and fugitive's :Git blame as native rows, with file icons, triangles, Git letters and your Oil columns, and a spinner while Oil loads. Your keys still go to the plugin; its text returns in Visual mode and while you edit names in Oil, until you save. Off: the plugins draw in the grid."
         case .completion:
             "The menus and documentation of nvim-cmp and blink.cmp, and Neovim's own completion menu, drawn natively beside the text and on PicoVim's command line; click an item to accept it. Your sources, snippets and mappings stay in charge. Off: they draw in the grid."
         case .markdownOutline:

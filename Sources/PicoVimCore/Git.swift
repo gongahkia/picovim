@@ -209,24 +209,27 @@ extension Git {
     }
 }
 
-/// Hunk commands for the current buffer, through gitsigns.nvim.
+/// Hunk commands for the current buffer, through gitsigns, vim-gitgutter or
+/// mini.diff. Only gitsigns has `blame`.
 package enum HunkAction: String, Sendable, CaseIterable {
     case next, previous, stage, reset, preview, blame
 }
 
 extension NeovimSession {
-    /// Whether gitsigns.nvim is loaded, so hunk commands run with the user's setup.
-    package func hasGitsigns() async throws -> Bool {
+    /// The loaded plugin that hunk commands go through, with the user's setup;
+    /// nil without one.
+    package func hunkPlugin() async throws -> String? {
         let reply = try await rpc.call(
             "nvim_exec_lua",
             [
-                .string("return package.loaded.gitsigns ~= nil"),
+                .string(Self.hunksScript + "\nreturn git_plugin()"),
                 .array([]),
             ])
-        return reply == .bool(true)
+        if case .string(let name) = reply { return name }
+        return nil
     }
 
-    /// Runs a gitsigns hunk command; returns Neovim's error, or empty.
+    /// Runs a hunk command; returns Neovim's error, or empty.
     package func hunk(_ action: HunkAction) async throws -> String {
         let reply = try await rpc.call("nvim_exec_lua", [.string(Self.hunkScript), .array([.string(action.rawValue)])])
         if case .string(let error) = reply { return error }
@@ -291,29 +294,55 @@ extension NeovimSession {
             "nvim_exec_lua",
             [
                 .string(
-                    "pcall(vim.cmd, 'silent! checktime') local ok, gs = pcall(require, 'gitsigns') if ok and package.loaded.gitsigns and gs.refresh then pcall(gs.refresh) end"
+                    "pcall(vim.cmd, 'silent! checktime') local ok, gs = pcall(require, 'gitsigns') if ok and package.loaded.gitsigns and gs.refresh then pcall(gs.refresh) end if vim.fn.exists(':GitGutterAll') == 2 then pcall(vim.cmd, 'GitGutterAll') end"
                 ),
                 .array([]),
             ])
     }
 
-    private static let hunkScript = #"""
-        local action = ...
-        local ok, err = pcall(function()
-          local gs = require('gitsigns')
-          if vim.api.nvim_win_get_config(0).relative ~= '' then vim.cmd('wincmd p') end
-          if action == 'next' or action == 'previous' then
-            local direction = action == 'next' and 'next' or 'prev'
-            if gs.nav_hunk then gs.nav_hunk(direction) else gs[direction .. '_hunk']() end
-          elseif action == 'blame' then
-            gs.blame_line({ full = true })
-          else
-            gs[action .. '_hunk']()
-          end
-        end)
-        if ok then return '' end
-        return (tostring(err):gsub('^.-:%d+: ', ''))
-        """#
+    private static let hunkScript =
+        hunksScript + #"""
+
+            local action = ...
+            local ok, err = pcall(function()
+              local plugin = git_plugin()
+              if vim.api.nvim_win_get_config(0).relative ~= '' then vim.cmd('wincmd p') end
+              if plugin == 'gitgutter' then
+                local name = ({ next = 'NextHunk', previous = 'PrevHunk', stage = 'StageHunk', reset = 'UndoHunk',
+                  preview = 'PreviewHunk' })[action]
+                if not name then error('vim-gitgutter has no ' .. action) end
+                return vim.cmd('GitGutter' .. name)
+              elseif plugin == 'mini.diff' then
+                local diff, line = _G.MiniDiff, vim.fn.line('.')
+                if action == 'next' or action == 'previous' then
+                  return diff.goto_hunk(action == 'next' and 'next' or 'prev')
+                elseif action == 'preview' then
+                  return diff.toggle_overlay(0)
+                elseif action == 'blame' then
+                  error('mini.diff has no blame')
+                end
+                for _, hunk in ipairs((git_hunks(vim.api.nvim_get_current_buf()))) do
+                  local first = math.max(hunk.start, 1)
+                  local last = first + math.max(hunk.count, 1) - 1
+                  if line >= first and line <= last then
+                    return diff.do_hunks(0, action == 'stage' and 'apply' or 'reset', { line_start = first, line_end = last })
+                  end
+                end
+                error('no change on this line')
+              end
+              local gs = require('gitsigns')
+              if action == 'next' or action == 'previous' then
+                local direction = action == 'next' and 'next' or 'prev'
+                if gs.nav_hunk then gs.nav_hunk(direction) else gs[direction .. '_hunk']() end
+              elseif action == 'blame' then
+                gs.blame_line({ full = true })
+              else
+                gs[action .. '_hunk']()
+              end
+            end)
+            if ok then return '' end
+            return (tostring(err):gsub('^.-:%d+: ', ''))
+            """#
 
     private static let diffScript = #"""
         local path, root, staged = ...

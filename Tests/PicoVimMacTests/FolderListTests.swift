@@ -8,11 +8,41 @@ import Testing
 @testable import PicoVimMac
 
 /// Pinned sources: where `Scripts/verify-plugins` puts them, or its usual place.
-private let oil =
+private let plugins =
     (ProcessInfo.processInfo.environment["PICOVIM_PLUGIN_ROOT"].map { URL(fileURLWithPath: $0) }
-    ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-    .deletingLastPathComponent().appendingPathComponent(".toolchain/plugins"))
-    .appendingPathComponent("oil.nvim").path
+        ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appendingPathComponent(".toolchain/plugins"))
+private func plugin(_ name: String) -> String { plugins.appendingPathComponent(name).path }
+private let oil = plugin("oil.nvim")
+
+enum TreePlugin: String, CaseIterable, Sendable {
+    case nerdtree
+    case nvimtree = "nvim-tree.lua"
+    case neotree = "neo-tree.nvim"
+
+    static var installed: [Self] { allCases.filter { FileManager.default.fileExists(atPath: plugin($0.rawValue)) } }
+
+    var setup: String {
+        switch self {
+        case .nerdtree: "vim.g.NERDTreeWinSize = 40"
+        case .nvimtree: "require('nvim-tree').setup({ view = { width = 40 }, filters = { git_ignored = false } })"
+        case .neotree:
+            """
+            for _, name in ipairs({ 'plenary.nvim', 'nui.nvim' }) do
+              vim.opt.runtimepath:prepend('\(plugins.path)/' .. name)
+            end
+            require('neo-tree').setup({ filesystem = { filtered_items = { hide_dotfiles = false } } })
+            """
+        }
+    }
+    var open: String {
+        switch self {
+        case .nerdtree: "NERDTree"
+        case .nvimtree: "NvimTreeOpen"
+        case .neotree: "Neotree show"
+        }
+    }
+}
 
 private func nextFolders(
     in notices: AsyncStream<EditorNotice>, _ name: String, _ matches: @Sendable (FolderSnapshot) -> Bool
@@ -138,5 +168,141 @@ struct FolderListTests {
             try? await editor.discardFixture()
             throw error
         }
+    }
+
+    /// A file tree's lines as rows, its folders opened by its own keys.
+    @Test(.timeLimit(.minutes(1)), arguments: TreePlugin.installed)
+    func aFileTreeShowsAsNativeRows(tree: TreePlugin) async throws {
+        _ = NSApplication.shared
+        let folder = try repository()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let profile = try Profile(
+            config: """
+                vim.o.shortmess = vim.o.shortmess .. 'I'
+                vim.o.termguicolors = true
+                vim.opt.runtimepath:prepend('\(plugin(tree.rawValue))')
+                \(tree.setup)
+                """)
+        defer { withExtendedLifetime(profile) {} }
+        let editor = try await profile.launch(width: 100, height: 16)
+        do {
+            func lua(_ code: String, _ arguments: [Value] = []) async throws -> Value {
+                try await editor.rpc.call("nvim_exec_lua", [.string(code), .array(arguments)])
+            }
+            _ = try await lua("vim.cmd.cd(...) vim.cmd.edit('main.swift')", [.string(folder.path)])
+            try await editor.watchFolders(enabled: true)
+            _ = try await lua("vim.cmd(...) vim.cmd('wincmd h')", [.string(tree.open)])
+            @Sendable nonisolated func row(_ snapshot: FolderSnapshot, _ name: String) -> FolderWindow.Entry? {
+                snapshot.windows.first?.entries.first { $0.name == name }
+            }
+            let shown = try await nextFolders(in: editor.notices, "tree") {
+                $0.windows.first?.entries.contains { $0.name == "main.swift" } == true
+                    && $0.windows.first?.current == true
+            }
+            let window = try #require(shown.windows.first)
+            let root = try #require(window.entries.first { $0.type == "root" }?.name)
+            #expect(root == folder.lastPathComponent)
+            #expect(row(shown, "Sources")?.type == "directory" && row(shown, "Sources")?.expanded == false)
+            #expect(row(shown, "main.swift")?.type == "file" && row(shown, "main.swift")?.expanded == nil)
+            #expect(row(shown, "main.swift")?.depth == 0)
+            let line = window.top + (try #require(window.entries.firstIndex { $0.name == "Sources" }))
+            try await editor.chooseFolderEntry(window: window.window, line: line, open: true)
+            let opened = try await nextFolders(in: editor.notices, "folder opened") {
+                $0.windows.first?.entries.contains { $0.name == "inner.swift" } == true
+            }
+            #expect(row(opened, "Sources")?.expanded == true && row(opened, "inner.swift")?.depth == 1)
+            if tree != .nerdtree {
+                @Sendable func marks(_ snapshot: FolderSnapshot) -> Bool {
+                    row(snapshot, "main.swift")?.badge == "M" && row(snapshot, "table.csv")?.badge == "U"
+                }
+                let marked =
+                    marks(opened)
+                    ? opened : try await nextFolders(in: editor.notices, "Git status", { marks($0) })
+                try await shoot(marked, editor, name: tree.rawValue)
+            } else {
+                try await shoot(opened, editor, name: tree.rawValue)
+            }
+            let inner = opened.windows[0].top + (opened.windows[0].entries.firstIndex { $0.name == "inner.swift" } ?? 0)
+            try await editor.chooseFolderEntry(window: window.window, line: inner, open: true)
+            _ = try await nextMatch(in: editor.frames, "file opened") { frame in
+                frame.rows.contains { $0.map(\.text).joined().contains("inside") }
+            }
+            try await editor.discardFixture()
+        } catch {
+            try? await editor.discardFixture()
+            throw error
+        }
+    }
+
+    /// Fugitive's blame as who and when, naming each run of a commit once.
+    @Test(.timeLimit(.minutes(1)), .enabled(if: FileManager.default.fileExists(atPath: plugin("vim-fugitive"))))
+    func blameShowsAsNativeRows() async throws {
+        _ = NSApplication.shared
+        let folder = try repository()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let profile = try Profile(
+            config: "vim.o.shortmess = vim.o.shortmess .. 'I'\nvim.opt.runtimepath:prepend('\(plugin("vim-fugitive"))')"
+        )
+        defer { withExtendedLifetime(profile) {} }
+        let editor = try await profile.launch(width: 100, height: 16)
+        do {
+            try await editor.watchFolders(enabled: true)
+            _ = try await editor.rpc.call(
+                "nvim_exec_lua",
+                [
+                    .string("vim.cmd.edit(...) vim.cmd('Git blame')"),
+                    .array([.string(folder.appendingPathComponent("main.swift").path)]),
+                ])
+            let shown = try await nextFolders(in: editor.notices, "blame") {
+                $0.windows.first?.entries.first?.type == "commit"
+            }
+            let entries = try #require(shown.windows.first?.entries)
+            #expect(entries.map(\.name) == ["Fixture", "Fixture", "Not Committed Yet"])
+            #expect(entries.map(\.repeated) == [false, true, false])
+            #expect(entries[0].columns.first?.hasPrefix("20") == true && entries[0].target.count >= 7)
+            #expect(entries[2].target.allSatisfy { $0 == "0" })
+            try await shoot(shown, editor, name: "blame")
+            try await editor.discardFixture()
+        } catch {
+            try? await editor.discardFixture()
+            throw error
+        }
+    }
+
+    /// One commit, then a changed line and an untracked file.
+    private func repository() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tree-" + UUID().uuidString)
+        let sources = folder.appendingPathComponent("Sources")
+        try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
+        try Data("inside\n".utf8).write(to: sources.appendingPathComponent("inner.swift"))
+        let main = folder.appendingPathComponent("main.swift")
+        try Data("one\ntwo\n".utf8).write(to: main)
+        for arguments in [
+            ["init", "-q"], ["add", "."],
+            ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "First"],
+        ] {
+            let git = Process()
+            git.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            git.arguments = ["-C", folder.path] + arguments
+            try git.run()
+            git.waitUntilExit()
+            #expect(git.terminationStatus == 0)
+        }
+        try Data("one\ntwo\nthree\n".utf8).write(to: main)
+        try Data("1,2\n".utf8).write(to: folder.appendingPathComponent("table.csv"))
+        return folder
+    }
+
+    private func shoot(_ snapshot: FolderSnapshot, _ editor: NeovimSession, name: String) async throws {
+        guard let shots = ProcessInfo.processInfo.environment["SHOTS"] else { return }
+        let view = EditorView(demo: false, scale: 2)
+        view.frame = CGRect(x: 0, y: 0, width: 900, height: 330)
+        view.appearance = NSAppearance(named: .darkAqua)
+        view.display(try #require(Screen(try await nextMatch(in: editor.frames, "any") { _ in true })))
+        view.showFolders(snapshot)
+        view.layoutSubtreeIfNeeded()
+        let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: image)
+        try image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(shots)/\(name).png"))
     }
 }

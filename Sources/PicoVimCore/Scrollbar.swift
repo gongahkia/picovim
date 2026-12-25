@@ -17,7 +17,7 @@ package struct ScrollWindow: Equatable, Sendable {
     package let diagnostics: [UInt8]
     /// 1 where a search match falls.
     package let search: [UInt8]
-    /// Gitsigns hunks: 0 none, 1 added, 2 changed, 3 deleted.
+    /// Git hunks: 0 none, 1 added, 2 changed, 3 deleted.
     package let git: [UInt8]
 
     package init(
@@ -99,7 +99,7 @@ package struct ScrollSnapshot: Equatable, Sendable {
 extension NeovimSession {
     /// Sends `picovim_scroll` while `enabled`: soon after any window scrolls,
     /// moves its cursor or changes size, and after diagnostics, the text, the
-    /// search or gitsigns hunks change. Call with false to stop (an empty
+    /// search or Git hunks (gitsigns, vim-gitgutter, mini.diff) change. Call with false to stop (an empty
     /// snapshot follows, so overlays clear).
     package func watchScrollbars(enabled: Bool) async throws {
         try await rpc.call(
@@ -141,6 +141,8 @@ extension NeovimSession {
         local function notify(payload) pcall(vim.rpcnotify, channel, 'picovim_scroll', payload) end
         if not enabled then return notify({ windows = {} }) end
 
+        \#(NeovimSession.hunksScript)
+
         -- Markers per buffer, read again only when something they show changed.
         local marks, dirty = {}, {}
         local last_search, last_hl = nil, nil
@@ -169,15 +171,10 @@ extension NeovimSession {
               end
             end
           end
-          local gitsigns = package.loaded.gitsigns
-          if gitsigns and gitsigns.get_hunks then
-            local ok, hunks = pcall(gitsigns.get_hunks, buffer)
-            for _, hunk in ipairs(ok and hunks or {}) do
-              local kind = hunk.type == 'add' and 1 or hunk.type == 'delete' and 3 or 2
-              local start = math.max(1, hunk.added and hunk.added.start or 1)
-              local count = math.max(1, hunk.added and hunk.added.count or 1)
-              for line = start, math.min(start + count - 1, start + 5000) do git[line] = kind end
-            end
+          for _, hunk in ipairs((git_hunks(buffer))) do
+            local kind = hunk.kind == 'add' and 1 or hunk.kind == 'delete' and 3 or 2
+            local start = math.max(1, hunk.start)
+            for line = start, math.min(start + math.max(1, hunk.count) - 1, start + 5000) do git[line] = kind end
           end
           marks[buffer] = { diagnostics = diagnostics, search = search, git = git }
           dirty[buffer] = nil
@@ -256,9 +253,10 @@ extension NeovimSession {
           group = group, callback = function(event) changed(event.buf) end,
         })
         api.nvim_create_autocmd('User', {
-          group = group, pattern = 'GitSignsUpdate',
+          group = group, pattern = { 'GitSignsUpdate', 'GitGutter', 'GitGutterStage', 'MiniDiffUpdated' },
           callback = function(event)
             local buffer = event.data and event.data.buffer
+            if event.match == 'MiniDiffUpdated' then buffer = event.buf end
             if buffer then changed(buffer) else marks = {} soon(150) end
           end,
         })
