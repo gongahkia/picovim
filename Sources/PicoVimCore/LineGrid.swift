@@ -144,6 +144,11 @@ public struct Frame: Sendable, Equatable {
         return copy
     }
 
+    /// Where a grid's first cell is on the screen.
+    package func origin(ofGrid grid: Int) -> (row: Int, column: Int) {
+        layers.first { $0.grid == grid }.map { ($0.row, $0.column) } ?? (0, 0)
+    }
+
     /// The grid and grid-relative cell for a screen cell, for mouse input.
     /// Grid 0 (the whole screen) with the single composed grid.
     public func target(row: Int, column: Int) -> (grid: Int, row: Int, column: Int) {
@@ -356,6 +361,8 @@ struct LineGrid {
             case .string("ext_messages"):
                 frame.externalMessages = try args[1].flag
                 if !frame.externalMessages { frame.external = ExternalScreen() }
+            case .string("ext_popupmenu"):
+                if args[1] != .bool(true) { frame.external.popup = nil }
             case .string("ext_linegrid") where args[1] != .bool(true):
                 throw NeovimError.incompatible("ext_linegrid was disabled")
             default: break

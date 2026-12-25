@@ -57,6 +57,11 @@ struct WindowLook: Equatable {
     var languageCommands = true
     var folding = true
     var folderList = true
+    var completion = true
+    var markdownOutline = true
+    var zenMode = true
+    /// The panels plugins' commands open in place of their own.
+    var pluginPanels: Set<NativePanel> = []
     var lightbulb = true
     var stickyScope = false
     var indentGuides = false
@@ -84,6 +89,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private var container: WindowContainer?
     private var external: ExternalScreenPresenter?
     private var keyHintsView: KeyHintsView?
+    private var completionView: CompletionView?
+    /// Neovim's own menu as last shown.
+    private var popup: NeovimPopup?
     private var host: EditorHost?
     private var palette: CommandPalette?
     private var packages: PackagesPanel?
@@ -471,6 +479,15 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         editorView.viewportScrollbars = look.scrollbars
         session.nativeFolds = look.folding
         session.nativeFolders = look.folderList
+        session.nativeCompletion = look.completion
+        if !look.completion { showCompletion(nil) }
+        if session.markdownOutline != look.markdownOutline {
+            session.markdownOutline = look.markdownOutline
+            reloadOutline()
+        }
+        session.nativeZen = look.zenMode
+        if !look.zenMode { showZen(nil) }
+        session.pluginPanels = look.pluginPanels
         session.nativeLightbulb = look.lightbulb
         session.nativeScope = look.stickyScope
         session.nativeIndentGuides = look.indentGuides
@@ -607,6 +624,28 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             showKeyHints(currentLook.keyHints && !hints.items.isEmpty ? hints : nil)
             return
         }
+        if case .completion(let event) = notice {
+            guard currentLook.completion else { return }
+            switch event {
+            case .menu(let menu): showCompletion(menu)
+            case .closed: if completionView?.shown?.source == .cmp { showCompletion(nil) }
+            case .documentation(let text): documentCompletion(text)
+            case .scrollDocumentation(let lines): completionView?.documentation.scroll(lines: lines)
+            }
+            return
+        }
+        if case .zen(let zen) = notice {
+            showZen(currentLook.zenMode && zen.active ? zen : nil)
+            return
+        }
+        if case .open(let panel) = notice {
+            guard currentLook.pluginPanels.contains(panel) else { return }
+            switch panel {
+            case .undoHistory: toggleUndoHistory()
+            case .sourceControl: toggleSourceControl()
+            }
+            return
+        }
         if case .terminals(let drawer) = notice {
             editorView.showTerminals(currentLook.terminalDrawer ? drawer : TerminalDrawer())
             return
@@ -710,9 +749,100 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         layoutNotices()
     }
 
+    // MARK: - Completion
+
+    private func showCompletion(_ menu: CompletionMenu?) {
+        guard let menu, let container else {
+            completionView?.documentation.removeFromSuperview()
+            completionView?.removeFromSuperview()
+            completionView = nil
+            return
+        }
+        let view = completionView ?? CompletionView()
+        if completionView == nil {
+            view.choose = { [weak self, weak view] index in
+                guard let source = view?.shown?.source else { return }
+                self?.session.chooseCompletion(index, from: source)
+            }
+            view.scrolled = { [weak self] rows in self?.scrollCompletion(rows) }
+            container.addSubview(view)
+            container.addSubview(view.documentation)
+            completionView = view
+        }
+        view.show(menu, font: editorView.gridFont)
+        placeCompletion()
+    }
+
+    private func documentCompletion(_ text: String) {
+        guard let completionView else { return }
+        completionView.documentation.show(text)
+        placeCompletion()
+    }
+
+    private func placeCompletion() {
+        guard let container, let completionView, let menu = completionView.shown else { return }
+        var anchor = container.convert(
+            editorView.cellsRect(row: menu.row, column: menu.column, width: 1), from: editorView)
+        if menu.source == .neovim, let popup, popup.grid == -1,
+            let field = external?.commandLineAnchor(byte: popup.column)
+        {
+            anchor = field
+        }
+        let top = container.titleHeight
+        completionView.place(
+            at: anchor,
+            in: CGRect(x: 0, y: top, width: container.bounds.width, height: container.bounds.height - top))
+    }
+
+    /// The wheel over the menu: cmp's items come from Neovim, which already
+    /// sent all of its own.
+    private func scrollCompletion(_ rows: Int) {
+        guard let menu = completionView?.shown else { return }
+        if menu.source == .cmp { return session.scrollCompletion(by: rows) }
+        guard var popup else { return }
+        popup = popup.unselected
+        guard let scrolled = CompletionMenu(popup, row: menu.row, column: menu.column, first: menu.first + rows) else {
+            return
+        }
+        showCompletion(scrolled.selecting(self.popup?.selected))
+    }
+
+    private func showPopup(_ frame: Frame) {
+        let next = currentLook.completion ? frame.external.popup : nil
+        guard next != popup else { return }
+        popup = next
+        guard let next else {
+            if completionView?.shown?.source == .neovim { showCompletion(nil) }
+            return
+        }
+        let origin = frame.origin(ofGrid: next.grid)
+        let row = next.grid == -1 ? max(0, frame.height - 1) : origin.row + next.row
+        let previous = completionView?.shown
+        let first = previous?.source == .neovim && previous?.total == next.items.count ? previous?.first ?? 0 : 0
+        showCompletion(
+            CompletionMenu(next, row: row, column: max(0, origin.column + next.column), first: first))
+        documentCompletion(
+            next.items.indices.contains(next.selected) ? next.items[next.selected].info : "")
+    }
+
+    // MARK: - Zen mode
+
+    func toggleZen() { session.toggleZen() }
+
+    private func showZen(_ zen: ZenMode?) {
+        guard host?.zen != zen else { return }
+        host?.zen = zen
+        editorView.quiet = zen != nil
+        container?.quiet = zen != nil
+        for view in [problemBadge, blameLabel, progress] as [NSView] { view.alphaValue = zen == nil ? 1 : 0 }
+        window?.titleVisibility = zen == nil ? .visible : .hidden
+        if zen != nil { window?.makeFirstResponder(editorView) }
+    }
+
     private func layoutNotices() {
         guard let container else { return }
         external?.layout()
+        placeCompletion()
         if let keyHintsView {
             // Above Neovim's status line and command line, where which-key's
             // own popup sits.
@@ -2248,6 +2378,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             editorView.display(screen)
             // As drawn, so the command line has the editor's background too.
             external?.show(editorView.screen ?? screen, font: editorView.gridFont)
+            showPopup(screen.frame)
             if LaunchTrace.enabled {
                 LaunchTrace.mark("first screen")
                 editorView.displayIfNeeded()
@@ -2476,6 +2607,7 @@ final class WindowContainer: NSView {
             guard sidebar !== oldValue else { return }
             oldValue?.removeFromSuperview()
             if let sidebar { addSubview(sidebar, positioned: .above, relativeTo: host) }
+            sidebar?.isHidden = quiet
             needsLayout = true
         }
     }
@@ -2490,12 +2622,23 @@ final class WindowContainer: NSView {
             guard preview !== oldValue else { return }
             oldValue?.removeFromSuperview()
             if let preview { addSubview(preview, positioned: .above, relativeTo: host) }
+            preview?.isHidden = quiet
             needsLayout = true
         }
     }
 
     var previewWidth: CGFloat = 420 {
         didSet { if preview != nil { needsLayout = true } }
+    }
+
+    /// Zen mode: the sidebar and preview step aside, and come back after it.
+    var quiet = false {
+        didSet {
+            guard quiet != oldValue else { return }
+            sidebar?.isHidden = quiet
+            preview?.isHidden = quiet
+            needsLayout = true
+        }
     }
 
     /// The editor keeps at least this much, however wide the sidebar is set.
@@ -2507,10 +2650,11 @@ final class WindowContainer: NSView {
         let height = max(0, bounds.height - top)
         backdrop.frame = bounds
         titleBar.frame = CGRect(x: 0, y: 0, width: bounds.width, height: top)
-        let side = sidebar == nil ? 0 : max(0, min(sidebarWidth, bounds.width - Self.editorMinimum))
-        sidebar?.frame = CGRect(x: 0, y: top, width: side, height: height)
-        let right = preview == nil ? 0 : max(0, min(previewWidth, bounds.width - side - Self.editorMinimum))
-        preview?.frame = CGRect(x: bounds.width - right, y: top, width: right, height: height)
+        let side = sidebar == nil || quiet ? 0 : max(0, min(sidebarWidth, bounds.width - Self.editorMinimum))
+        // Hidden, they keep their size, so their contents are not squeezed.
+        if !quiet { sidebar?.frame = CGRect(x: 0, y: top, width: side, height: height) }
+        let right = preview == nil || quiet ? 0 : max(0, min(previewWidth, bounds.width - side - Self.editorMinimum))
+        if !quiet { preview?.frame = CGRect(x: bounds.width - right, y: top, width: right, height: height) }
         host.frame = CGRect(x: side, y: top, width: max(0, bounds.width - side - right), height: height)
         arrangeOverlays?()
     }

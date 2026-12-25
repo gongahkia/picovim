@@ -463,6 +463,13 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             languageCommands: preferences.nativeSurfaces.contains(.languageCommands),
             folding: preferences.nativeSurfaces.contains(.folding),
             folderList: preferences.nativeSurfaces.contains(.folderList),
+            completion: preferences.nativeSurfaces.contains(.completion),
+            markdownOutline: preferences.nativeSurfaces.contains(.markdownOutline),
+            zenMode: preferences.nativeSurfaces.contains(.zenMode),
+            pluginPanels: preferences.nativeSurfaces.contains(.pluginCommands)
+                ? Set(
+                    [(NativePanel.undoHistory, NativeSurface.undoHistory), (.sourceControl, .sourceControl)]
+                        .filter { preferences.nativeSurfaces.contains($0.1) }.map(\.0)) : [],
             lightbulb: preferences.nativeSurfaces.contains(.lightbulb),
             stickyScope: preferences.nativeSurfaces.contains(.stickyScope),
             indentGuides: preferences.nativeSurfaces.contains(.indentGuides),
@@ -831,6 +838,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     @objc func showCallHierarchy(_ sender: Any?) { keyEditor { $0.toggleCallHierarchy() } }
     @objc func showCodeActions(_ sender: Any?) { keyEditor { $0.runLanguage(.codeAction) } }
     @objc func renameSymbol(_ sender: Any?) { keyEditor { $0.runLanguage(.rename) } }
+    @objc func toggleZenMode(_ sender: Any?) { keyEditor { $0.toggleZen() } }
     @objc func showSourceControl(_ sender: Any?) { keyEditor { $0.toggleSourceControl() } }
     @objc func showGoToFile(_ sender: Any?) { keyEditor { $0.toggleGoToFile() } }
     @objc func showFindInFiles(_ sender: Any?) { keyEditor { $0.showFindInFiles() } }
@@ -1152,6 +1160,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         item(view, "Actual Size", #selector(actualSize(_:)), "0", target: self)
         view.addItem(.separator())
         item(view, "Show Frame Times", #selector(toggleFrameTimes(_:)), "", target: self)
+        if surfaces.contains(.zenMode) {
+            item(view, "Zen Mode", #selector(toggleZenMode(_:)), "z", [.control, .command], target: self)
+        }
         item(view, "Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.control, .command])
         let window = menu("Window")
         window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")

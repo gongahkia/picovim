@@ -114,13 +114,15 @@ package final class WindowSession {
         guard phase == .running, let editor, editor.supportsExternalMessages else { return }
         let line = nativeCommandLine
         let messages = nativeMessages
+        let popup = nativeCompletion
         let previous = externalTask
         externalTask = Task { [weak self] in
             await previous?.value
             // Behind a startup prompt this times out; Neovim keeps its own.
-            guard let taken = try? await editor.watchMessageTakeover(enabled: line || messages) else { return }
+            guard let taken = try? await editor.watchMessageTakeover(enabled: line || messages || popup) else { return }
             self?.messagesTaken = taken
-            try? await editor.setExternal(commandLine: line && !taken, messages: messages && !taken)
+            try? await editor.setExternal(
+                commandLine: line && !taken, messages: messages && !taken, popup: popup && !taken)
         }
     }
 
@@ -269,6 +271,54 @@ package final class WindowSession {
             Task { try? await editor.watchFolders(enabled: native) }
         }
     }
+
+    /// Draws nvim-cmp's menu (`picovim_completion`) and Neovim's own
+    /// (`ext_popupmenu`) natively. Live.
+    package var nativeCompletion = false {
+        didSet {
+            guard nativeCompletion != oldValue else { return }
+            applyExternal()
+            guard phase == .running, let editor else { return }
+            let native = nativeCompletion
+            Task { try? await editor.watchCompletion(enabled: native) }
+        }
+    }
+
+    package func chooseCompletion(_ index: Int, from source: CompletionMenu.Source) {
+        guard phase == .running, let editor else { return }
+        Task { try? await editor.chooseCompletion(index, from: source) }
+    }
+
+    package func scrollCompletion(by rows: Int) {
+        guard phase == .running, let editor else { return }
+        Task { try? await editor.scrollCompletion(by: rows) }
+    }
+
+    /// Sends `picovim_zen` for the native Zen mode. Live.
+    package var nativeZen = false {
+        didSet {
+            guard nativeZen != oldValue, phase == .running, let editor else { return }
+            let native = nativeZen
+            Task { try? await editor.watchZen(enabled: native) }
+        }
+    }
+
+    package func toggleZen() {
+        guard phase == .running, let editor else { return }
+        Task { try? await editor.toggleZen() }
+    }
+
+    /// The panels plugins' commands open in place of their own. Live.
+    package var pluginPanels: Set<NativePanel> = [] {
+        didSet {
+            guard pluginPanels != oldValue, phase == .running, let editor else { return }
+            let panels = pluginPanels
+            Task { try? await editor.watchPluginCommands(panels) }
+        }
+    }
+
+    /// Whether `documentSymbols` falls back to a Markdown file's headings.
+    package var markdownOutline = false
 
     /// Moves to an entry of an Oil folder, and opens it if asked.
     package func chooseFolderEntry(window: Int, line: Int, open: Bool) {
@@ -561,7 +611,7 @@ package final class WindowSession {
             sendResizeIfNeeded()
             sendFocusIfNeeded()
             drainInput()
-            if nativeCommandLine || nativeMessages { applyExternal() }
+            if nativeCommandLine || nativeMessages || nativeCompletion { applyExternal() }
         }
     }
 
@@ -600,6 +650,9 @@ package final class WindowSession {
                 if self?.copyShine == true { try await editor.watchYanks(enabled: true) }
                 if self?.nativeFolds == true { try await editor.watchFolds(enabled: true) }
                 if self?.nativeFolders == true { try await editor.watchFolders(enabled: true) }
+                if self?.nativeCompletion == true { try await editor.watchCompletion(enabled: true) }
+                if self?.nativeZen == true { try await editor.watchZen(enabled: true) }
+                if let panels = self?.pluginPanels, !panels.isEmpty { try await editor.watchPluginCommands(panels) }
                 if self?.nativeLightbulb == true { try await editor.watchLightbulb(enabled: true) }
                 if self?.nativeScope == true { try await editor.watchScope(enabled: true) }
                 if self?.nativeIndentGuides == true { try await editor.watchIndentGuides(enabled: true) }
@@ -824,7 +877,9 @@ package final class WindowSession {
 
     package func documentSymbols() async -> SymbolResult {
         guard phase == .running, let editor else { return SymbolResult(error: "Neovim is not ready") }
-        do { return try await editor.documentSymbols() } catch { return SymbolResult(error: "\(error)") }
+        do { return try await editor.documentSymbols(markdown: markdownOutline) } catch {
+            return SymbolResult(error: "\(error)")
+        }
     }
 
     package func workspaceSymbols(_ query: String) async -> SymbolResult {

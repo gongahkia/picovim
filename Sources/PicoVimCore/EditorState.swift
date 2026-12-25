@@ -77,14 +77,14 @@ public struct EditorState: Sendable, Equatable {
           for _, w in ipairs(api.nvim_tabpage_list_wins(t)) do
             local pos = api.nvim_win_get_position(w)
             local config = api.nvim_win_get_config(w)
-            windows[#windows + 1] = { w, api.nvim_win_get_buf(w), pos[1], pos[2],
+            if not config.hide then windows[#windows + 1] = { w, api.nvim_win_get_buf(w), pos[1], pos[2],
                                     api.nvim_win_get_width(w), api.nvim_win_get_height(w),
-                                    config.relative ~= '' or config.external == true, vim.wo[w].winbar ~= '' }
+                                    config.relative ~= '' or config.external == true, vim.wo[w].winbar ~= '' } end
           end
           tabs[#tabs + 1] = { t, api.nvim_tabpage_get_win(t), windows }
         end
         return { api.nvim_get_current_tabpage(), tabs, buffers, vim.o.tabline ~= '', vim.o.columns, vim.o.lines,
-                 vim.fn.pumvisible() == 1, _G.__picovim_file_order or {} }
+                 vim.fn.pumvisible() == 1 and not _G.__picovim_popup, _G.__picovim_file_order or {} }
         """
 
     init(_ response: Value, reusing previous: [Buffer]? = nil) throws {

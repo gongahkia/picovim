@@ -116,6 +116,8 @@ While an nvim-dap session runs, a small bar at the top offers continue or pause,
 
 With per-window file strips (Tabs set to one strip per window), the current window's strip ends in **breadcrumbs**: the symbol path at the cursor, such as `Point › x`, kept current as you move. Click a part for a menu of the symbols beside it; choosing one jumps there. When space is short the outer parts shrink first. A window with its own `winbar`, as nvim-navic, barbecue and dropbar set, has no file strip and so no breadcrumbs. Breadcrumbs read symbols when you change buffer or pause editing outside Insert mode, never while you type.
 
+In a Markdown file without a language server, the Outline, Go to Symbol and breadcrumbs show its headings (**Markdown headings in Outline** in Settings ▸ Native UI).
+
 nvim-tree, Neo-tree and aerial keep working in the grid. Switch the sidebar off in **Settings ▸ Native UI** and ⌘B goes to your own mapping.
 
 ## Oil
@@ -315,6 +317,18 @@ On the first launch with no saved appearance, PicoVim reads Ghostty's configurat
 3. Recheck validity, modification and visibility after autocommands. Only request non-forced deletion of a still-clean, undisplayed target. Stop on any refusal, refresh from Neovim and surface the error. Never implement a per-split hidden-buffer list.
 
 Closing a window or quitting with unsaved changes asks first: **Save** (or **Save All**) writes the files, with a save dialog for one that has no name yet, **Quit Without Saving** (⌘D) discards the changes, and **Cancel** or a save that fails leaves everything open. Quitting asks for each window in turn. Typing `:q` still follows Neovim's own rules. The isolated test harness may explicitly discard its temporary buffers.
+
+## Completion menu
+
+nvim-cmp's menu shows as a native list beside the text: an icon for each kind, the letters you typed in bold and the selected item's documentation, formatted, alongside. Your sources, snippets and mappings still decide everything; a click accepts an item. Neovim's own completion menu, including Tab on the command line, looks the same. cmp's command-line menu and blink.cmp draw their own. **Completion menu** in Settings ▸ Native UI switches it off.
+
+## Zen mode
+
+⌃⌘Z (**View ▸ Zen Mode**) shows the current file alone and centred, without strips, sidebar, status bar or indicators. With zen-mode.nvim, `:ZenMode` opens the same view with the plugin's width and options, and twilight dims the rest if you use it. Close it the same way, with `:q`, or by going to another tab page; your splits come back as they were. **Zen mode** in Settings ▸ Native UI switches it off, and `:ZenMode` then opens the plugin's own windows.
+
+## Plugin commands
+
+Off by default. A key you mapped to a plugin's command opens the plugin, even where PicoVim has a panel for the same thing. With **Plugin commands open PicoVim's panels** on, `:UndotreeToggle` opens Undo History and `:Git` or `:G` without arguments opens Source Control, so your keys for them do too. `:Git` with arguments still goes to fugitive.
 
 ## V1 surface
 

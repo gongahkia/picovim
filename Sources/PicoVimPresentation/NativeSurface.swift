@@ -37,6 +37,10 @@ package enum NativeSurface: String, CaseIterable, Sendable {
     case fileStatus
     case folding
     case folderList
+    case completion
+    case markdownOutline
+    case zenMode
+    case pluginCommands
     case lightbulb
     case stickyScope
     case indentGuides
@@ -52,7 +56,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
     /// Surfaces that decorate the text or change how prompts are answered, so
     /// they start off.
     package static let optIn: Set<NativeSurface> = [
-        .dialogs, .stickyScope, .indentGuides, .colorPreviews, .diagnosticCallouts, .minimap,
+        .dialogs, .stickyScope, .indentGuides, .colorPreviews, .diagnosticCallouts, .minimap, .pluginCommands,
     ]
 
     package var title: String {
@@ -92,6 +96,10 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .fileStatus: "File status in file strips"
         case .folding: "Folding gutter"
         case .folderList: "Oil file list"
+        case .completion: "Completion menu"
+        case .markdownOutline: "Markdown headings in Outline"
+        case .zenMode: "Zen mode"
+        case .pluginCommands: "Plugin commands open PicoVim's panels"
         case .lightbulb: "Code-action lightbulb"
         case .stickyScope: "Sticky scope header"
         case .indentGuides: "Indent guides"
@@ -150,6 +158,14 @@ package enum NativeSurface: String, CaseIterable, Sendable {
             "which-key's list of the keys that can follow, drawn natively at the bottom of the window; click an entry to type it. which-key still reads every key, so Escape, Backspace and your own which-key settings work as before. Off: which-key's own popup."
         case .folderList:
             "Oil's folders as a native list with file icons and your Oil columns, and a spinner while one loads. Your keys still go to Oil; its text returns while you edit names, until you save. Off: Oil draws in the grid."
+        case .completion:
+            "nvim-cmp's menu and documentation, and Neovim's own completion menu, drawn natively beside the text; click an item to accept it. Your sources, snippets and mappings stay in charge. cmp's command-line menu and blink.cmp keep their own. Off: they draw in the grid."
+        case .markdownOutline:
+            "Without a language server, a Markdown file's headings fill the sidebar's Outline, Go to Symbol and breadcrumbs. Off: those stay empty for Markdown."
+        case .zenMode:
+            "⌃⌘Z, or :ZenMode with zen-mode.nvim, shows the current file alone and centred, with strips, sidebar and indicators hidden. The plugin's width, options and twilight still apply. Off: ⌃⌘Z goes to your mappings and :ZenMode opens its own windows."
+        case .pluginCommands:
+            ":UndotreeToggle opens Undo History, and :Git without arguments Source Control, so your own keys for them do too. Off, or with that panel off: the plugins open their own."
         case .folding:
             "Triangles beside every fold, from Tree-sitter, LSP, indent, markers or manual folds; click to fold or unfold, Option-click for the folds inside too. PicoVim sets 'foldcolumn' to 1 in windows with folds and draws its triangles there. Off, or where you set 'foldcolumn' or 'statuscolumn' yourself (statuscol.nvim): Neovim's own column."
         case .minimap:

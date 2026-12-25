@@ -15,6 +15,8 @@ final class CommandLineView: NSView {
     private var text = NSAttributedString()
     private var block: [NSAttributedString] = []
     private var caret = 0
+    /// The typed text, and where it starts in `text`.
+    private var typed = (text: "", start: 0)
     private var font = NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
     private var caretColor = NSColor.labelColor
 
@@ -106,6 +108,7 @@ final class CommandLineView: NSView {
         if content.length == 0 { content = NSMutableAttributedString(string: "", attributes: normal) }
         out.append(content)
         text = out
+        typed = (line.text, before)
         caret = before + (String(line.text.prefix(line.cursorCharacters)) as NSString).length
         block = lines.suffix(8).map { render($0) }
         kind.stringValue = label
@@ -127,23 +130,36 @@ final class CommandLineView: NSView {
     /// The height this view wants for its line and any context block.
     var preferredHeight: CGFloat { max(Self.height, CGFloat(rows) * lineHeight + 18) }
 
+    private var caretX: CGFloat { x(of: caret) }
+    private func x(of index: Int) -> CGFloat {
+        text.attributedSubstring(from: NSRange(location: 0, length: min(index, text.length))).size().width
+    }
+    private var textLeft: CGFloat { 16 + labelWidth }
+    /// How far a long line is scrolled so the caret stays visible.
+    private var shift: CGFloat { max(0, caretX - (bounds.width - textLeft - 16) + 12) }
+
+    /// Where the typed text's byte `offset` is, for a menu below the field.
+    func anchor(byte offset: Int) -> CGRect {
+        let before = String(decoding: typed.text.utf8.prefix(max(0, offset)), as: UTF8.self) as NSString
+        let x = textLeft - shift + x(of: typed.start + before.length)
+        return CGRect(x: min(max(textLeft, x), bounds.width - 16), y: 0, width: 1, height: bounds.height)
+    }
+
     override func layout() {
         super.layout()
         kind.frame = CGRect(x: 8, y: bounds.height - 9 - lineHeight + 3, width: labelWidth - 8, height: 16)
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let left = 16 + labelWidth
+        let left = textLeft
         var y: CGFloat = 9
         for line in block {
             line.draw(at: CGPoint(x: left, y: y))
             y += lineHeight
         }
-        // Scroll a long line so the caret stays visible.
         let room = bounds.width - left - 16
-        let prefix = text.attributedSubstring(from: NSRange(location: 0, length: min(caret, text.length)))
-        let caretX = prefix.size().width
-        let shift = max(0, caretX - room + 12)
+        let caretX = caretX
+        let shift = shift
         NSGraphicsContext.current?.saveGraphicsState()
         NSBezierPath(rect: CGRect(x: left, y: y - 2, width: room, height: lineHeight + 4)).addClip()
         text.draw(at: CGPoint(x: left - shift, y: y))

@@ -102,6 +102,8 @@ public struct ExternalScreen: Sendable, Equatable {
     /// The last `:messages` listing, and a revision that bumps when it is asked for.
     public internal(set) var history: [ExternalMessage] = []
     public internal(set) var historyRevision = 0
+    /// Neovim's own completion menu, while PicoVim draws it.
+    public internal(set) var popup: NeovimPopup?
 
     public init() {}
 
@@ -186,6 +188,20 @@ public struct ExternalScreen: Sendable, Equatable {
             historyRevision += 1
         case "msg_history_clear":
             history = []
+        case "popupmenu_show":
+            let args = try tuple.elements(5)
+            popup = NeovimPopup(
+                items: try args[0].elements().prefix(5_000).map { item in
+                    let parts = try item.elements(4)
+                    return .init(
+                        word: String(try parts[0].text.prefix(1_000)), kind: try parts[1].text,
+                        menu: String(try parts[2].text.prefix(1_000)), info: String(try parts[3].text.prefix(20_000)))
+                }, selected: try args[1].number, row: try args[2].number, column: try args[3].number,
+                grid: try args[4].number)
+        case "popupmenu_select":
+            popup?.selected = try tuple.elements(1)[0].number
+        case "popupmenu_hide":
+            popup = nil
         default:
             return false
         }
@@ -201,8 +217,17 @@ extension NeovimSession {
 
     /// Takes Neovim's command line (`ext_cmdline`) and, with `messages`, its
     /// messages and prompts too (`ext_messages`, which implies the command line).
-    package func setExternal(commandLine: Bool, messages: Bool) async throws {
+    /// `popup` takes Neovim's own completion menu (`ext_popupmenu`).
+    package func setExternal(commandLine: Bool, messages: Bool, popup: Bool = false) async throws {
         guard supportsExternalMessages else { return }
+        if capabilities.uiOptions.contains("ext_popupmenu") {
+            try await rpc.call("nvim_ui_set_option", [.string("ext_popupmenu"), .bool(popup)])
+            // Then the menu lies over no cells: `EditorState` and `covers()`.
+            try await rpc.call("nvim_exec_lua", [.string("_G.__picovim_popup = ..."), .array([.bool(popup)])])
+            if popup {
+                try await rpc.call("nvim_ui_pum_set_height", [.int(CompletionMenu.rows)])
+            }
+        }
         try await rpc.call("nvim_ui_set_option", [.string("ext_messages"), .bool(messages)])
         try await rpc.call("nvim_ui_set_option", [.string("ext_cmdline"), .bool(commandLine || messages)])
     }

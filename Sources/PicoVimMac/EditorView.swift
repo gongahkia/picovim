@@ -427,6 +427,15 @@ package final class EditorView: NSView {
 
     /// Shows a minimap beside each listed window, keeping the buffer shapes
     /// received before; an empty snapshot clears them.
+    /// Zen mode: no scrollbars or minimap.
+    package var quiet = false {
+        didSet {
+            guard quiet != oldValue else { return }
+            placeScrollbars()
+            placeMinimaps()
+        }
+    }
+
     package func showMinimap(_ snapshot: MinimapSnapshot) {
         for (buffer, shape) in snapshot.shapes { minimapShapes[buffer] = shape }
         if snapshot.windows.isEmpty, snapshot.shapes.isEmpty { minimapShapes = [:] }
@@ -438,7 +447,7 @@ package final class EditorView: NSView {
     package var minimapViewsShown: [Int: NSView] { minimapViews.filter { !$0.value.isHidden } }
 
     private func placeMinimaps() {
-        let wanted = Set(minimapState.windows.map(\.window))
+        let wanted = Set(quiet ? [] : minimapState.windows.map(\.window))
         for (id, view) in minimapViews where !wanted.contains(id) {
             view.removeFromSuperview()
             minimapViews[id] = nil
@@ -449,7 +458,7 @@ package final class EditorView: NSView {
             srgbRed: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
             blue: CGFloat(rgb & 255) / 255, alpha: 1)
         let floats = screen.frame.layers.filter(\.floating)
-        for state in minimapState.windows {
+        for state in quiet ? [] : minimapState.windows {
             let view = minimapViews[state.window] ?? MinimapView()
             if view.superview == nil {
                 addSubview(view)
@@ -973,6 +982,23 @@ package final class EditorView: NSView {
         return rect.offsetBy(dx: 0, dy: offset)
     }
 
+    /// This view's frame in `bounds` for Zen mode's size, on whole points.
+    package func centered(_ zen: ZenMode, in bounds: CGRect) -> CGRect {
+        let cell = renderer.geometry.cell
+        let whole = renderer.geometry.grid(for: bounds.size)
+        // What the grid leaves over: the padding and a part of a cell.
+        let columns = ZenMode.cells(zen.width, of: whole.columns)
+        let rows = ZenMode.cells(zen.height, of: whole.rows)
+        let width =
+            columns == whole.columns
+            ? bounds.width : min(bounds.width, ceil(bounds.width - CGFloat(whole.columns - columns) * cell.width))
+        let height =
+            rows == whole.rows
+            ? bounds.height : min(bounds.height, ceil(bounds.height - CGFloat(whole.rows - rows) * cell.height))
+        return CGRect(
+            x: floor((bounds.width - width) / 2), y: floor((bounds.height - height) / 2), width: width, height: height)
+    }
+
     /// One cell's size and the grid's font, for a native field drawn over text.
     package var cellSize: CGSize { renderer.geometry.cell }
     package var gridFont: NSFont { renderer.baseFont }
@@ -1212,7 +1238,7 @@ package final class EditorView: NSView {
     }
 
     private func placeScrollbars() {
-        let states = effectiveScrollStates()
+        let states = quiet ? [] : effectiveScrollStates()
         let wanted = Set(states.map(\.state.window))
         for (id, view) in scrollbars where !wanted.contains(id) {
             view.removeFromSuperview()

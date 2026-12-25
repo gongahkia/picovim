@@ -46,6 +46,12 @@ package enum EditorNotice: Equatable, Sendable {
     case lightbulb(Lightbulb?)
     /// which-key's list while its popup is open; empty items when it closes.
     case keyHints(KeyHints)
+    /// nvim-cmp's menu opened, changed or closed.
+    case completion(CompletionEvent)
+    /// Zen mode started or ended.
+    case zen(ZenMode)
+    /// A plugin's command asked for one of PicoVim's own panels.
+    case open(NativePanel)
     /// noice or Neovim's ui2 took the command line and messages.
     case messagesTaken
 
@@ -121,6 +127,14 @@ package enum EditorNotice: Equatable, Sendable {
             self = .folds(FoldSnapshot(info))
         case "picovim_folders":
             self = .folders(FolderSnapshot(info))
+        case "picovim_completion":
+            guard let event = CompletionEvent(info) else { return nil }
+            self = .completion(event)
+        case "picovim_zen":
+            self = .zen(ZenMode(info))
+        case "picovim_open":
+            guard let panel = NativePanel(rawValue: text("panel")) else { return nil }
+            self = .open(panel)
         case "picovim_yank":
             self = .yank(YankSnapshot(info))
         case "picovim_terminals":

@@ -35,6 +35,12 @@ final class ExternalScreenPresenter {
         self.container = container
     }
 
+    /// Where a byte of the native command line is in the window, while it shows.
+    func commandLineAnchor(byte offset: Int) -> CGRect? {
+        guard let container, commandLine.superview != nil else { return nil }
+        return container.convert(commandLine.anchor(byte: offset), from: commandLine)
+    }
+
     /// The number of lines past which output opens in a panel.
     static let toastLines = 4
 

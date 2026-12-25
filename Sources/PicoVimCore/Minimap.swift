@@ -206,7 +206,7 @@ extension NeovimSession {
             end
           end
           local pum = fn.pum_getpos()
-          if pum and pum.row then
+          if pum and pum.row and not _G.__picovim_popup then
             covers[#covers + 1] = { pum.row, pum.col, pum.width + (pum.scrollbar and 1 or 0), pum.height }
           end
           local payload = { windows = windows, shapes = shapes, covers = covers }

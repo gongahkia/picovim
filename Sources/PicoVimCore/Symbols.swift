@@ -64,8 +64,9 @@ package struct SymbolResult: Equatable, Sendable {
 
 extension NeovimSession {
     /// The current buffer's outline, through `textDocument/documentSymbol`.
-    package func documentSymbols(limit: Int = 5000) async throws -> SymbolResult {
-        try await symbols("document", query: "", limit: limit)
+    /// With `markdown`, a Markdown file no server outlines gives its headings.
+    package func documentSymbols(limit: Int = 5000, markdown: Bool = false) async throws -> SymbolResult {
+        try await symbols("document", query: "", limit: limit, markdown: markdown)
     }
 
     /// Symbols across the project matching `query`, through `workspace/symbol`.
@@ -86,9 +87,15 @@ extension NeovimSession {
         return ""
     }
 
-    private func symbols(_ scope: String, query: String, limit: Int) async throws -> SymbolResult {
+    private func symbols(_ scope: String, query: String, limit: Int, markdown: Bool = false) async throws
+        -> SymbolResult
+    {
         let reply = try await rpc.call(
-            "nvim_exec_lua", [.string(Self.symbolScript), .array([.string(scope), .string(query), .int(limit)])])
+            "nvim_exec_lua",
+            [
+                .string(Self.symbolScript),
+                .array([.string(scope), .string(query), .int(limit), .bool(markdown)]),
+            ])
         guard case .map(let info) = reply else { throw NeovimError.malformed("symbols") }
         var result = SymbolResult()
         if case .string(let error)? = info["error"] { result.error = error }
@@ -114,7 +121,7 @@ extension NeovimSession {
     }
 
     private static let symbolScript = #"""
-        local scope, query, limit = ...
+        local scope, query, limit, markdown = ...
         local api = vim.api
         if api.nvim_win_get_config(0).relative ~= '' then pcall(vim.cmd, 'wincmd p') end
         local buffer = api.nvim_get_current_buf()
@@ -124,6 +131,58 @@ extension NeovimSession {
           local ok, yes = pcall(function() return client:supports_method(method) end)
           if not ok then ok, yes = pcall(client.supports_method, method) end
           if ok and yes then supported = true end
+        end
+        local kinds = { markdown = true, ['markdown.mdx'] = true, mdx = true, quarto = true, rmd = true, vimwiki = true }
+        if not supported and markdown and scope == 'document' and kinds[vim.bo[buffer].filetype] then
+          local lines = api.nvim_buf_get_lines(buffer, 0, -1, false)
+          local uri, items, open, fence = vim.uri_from_bufnr(buffer), {}, {}, nil
+          local path = vim.fn.fnamemodify(api.nvim_buf_get_name(buffer), ':~:.')
+          local first = 1
+          if lines[1] == '---' then  -- front matter
+            for index = 2, #lines do
+              if lines[index] == '---' or lines[index] == '...' then first = index + 1 break end
+            end
+          end
+          local function close(level, line)
+            while #open > 0 and open[#open].level >= level do table.remove(open).item.last = line end
+          end
+          local function add(level, title, index, column)
+            if #items >= limit then return end
+            close(level, index - 2)
+            title = vim.trim(title)
+            local container = open[#open]
+            local item = { name = title ~= '' and title or '(empty heading)', detail = '', kind = 15,
+              container = container and container.item.name or '', depth = #open, uri = uri, path = path,
+              line = index - 1, character = column, encoding = 'utf-8', first = index - 1, last = #lines - 1 }
+            items[#items + 1] = item
+            open[#open + 1] = { level = level, item = item }
+          end
+          for index = first, #lines do
+            local line = lines[index]
+            local mark = line:match('^ ? ? ?(```+)[^`]*$') or line:match('^ ? ? ?(~~~+)')
+            if fence then
+              if mark and mark:sub(1, 1) == fence:sub(1, 1) and #mark >= #fence
+                and line:match('^%s*[`~]+%s*$') then fence = nil end
+            elseif mark then
+              fence = mark
+            else
+              local marks, title = line:match('^ ? ? ?(#+)%s+(.*)$')
+              if not marks then marks, title = line:match('^ ? ? ?(#+)%s*$'), '' end
+              if marks and #marks <= 6 then
+                add(#marks, (title:gsub('%s+#+%s*$', ''):gsub('^#+%s*$', '')), index, 0)
+              else
+                -- Setext: a paragraph line underlined with = or -.
+                local under = line:match('^ ? ? ?(=+)%s*$') or line:match('^ ? ? ?(%-+)%s*$')
+                local text = index > first and lines[index - 1] or ''
+                if under and text:match('%S') and not text:match('^    ') and not text:match('^%s*[#>|]')
+                  and not text:match('^%s*[-*+]%s') and not text:match('^%s*%d+[.)]%s')
+                  and not text:match('^%s*[-=_*`~]+%s*$') then
+                  add(under:sub(1, 1) == '=' and 1 or 2, text, index - 1, 0)
+                end
+              end
+            end
+          end
+          return { items = items, truncated = #items >= limit }
         end
         if not supported then
           return { error = 'No language server attached to this buffer offers '

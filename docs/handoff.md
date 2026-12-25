@@ -43,6 +43,15 @@ The historical M2B checkpoint predates M3–M5 and passed 58 portable tests. Its
 
 ## Session record
 
+### 25 December 2026 · completion menu, Markdown outline, Zen mode
+
+At the owner's request, items 38 to 41 of the [running to-do](native-ui.md#running-to-do-17-december-2026), each with its switch.
+- `Completion.swift`, `ZenMode.swift` and `PluginCommands.swift` wrap the plugins' own functions once they load (`PluginHooks.swift`) and put them back when switched off.
+- Code blocks and quotes alone in a narrow panel wrapped one letter per line. `MarkdownRenderer` now gives their boxes a full width.
+- **Checked:** 421 tests pass in both modes, and nine pinned-plugin scenarios pass with native and composed UI. Off-screen pictures with the owner's configuration look right for each surface.
+- **Not checked:** a focused window, clicks on the menu and typing by hand. Drawing the whole menu into an off-screen picture took 17 ms, 1.7 ms of it the list itself; on-screen cost is not measured. nvim-cmp calls a deprecated Neovim function when it opens documentation, so Neovim shows its notice once; that is cmp's own.
+- **Next action:** the owner tries the new items in [manual checks](manual-checks.md). Not installed or pushed.
+
 ### 23 December 2026 · native by default, see-through Settings, fonts at once
 
 The owner is using the app daily and asked for these.
@@ -328,7 +337,7 @@ The owner chose the "p" with a block cursor as the app icon and asked for colour
 
 ## Left to do · 23 December 2026
 
-Built: to-do items 3 to 37 of the [running to-do](native-ui.md#running-to-do-17-december-2026). Item 12 covers Telescope and Snacks; fzf-lua keeps its results inside the fzf process, so it stays terminal-drawn.
+Built: to-do items 3 to 41 of the [running to-do](native-ui.md#running-to-do-17-december-2026). Item 12 covers Telescope and Snacks; fzf-lua keeps its results inside the fzf process, so it stays terminal-drawn.
 
 **Next, in order.**
 

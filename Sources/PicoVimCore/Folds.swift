@@ -169,7 +169,7 @@ extension NeovimSession {
             end
           end
           local menu = vim.fn.pum_getpos()
-          if menu.row then
+          if menu.row and not _G.__picovim_popup then
             -- The menu pads its text with a column on each side.
             result[#result + 1] = { menu.row, menu.col - 1, menu.width + 2, menu.height }
           end

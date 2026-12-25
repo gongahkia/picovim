@@ -18,6 +18,14 @@ Added 25 December 2026. **The owner has not run any of these.** They cover the n
 - [ ] **Launch from the Dock, twice.** The first launch after installing may be slow; the second should be quick.
 - [ ] **Tall split.** Put a tall split beside two stacked ones and scroll the tall one: no ghost text, and an even background.
 
+These need a build newer than `7295e3d`, not installed as of 25 December:
+
+- [ ] **Completion menu.** Type in a Lua or Swift file with your language server: a native list appears beside the text, with documentation at its side. Try your own keys (C-Space, C-u, C-d, Return), a LuaSnip snippet, and a click on an item. Typing should feel no slower.
+- [ ] **Command-line completion.** Type `:set` and press Tab: the native list lines up with the word.
+- [ ] **Markdown Outline.** Open a README and press ⌘B, then Outline: its headings are listed, and Return jumps to one.
+- [ ] **Zen mode.** With two splits open, press your `:ZenMode` key, then ⌃⌘Z. The file is centred and alone; leaving brings back the splits and sidebar.
+- [ ] **Plugin commands.** Turn on Settings ▸ Native UI ▸ Plugin commands open PicoVim's panels. Your undotree key opens Undo History and your `:Git` key Source Control. Off again, they open the plugins.
+
 ## Launching and everyday editing
 
 - [ ] **Hold a key.** Hold `j` in Normal mode. The cursor keeps moving, with no accent pop-up. In Insert mode, holding a letter repeats it. Turning off "Hold a key to repeat it" in Settings brings the accent menu back.

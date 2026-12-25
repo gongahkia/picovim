@@ -18,7 +18,7 @@ These keep working as usual; PicoVim adds a native view of the same state, and e
 | trouble.nvim | Tested | A **Trouble** section in **Problems** with your own Trouble modes | `:Trouble` still opens as usual |
 | todo-comments.nvim | Tested | Its keywords and colours in **Problems ▸ TODOs** | Without it, TODOs uses the common keywords |
 | gitsigns.nvim | Tested | **Source Control** diffs through gitsigns, change marks on the **scrollbar** with Stage and Reset | Line blame steps aside when gitsigns' `current_line_blame` is on |
-| vim-fugitive, diffview.nvim, lazygit.nvim | Tested | **Source Control** (⌃⌘G) next to them: changed files, stage, unstage, a commit composer with Amend, history | They keep their own commands |
+| vim-fugitive, diffview.nvim, lazygit.nvim | Tested | **Source Control** (⌃⌘G) next to them: changed files, stage, unstage, a commit composer with Amend, history | They keep their own commands; bare `:Git` can open Source Control instead |
 | nvim-dap, nvim-dap-ui | Tested | A **debug toolbar** while a session runs, and **Variables and Call Stack** (⇧⌘Y) | dap-ui's panels still open in the grid |
 | neotest | Tested | **Tests** (⌃⌘T): every test with its result; run, stop, output and go to a test | neotest finds and runs the tests; a test shows its result once its file is open |
 | conform.nvim | Tested | **Format Document** (⌥⇧⌘F) calls conform's `format()` | Without conform, the language server formats |
@@ -57,10 +57,10 @@ The native Markdown preview opens only when you ask (⇧⌘V), in its own panel,
 These run unchanged, with no native surface involved. Each is tested.
 
 - **Finding:** fzf-lua (it runs the `fzf` program in a terminal, so its results never reach PicoVim for a native panel), flash.nvim
-- **Completion and snippets:** nvim-cmp, blink.cmp, LuaSnip with friendly-snippets (the completion menu stays Neovim's own, so every completion plugin keeps working)
+- **Completion and snippets:** nvim-cmp, blink.cmp, LuaSnip with friendly-snippets (nvim-cmp's menu is drawn natively, with its sources and mappings unchanged; blink.cmp draws its own)
 - **Editing:** nvim-autopairs, Comment.nvim, nvim-treesitter
 - **Looks:** catppuccin, tokyonight, kanagawa, gruvbox, rose-pine, nord, transparent.nvim
-- **Everything else tested:** zen-mode, twilight, undotree, vim-markdown
+- **Everything else tested:** zen-mode (drawn by PicoVim's **Zen mode** while that is on), twilight, undotree (`:UndotreeToggle` can open **Undo History**), vim-markdown
 
 ## Native surfaces without a plugin
 
