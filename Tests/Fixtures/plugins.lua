@@ -24,7 +24,7 @@ local function git(args)
   fn.system(vim.list_extend(cmd, args))
   assert(vim.v.shell_error == 0, 'fixture git failed')
 end
-if ({gitsigns=1, telescope=1, telescopepicker=1, snackspicker=1, fugitive=1, diffview=1, gitblame=1, gitsignsblame=1, gitgutter=1, minidiff=1, fugitiveblame=1})[scenario] then
+if ({gitsigns=1, telescope=1, telescopepicker=1, snackspicker=1, fugitive=1, diffview=1, gitblame=1, gitsignsblame=1, gitgutter=1, minidiff=1})[scenario] then
   git({'init', '-q'})
   git({'add', 'alpha.lua', 'zeta.lua'})
   git({'commit', '-qm', 'Disposable fixture'})
@@ -268,6 +268,28 @@ end
 function setup.harpoon()
   load('plenary.nvim', 'harpoon')
   require('harpoon'):setup()
+end
+
+function setup.avante()
+  -- Never asked anything, so the key is never sent; without one it prompts.
+  vim.env.ANTHROPIC_API_KEY = 'unused'
+  load('nui.nvim', 'plenary.nvim', 'avante.nvim')
+  vim.g.avante_loaded = 1 -- set up by the test, once Neovim has started
+  -- Its compiled library, needed only to ask something.
+  for _, name in ipairs({ 'avante_templates', 'avante_tokenizers', 'avante_repo_map', 'avante_html2md', 'avante_llm' }) do
+    package.preload[name] = function() return setmetatable({}, { __index = function() return function() return {} end end }) end
+  end
+end
+
+function setup.coc()
+  local home = fn.stdpath('data') .. '/coc'
+  fn.mkdir(home, 'p')
+  fn.writefile({ vim.json.encode({ ['suggest.noselect'] = false, ['suggest.minTriggerInputLength'] = 2 }) },
+    home .. '/coc-settings.json')
+  vim.g.coc_config_home, vim.g.coc_data_home, vim.g.coc_disable_startup_warning = home, home, 1
+  vim.opt.updatetime = 100
+  load('coc.nvim')
+  vim.cmd('runtime plugin/coc.vim')
 end
 
 function setup.harpoon1()

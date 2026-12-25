@@ -44,7 +44,7 @@ enum TreePlugin: String, CaseIterable, Sendable {
     }
 }
 
-private func nextFolders(
+func nextFolders(
     in notices: AsyncStream<EditorNotice>, _ name: String, _ matches: @Sendable (FolderSnapshot) -> Bool
 ) async throws -> FolderSnapshot {
     let deadline = Date().addingTimeInterval(15)

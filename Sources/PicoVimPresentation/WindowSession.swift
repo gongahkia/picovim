@@ -264,12 +264,14 @@ package final class WindowSession {
     }
 
     /// Sends `picovim_folders` for Oil's native list. Live.
-    package var nativeFolders = false {
-        didSet {
-            guard nativeFolders != oldValue, phase == .running, let editor else { return }
-            let native = nativeFolders
-            Task { try? await editor.watchFolders(enabled: native) }
-        }
+    package var nativeFolders = false { didSet { if nativeFolders != oldValue { watchFolders() } } }
+    /// With them, AI chats as formatted text. Live.
+    package var nativeChats = false { didSet { if nativeChats != oldValue { watchFolders() } } }
+
+    private func watchFolders() {
+        guard phase == .running, let editor else { return }
+        let (folders, chats) = (nativeFolders, nativeChats)
+        Task { try? await editor.watchFolders(enabled: folders, chats: chats) }
     }
 
     /// Draws nvim-cmp's menu (`picovim_completion`) and Neovim's own
@@ -662,7 +664,9 @@ package final class WindowSession {
                 if self?.nativeScrollbars == true { try await editor.watchScrollbars(enabled: true) }
                 if self?.copyShine == true { try await editor.watchYanks(enabled: true) }
                 if self?.nativeFolds == true { try await editor.watchFolds(enabled: true) }
-                if self?.nativeFolders == true { try await editor.watchFolders(enabled: true) }
+                if let self, self.nativeFolders || self.nativeChats {
+                    try await editor.watchFolders(enabled: self.nativeFolders, chats: self.nativeChats)
+                }
                 if self?.nativeCompletion == true { try await editor.watchCompletion(enabled: true) }
                 if self?.nativeZen == true { try await editor.watchZen(enabled: true) }
                 if let panels = self?.pluginPanels, !panels.isEmpty { try await editor.watchPluginCommands(panels) }

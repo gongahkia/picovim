@@ -463,6 +463,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             languageCommands: preferences.nativeSurfaces.contains(.languageCommands),
             folding: preferences.nativeSurfaces.contains(.folding),
             folderList: preferences.nativeSurfaces.contains(.folderList),
+            chats: preferences.nativeSurfaces.contains(.chats),
             completion: preferences.nativeSurfaces.contains(.completion),
             markdownOutline: preferences.nativeSurfaces.contains(.markdownOutline),
             zenMode: preferences.nativeSurfaces.contains(.zenMode),

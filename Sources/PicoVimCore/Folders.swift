@@ -1,6 +1,6 @@
 /// One window whose lines a plugin wrote as a list: a folder in oil.nvim, a
 /// file tree (NERDTree, nvim-tree, neo-tree) or fugitive's blame, to draw as
-/// native rows exactly over those lines. Rows and columns are grid cells, 0-based.
+/// native rows exactly over those lines; or an AI chat, to draw as formatted Markdown. Rows and columns are grid cells, 0-based.
 package struct FolderWindow: Equatable, Sendable {
     package struct Entry: Equatable, Sendable {
         package let name: String
@@ -49,10 +49,13 @@ package struct FolderWindow: Equatable, Sendable {
     package let cursor: Int
     package let current: Bool
     package let entries: [Entry]
+    /// An AI chat's Markdown, in place of entries.
+    package let chat: String?
 
     package init(
         window: Int, row: Int, column: Int, width: Int, height: Int, path: String, loading: Bool = false,
-        top: Int = 1, cursor: Int = 1, current: Bool = true, entries: [Entry] = []
+        top: Int = 1, cursor: Int = 1, current: Bool = true, entries: [Entry] = [],
+        chat: String? = nil
     ) {
         self.window = window
         self.row = row
@@ -65,6 +68,7 @@ package struct FolderWindow: Equatable, Sendable {
         self.cursor = cursor
         self.current = current
         self.entries = entries
+        self.chat = chat
     }
 
     init?(_ value: Value) {
@@ -96,7 +100,7 @@ package struct FolderWindow: Equatable, Sendable {
             window: window, row: row, column: column, width: width, height: height,
             path: (try? fields["path"]?.text) ?? "", loading: fields["loading"] == .bool(true),
             top: number("top") ?? 1, cursor: number("cursor") ?? 1, current: fields["current"] == .bool(true),
-            entries: entries)
+            entries: entries, chat: try? fields["chat"]?.text)
     }
 }
 
@@ -123,9 +127,16 @@ extension NeovimSession {
     /// for 200 ms (when Oil draws its own bar). A folder being edited, in
     /// Insert or Visual mode or with unsaved changes, is left out so Oil's
     /// text shows. The plugins' buffers and options are only read.
-    package func watchFolders(enabled: Bool) async throws {
+    ///
+    /// With `chats`, it also sends the Markdown of an avante.nvim, codecompanion.nvim
+    /// or CopilotChat.nvim conversation while the cursor is in another window.
+    package func watchFolders(enabled: Bool, chats: Bool = false) async throws {
         try await rpc.call(
-            "nvim_exec_lua", [.string(Self.folderScript), .array([.int(capabilities.channel), .bool(enabled)])])
+            "nvim_exec_lua",
+            [
+                .string(Self.folderScript),
+                .array([.int(capabilities.channel), .bool(enabled), .bool(chats)]),
+            ])
     }
 
     /// Moves the cursor to an entry and, if asked, opens it as Oil's own
@@ -141,6 +152,9 @@ extension NeovimSession {
                     if not api.nvim_win_is_valid(window) then return end
                     local buffer = api.nvim_win_get_buf(window)
                     local kind = vim.bo[buffer].filetype
+                    if vim.tbl_contains({ 'markdown.Avante', 'codecompanion', 'copilot-chat' }, kind) then
+                      return api.nvim_set_current_win(window)
+                    end
                     local known = { oil = true, nerdtree = true, NvimTree = true, ['neo-tree'] = true, fugitiveblame = true }
                     if not known[kind] or line < 1 or line > api.nvim_buf_line_count(buffer) then return end
                     api.nvim_set_current_win(window)
@@ -154,7 +168,8 @@ extension NeovimSession {
     }
 
     private static let folderScript = #"""
-        local channel, enabled = ...
+        local channel, lists, chats = ...
+        local enabled = lists or chats
         local api = vim.api
         local group = api.nvim_create_augroup('PicoVimFolders' .. channel, { clear = true })
         local key = '__picovim_folders_' .. channel
@@ -332,8 +347,31 @@ extension NeovimSession {
           }
         end
 
+        -- An AI chat being read from another window: its last lines, which
+        -- are Markdown. With the cursor in it, its own text and keys.
+        local chat_types = { ['markdown.Avante'] = true, codecompanion = true, ['copilot-chat'] = true }
+        local function read_chat(window, buffer)
+          if window == api.nvim_get_current_win() then return nil end
+          local info = vim.fn.getwininfo(window)[1]
+          local tick, known = api.nvim_buf_get_changedtick(buffer), read_rows[buffer]
+          if not known or known.tick ~= tick then
+            local count = api.nvim_buf_line_count(buffer)
+            local text = table.concat(api.nvim_buf_get_lines(buffer, math.max(0, count - 3000), -1, false), '\n')
+            known = { tick = tick, text = text }
+            read_rows[buffer] = known
+          end
+          if vim.trim(known.text) == '' then return nil end
+          return {
+            window = window, row = info.winrow - 1 + info.winbar, column = info.wincol - 1, width = info.width,
+            height = info.height, path = vim.bo[buffer].filetype, current = false, chat = known.text,
+            cursor = api.nvim_win_get_cursor(window)[1],
+          }
+        end
+
         local function read(window)
           local buffer = api.nvim_win_get_buf(window)
+          if chat_types[vim.bo[buffer].filetype] then return chats and read_chat(window, buffer) or nil end
+          if not lists then return nil end
           local reader = readers[vim.bo[buffer].filetype]
           if reader then return read_list(window, buffer, reader) end
           if vim.bo[buffer].filetype ~= 'oil' and not api.nvim_buf_get_name(buffer):match('^oil[%w%-]*://') then

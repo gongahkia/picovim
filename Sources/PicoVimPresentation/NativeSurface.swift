@@ -37,6 +37,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
     case fileStatus
     case folding
     case folderList
+    case chats
     case completion
     case markdownOutline
     case zenMode
@@ -98,6 +99,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .fileStatus: "File status in file strips"
         case .folding: "Folding gutter"
         case .folderList: "File lists and trees"
+        case .chats: "AI chats"
         case .completion: "Completion menu"
         case .markdownOutline: "Markdown headings in Outline"
         case .zenMode: "Zen mode"
@@ -161,10 +163,12 @@ package enum NativeSurface: String, CaseIterable, Sendable {
             "lazy.nvim, vim-plug, vim.pack and mason in one panel (⇧⌘X). Off: use :Lazy, :PlugStatus and :Mason."
         case .keyHints:
             "which-key's list of the keys that can follow, drawn natively at the bottom of the window; click an entry to type it. which-key still reads every key, so Escape, Backspace and your own which-key settings work as before. Off: which-key's own popup."
+        case .chats:
+            "Conversations in avante.nvim, codecompanion.nvim and CopilotChat.nvim as formatted text while the cursor is elsewhere, such as in avante's prompt. Click one, or move into it, for its own text and keys. Off: they draw in the grid."
         case .folderList:
             "Oil's folders, NERDTree, nvim-tree, neo-tree and fugitive's :Git blame as native rows, with file icons, triangles, Git letters and your Oil columns, and a spinner while Oil loads. Your keys still go to the plugin; its text returns in Visual mode and while you edit names in Oil, until you save. Off: the plugins draw in the grid."
         case .completion:
-            "The menus and documentation of nvim-cmp and blink.cmp, and Neovim's own completion menu, drawn natively beside the text and on PicoVim's command line; click an item to accept it. Your sources, snippets and mappings stay in charge. Off: they draw in the grid."
+            "The menus and documentation of nvim-cmp, blink.cmp and coc.nvim, and Neovim's own completion menu, drawn natively beside the text and on PicoVim's command line; click an item to accept it. Your sources, snippets and mappings stay in charge. Off: they draw in the grid."
         case .markdownOutline:
             "Without a language server, a Markdown file's headings fill the sidebar's Outline, Go to Symbol and breadcrumbs. Off: those stay empty for Markdown."
         case .zenMode:

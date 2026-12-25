@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 /// its cursor as the selected row. A click moves there; a double-click, or a
 /// click on a folder's triangle, opens.
 @MainActor
-final class FolderListView: NSView {
+final class FolderListView: NSView, WindowContentView {
     /// The entry's buffer line, and whether to open it.
     var choose: (_ line: Int, _ open: Bool) -> Void = { _, _ in }
     private(set) var state: FolderWindow?

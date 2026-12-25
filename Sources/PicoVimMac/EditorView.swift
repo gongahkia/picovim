@@ -1321,7 +1321,7 @@ package final class EditorView: NSView {
         }
     }
 
-    private var folderViews: [Int: FolderListView] = [:]
+    private var folderViews: [Int: any WindowContentView] = [:]
     private var folders = FolderSnapshot()
     /// The cursor is on a native list's row, which stands for it.
     private var cursorInFolder = false
@@ -1382,7 +1382,11 @@ package final class EditorView: NSView {
             {
                 onCursor = true
             }
-            let view = folderViews[state.window] ?? FolderListView()
+            if let old = folderViews[state.window], (old is ChatView) != (state.chat != nil) {
+                old.removeFromSuperview()
+                folderViews[state.window] = nil
+            }
+            let view = folderViews[state.window] ?? (state.chat == nil ? FolderListView() : ChatView())
             if view.superview == nil {
                 addSubview(view)
                 folderViews[state.window] = view
@@ -1392,6 +1396,11 @@ package final class EditorView: NSView {
                 guard let self else { return }
                 self.window?.makeFirstResponder(self)
                 self.folderEntryChosen(window, line, open)
+            }
+            (view as? ChatView)?.typed = { [weak self] event in
+                guard let self else { return }
+                self.window?.makeFirstResponder(self)
+                self.keyDown(with: event)
             }
             let rects = (top..<(top + state.height)).map {
                 cellsRect(row: $0, column: state.column, width: state.width)
@@ -1533,7 +1542,8 @@ package final class EditorView: NSView {
     }
 
     /// The native folder lists shown, by window, for tests.
-    var folderLists: [Int: FolderListView] { folderViews }
+    var folderLists: [Int: FolderListView] { folderViews.compactMapValues { $0 as? FolderListView } }
+    var chatViews: [Int: ChatView] { folderViews.compactMapValues { $0 as? ChatView } }
 
     /// The sticky headers shown, by window, for tests.
     package var scopeHeaderViews: [Int: NSView] { scopeHeaders }

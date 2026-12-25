@@ -1,4 +1,4 @@
-/// The part of a completion menu that shows: nvim-cmp's or blink.cmp's, or Neovim's own
+/// The part of a completion menu that shows: nvim-cmp's, blink.cmp's or coc.nvim's, or Neovim's own
 /// (`<C-n>`, `<C-x><C-o>`, `vim.lsp.completion`). Rows and columns are grid
 /// cells, 0-based.
 package struct CompletionMenu: Equatable, Sendable {
@@ -175,8 +175,8 @@ public struct NeovimPopup: Sendable, Equatable {
 }
 
 extension NeovimSession {
-    /// While `enabled`, the menu and documentation windows of nvim-cmp and
-    /// blink.cmp open hidden and `picovim_completion` carries what they hold.
+    /// While `enabled`, the menu and documentation windows of nvim-cmp,
+    /// blink.cmp and coc.nvim open hidden and `picovim_completion` carries what they hold.
     /// The plugin still finds, sorts and inserts, and its mappings work. On
     /// the command line this needs `ext_cmdline`; without it the plugin draws
     /// there itself. A plugin not loaded yet is waited for.
@@ -184,7 +184,8 @@ extension NeovimSession {
     /// It relies on internals: `cmp.view.custom_entries_view`'s and
     /// `wildmenu_entries_view`'s `open`, `close` and `_select`,
     /// `cmp.view.docs_view`'s `open`, `close` and `scroll`, and blink's
-    /// `completion.windows` modules. `CompletionTests` checks them. If they
+    /// `completion.windows` modules, and coc's `coc#pum` functions, window
+    /// kinds and highlight groups. `CompletionTests` checks them. If they
     /// change, the plugin draws its own menu.
     package func watchCompletion(enabled: Bool) async throws {
         try await rpc.call(
@@ -472,7 +473,113 @@ extension NeovimSession {
           end
         end)
 
+        -- coc.nvim: Vim functions draw its menu, so its window is hidden once
+        -- open, and read whenever Neovim is idle or redraws while it is there.
+        local coc = { group = api.nvim_create_augroup('PicoVimCoc' .. channel, { clear = true }) }
+        local coc_space = api.nvim_create_namespace('picovim_coc')
+        local kinds = {}
+        for index, name in ipairs({ \#(CompletionMenu.kindNames.map { "'\($0)'" }.joined(separator: ", ")) }) do
+          kinds['CocSymbol' .. name] = index
+        end
+        local function hide_coc(window)
+          if not api.nvim_win_get_config(window).hide then pcall(api.nvim_win_set_config, window, { hide = true }) end
+          for _, related in ipairs(vim.w[window].related or {}) do
+            if api.nvim_win_is_valid(related) and not api.nvim_win_get_config(related).hide then
+              pcall(api.nvim_win_set_config, related, { hide = true })
+            end
+          end
+        end
+        local function coc_row(buffer, line, word)
+          local text = api.nvim_buf_get_lines(buffer, line, line + 1, false)[1] or ''
+          local finish, kind, old, source_name, matches = #text, 0, 0, '', {}
+          for _, mark in ipairs(api.nvim_buf_get_extmarks(buffer, -1, { line, 0 }, { line, -1 }, { details = true })) do
+            local from, name, to = mark[3], mark[4].hl_group, mark[4].end_col or mark[3]
+            if type(name) ~= 'string' then name = '' end
+            if name == 'CocPumSearch' then
+              matches[#matches + 1] = { from, to }
+            elseif name == 'CocPumDeprecated' then
+              old = 1
+            elseif name:find('^CocSymbol') or name == 'CocPumShortcut' or name == 'CocPumDetail' then
+              finish = math.min(finish, from)
+              if name == 'CocPumShortcut' then source_name = vim.trim(text:sub(from + 1, to)):gsub('^%[(.*)%]$', '%1') end
+              kind = kinds[name] or kind
+            end
+          end
+          local label = text:sub(1, finish)
+          local pad = #label:match('^%s*')
+          label = vim.trim(label)
+          if label == '' then label = word or '' end
+          local row = { label, kind, source_name, old }
+          for _, match in ipairs(matches) do
+            if match[1] >= pad and match[2] - pad <= #label then
+              row[#row + 1], row[#row + 2] = match[1] - pad + 1, match[2] - pad
+            end
+          end
+          return row
+        end
+        function coc.send(follow)
+          if vim.fn['coc#pum#visible']() ~= 1 then
+            if source == 'coc' then closed() end
+            coc.last, coc.docs = nil, nil
+            return api.nvim_set_decoration_provider(coc_space, {})
+          end
+          local window = vim.fn['coc#pum#winid']()
+          hide_coc(window)
+          local info, buffer = vim.fn['coc#pum#info'](), api.nvim_win_get_buf(window)
+          local total, selected, words = info.size, info.index + 1, vim.w[window].words or {}
+          local rows = math.min(api.nvim_win_get_height(window), 12, total)
+          if follow and selected ~= coc.selected then
+            if selected == 0 then top = 1 else top = math.min(math.max(top, selected - rows + 1), selected) end
+          end
+          coc.selected = selected
+          top = math.max(1, math.min(top, total - rows + 1))
+          local items = {}
+          for index = top, top + rows - 1 do
+            local line = info.reversed == true and total - index or index - 1
+            items[#items + 1] = coc_row(buffer, line, words[index])
+          end
+          local place = vim.fn.screenpos(0, vim.fn.line('.'), info.startcol + 1)
+          local payload = { event = 'menu', row = math.max(0, place.row - 1), column = math.max(0, place.col - 1),
+            total = total, first = top, selected = selected, items = items }
+          menu_shown, source = true, 'coc'
+          if not vim.deep_equal(payload, coc.last) then
+            coc.last = payload
+            notify(payload)
+          end
+          local detail, text = vim.fn['coc#float#get_float_by_kind']('pumdetail'), ''
+          if detail ~= 0 then
+            hide_coc(detail)
+            text = table.concat(api.nvim_buf_get_lines(api.nvim_win_get_buf(detail), 0, -1, false), '\n')
+          end
+          if text ~= (coc.docs or '') then notify({ event = 'docs', text = text }) end
+          coc.docs, docs_shown = text, text ~= ''
+        end
+        function coc.soon()
+          if coc.waiting then return end
+          coc.waiting = true
+          vim.schedule(function()
+            coc.waiting = false
+            pcall(coc.send, true)
+          end)
+        end
+        api.nvim_create_autocmd('User', {
+          group = coc.group, pattern = 'CocOpenFloat',
+          callback = function()
+            api.nvim_set_decoration_provider(coc_space, { on_start = function() coc.soon() return false end })
+            coc.soon()
+          end,
+        })
+        if vim.fn.exists('##SafeState') == 1 then
+          api.nvim_create_autocmd('SafeState', {
+            group = coc.group, callback = function() if source == 'coc' and menu_shown then pcall(coc.send, true) end end,
+          })
+        end
+
         function self.choose(index)
+          if source == 'coc' then
+            if menu_shown then vim.fn['coc#pum#select'](index - 1, true, true) end
+            return
+          end
           if source == 'blink' then
             if menu_shown and blink.menu.items[index] then require('blink.cmp').accept({ index = index }) end
             return
@@ -484,6 +591,7 @@ extension NeovimSession {
         function self.scroll(rows)
           if not menu_shown then return end
           top = top + rows
+          if source == 'coc' then return coc.send(false) end
           if source == 'blink' then blink.send(false) else send(false) end
         end
         function self.stop()
@@ -491,6 +599,9 @@ extension NeovimSession {
           stop_wildmenu()
           stop_docs()
           for _, stop in ipairs(blink.stop) do stop() end
+          api.nvim_del_augroup_by_id(coc.group)
+          api.nvim_set_decoration_provider(coc_space, {})
+          if source == 'coc' and menu_shown then pcall(vim.fn['coc#pum#close'], 'cancel') end
           for index = #undo, 1, -1 do undo[index]() end
           for window in pairs(hidden) do
             window.open, window.update = nil, nil

@@ -26,7 +26,7 @@ struct PinnedPluginTests {
             tscontext, colorizer, hipatterns, lightbulbplugin, tinyinline, neominimap, minimap, neotest,
             // Popular plugins the 25 December surfaces read from.
             airline, lightline, ministatusline, gitgutter, minidiff,
-            minipick, harpoon1, vimplug
+            minipick, harpoon1, vimplug, coc, avante
     }
 
     @Test(arguments: Scenario.allCases.filter { pluginOnly?.contains($0.rawValue) ?? true })
@@ -564,6 +564,29 @@ struct PinnedPluginTests {
             try await nativePicker(editor, source: "telescope")
         case .snackspicker:
             try await nativePicker(editor, source: "snacks")
+        case .avante:
+            try await editor.watchFolders(enabled: false, chats: true)
+            _ = try await editor.lua(
+                """
+                require('avante').setup({ provider = 'claude', input = { provider = 'native' } })
+                require('avante').open_sidebar({})
+                local message = require('avante.history').Message
+                require('avante').get(false):add_history_messages({
+                  message:new('user', 'Why slow?'), message:new('assistant', '## Cause\\nThe **loop** reads.') })
+                """)
+            let chat = try await notice(editor, "avante chat") {
+                if case .folders(let shown) = $0 {
+                    return shown.windows.first { $0.chat?.contains("**loop**") == true }
+                }
+                return nil
+            }
+            #expect(chat?.path == "markdown.Avante" && chat?.chat?.contains("# Why slow?") == true)
+            return
+        case .coc:
+            // coc.nvim runs in Node; without it there is nothing to test.
+            guard try await editor.lua("return vim.fn.executable('node')") == .int(1) else { return }
+            try await cocCompletion(editor)
+            return
         case .minipick:
             try await nativePicker(editor, source: "mini.pick")
         case .vimplug:
@@ -1561,6 +1584,45 @@ struct PinnedPluginTests {
         #expect(try await editor.harpoon(.remove(2)) == "")
         #expect(try await editor.harpoonList().entries.map(\.slot) == [1])
         #expect(try await editor.harpoon(.select(1)) == "")
+    }
+
+    private func cocCompletion(_ editor: NeovimSession) async throws {
+        func menu(_ what: String, where matches: @escaping (CompletionMenu) -> Bool) async throws -> CompletionMenu {
+            try #require(
+                try await notice(editor, what) {
+                    if case .completion(.menu(let menu)) = $0, matches(menu) { return menu }
+                    return nil
+                })
+        }
+        try await editor.watchCompletion(enabled: true)
+        let ready = try await editor.lua(
+            "return vim.wait(8000, function() return vim.g.coc_service_initialized == 1 end)")
+        try #require(ready == .bool(true))
+        _ = try await editor.lua(
+            "vim.cmd.enew() vim.api.nvim_buf_set_lines(0, 0, -1, false, {'zqvolong zqvoshort zqvotall', ''}) vim.cmd('2')"
+        )
+        #expect(try await editor.lua("return vim.fn.CocAction('ensureDocument')") == .bool(true))
+        try await editor.input("izq")
+        // coc looks once typing pauses, and only from two letters on.
+        try await Task.sleep(for: .milliseconds(200))
+        try await editor.input("vo")
+        let opened = try await menu("coc menu") { $0.total == 3 && $0.items[0].matches == [0..<4] }
+        #expect(Set(opened.items.map(\.label)) == ["zqvolong", "zqvoshort", "zqvotall"])
+        #expect(opened.row == 1 && opened.column == 0 && opened.selected == 0)
+        #expect(opened.items.allSatisfy { $0.detail == "A" && $0.matches == [0..<4] }, "\(opened.items)")
+        #expect(
+            try await editor.lua("return vim.api.nvim_win_get_config(vim.fn['coc#pum#winid']()).hide") == .bool(true))
+        try await editor.input("<C-n>")
+        let moved = try await menu("coc selection") { $0.selected == 1 }
+        #expect(moved.items == opened.items)
+        try await editor.chooseCompletion(2, from: .plugin)
+        let closed = try await notice(editor, "coc closes") {
+            if case .completion(.closed) = $0 { return true }
+            return nil
+        }
+        #expect(closed == true)
+        #expect(try await editor.lua("return vim.api.nvim_get_current_line()") == .string(opened.items[2].label))
+        try await editor.watchCompletion(enabled: false)
     }
 
     /// Kept out of `exercise`, whose size slows the compiler.

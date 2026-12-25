@@ -64,7 +64,7 @@ package struct TerminalDrawer: Equatable, Sendable {
 
 package enum TerminalAction: Sendable, Equatable {
     /// Opens the drawer, starting a terminal if it has none, or hides it;
-    /// with toggleterm, toggleterm's own `toggle()`.
+    /// with toggleterm, or a Snacks terminal already open, the plugin's own `toggle()`.
     case toggle
     /// A new terminal in the drawer.
     case new
@@ -103,6 +103,12 @@ extension NeovimSession {
             local ok, toggleterm = pcall(require, 'toggleterm')
             if ok and type(toggleterm) == 'table' and type(toggleterm.toggle) == 'function' then
               return toggleterm.toggle()
+            end
+            -- So does Snacks, once its user has opened one of its terminals.
+            local snacks = package.loaded.snacks and _G.Snacks
+            if snacks and #snacks.terminal.list() > 0 then
+              snacks.terminal.list()[1]:toggle()
+              return
             end
           end
           local function drawer_buffers()

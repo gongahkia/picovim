@@ -57,6 +57,7 @@ struct WindowLook: Equatable {
     var languageCommands = true
     var folding = true
     var folderList = true
+    var chats = true
     var completion = true
     var markdownOutline = true
     var zenMode = true
@@ -481,6 +482,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         editorView.viewportScrollbars = look.scrollbars
         session.nativeFolds = look.folding
         session.nativeFolders = look.folderList
+        session.nativeChats = look.chats
         session.nativeCompletion = look.completion
         if !look.completion { showCompletion(nil) }
         if session.markdownOutline != look.markdownOutline {
@@ -512,7 +514,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         session.nativeKeyHints = look.keyHints
         if !look.keyHints { showKeyHints(nil) }
         if !look.folding { editorView.showFolds([]) }
-        if !look.folderList { editorView.showFolders(FolderSnapshot()) }
+        if !look.folderList && !look.chats { editorView.showFolders(FolderSnapshot()) }
         editorView.acceptsDrops = look.drops && !configuration.options.mode.isolated
         editorView.contextClick =
             look.contextMenu && !configuration.options.mode.isolated
@@ -686,7 +688,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             return
         }
         if case .folders(let snapshot) = notice {
-            editorView.showFolders(currentLook.folderList ? snapshot : FolderSnapshot())
+            editorView.showFolders(currentLook.folderList || currentLook.chats ? snapshot : FolderSnapshot())
             return
         }
         if case .folds(let snapshot) = notice {
