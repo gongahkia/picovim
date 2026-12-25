@@ -214,11 +214,22 @@ struct FolderListTests {
             if tree != .nerdtree {
                 @Sendable func marks(_ snapshot: FolderSnapshot) -> Bool {
                     row(snapshot, "main.swift")?.badge == "M" && row(snapshot, "table.csv")?.badge == "U"
+                        && row(snapshot, "staged.txt")?.badge == "✓A"
                 }
                 let marked =
                     marks(opened)
                     ? opened : try await nextFolders(in: editor.notices, "Git status", { marks($0) })
-                try await shoot(marked, editor, name: tree.rawValue)
+                // A file cut with the tree's own key says so until it is pasted.
+                let at =
+                    marked.windows[0].top
+                    + (marked.windows[0].entries.firstIndex { $0.name == "table.csv" } ?? 0)
+                try await editor.chooseFolderEntry(window: window.window, line: at, open: false)
+                try await editor.input("x")
+                let cut = try await nextFolders(in: editor.notices, "cut") {
+                    row($0, "table.csv")?.columns.first == "cut"
+                }
+                try await shoot(cut, editor, name: tree.rawValue)
+                try await editor.input("x")
             } else {
                 try await shoot(opened, editor, name: tree.rawValue)
             }
@@ -277,10 +288,13 @@ struct FolderListTests {
         try Data("inside\n".utf8).write(to: sources.appendingPathComponent("inner.swift"))
         let main = folder.appendingPathComponent("main.swift")
         try Data("one\ntwo\n".utf8).write(to: main)
+        let staged = folder.appendingPathComponent("staged.txt")
         for arguments in [
             ["init", "-q"], ["add", "."],
             ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "First"],
+            ["add", "staged.txt"],
         ] {
+            if arguments == ["add", "staged.txt"] { try Data("new\n".utf8).write(to: staged) }
             let git = Process()
             git.executableURL = URL(fileURLWithPath: "/usr/bin/git")
             git.arguments = ["-C", folder.path] + arguments

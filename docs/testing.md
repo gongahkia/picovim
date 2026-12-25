@@ -109,6 +109,12 @@ The pinned `harpoon` scenario loads Harpoon 2, checks the empty list, pins two f
 
 The pinned `telescopepicker` and `snackspicker` scenarios open Telescope's `find_files` or Snacks' `git_files` with its previewer and wait for a native snapshot that names the right source. Each replaces the prompt with `zeta` and checks the single entry, its path, the selection and a non-empty preview. Every window the plugin opened for the picker is hidden (`hide = true`) while its prompt window stays current, so only the native panel shows; each of these checks failed with the hiding removed. It then selects the entry and sends Return through the prompt: the picker reports closed and `zeta.lua` opens. Both share one helper outside `exercise`; the other scenarios moved into helpers too, so compiling the file peaks near 1.2 GB instead of 4.3 GB.
 
+Both also check that "next" moves down the panel's list, Tab marks an entry and, for Telescope, that Escape reports Normal mode. Snacks also shows two matches in one file with their own lines, and its explorer stays out of the panel. `minipick` does the same for mini.pick.
+
+## Trees, blame and chats
+
+`FolderListTests` opens nvim-tree, Neo-tree and NERDTree in a disposable repository and reads their rows: names, depth, open folders, changed, untracked and staged files, and a file cut with the tree's own key. Another test reads fugitive's blame. `ChatViewTests` draws a chat's Markdown. With `SHOTS=<folder>` they also save pictures. The pinned `coc`, `avante`, `airline`, `lightline`, `ministatusline`, `gitgutter`, `minidiff`, `harpoon1` and `vimplug` scenarios cover the other plugins added on 25 December; `coc` needs Node.
+
 ## Trouble in Problems
 
 The pinned `trouble` scenario sets a diagnostic, then, before opening Trouble's window, reads Trouble's modes and its `diagnostics` mode through PicoVim: the item's path, line, column and severity match, no window opened, an unknown mode gives no items, and jumping to the item moves the cursor. `ProblemTests` checks that without Trouble there is no Trouble section, and `ProblemListTests` that Trouble's items keep their order and filter.

@@ -134,6 +134,9 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
         changesMenu.addItem(.separator())
         changesMenu.addItem(withTitle: "Stage", action: #selector(stageClicked), keyEquivalent: "")
         changesMenu.addItem(withTitle: "Unstage", action: #selector(unstageClicked), keyEquivalent: "")
+        changesMenu.addItem(.separator())
+        changesMenu.addItem(withTitle: "Stage All", action: #selector(stageAllClicked), keyEquivalent: "")
+        changesMenu.addItem(withTitle: "Unstage All", action: #selector(unstageAllClicked), keyEquivalent: "")
         for item in changesMenu.items { item.target = self }
         table.menu = changesMenu
         scroll.documentView = table
@@ -281,7 +284,7 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
         } else if git.entries.isEmpty {
             status.stringValue = "No changes"
         } else {
-            status.stringValue = "↩ diff · double-click opens · right-click stages · unsaved buffers are not included"
+            status.stringValue = "↩ diff · space stages · right-click for more · unsaved buffers are not included"
         }
         stagedCount = git.staged.count
         message.isEditable = root != nil
@@ -368,11 +371,23 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
     @objc private func stageClicked() { stage(true) }
     @objc private func unstageClicked() { stage(false) }
 
-    private func stage(_ add: Bool) {
-        guard let entry = targetEntry, let root, !busy else { return NSSound.beep() }
+    /// Conflicts are left out: staging one marks it resolved.
+    @objc private func stageAllClicked() { stage(true, paths: paths(in: [.changes, .untracked])) }
+    @objc private func unstageAllClicked() { stage(false, paths: paths(in: [.staged])) }
+
+    private func paths(in sections: [Section]) -> [String] {
+        rows.compactMap {
+            if case .entry(let entry, let section) = $0, sections.contains(section) { entry.path } else { nil }
+        }
+    }
+
+    private func stage(_ add: Bool) { stage(add, paths: targetEntry.map { [$0.path] } ?? []) }
+
+    private func stage(_ add: Bool, paths: [String]) {
+        guard !paths.isEmpty, let root, !busy else { return NSSound.beep() }
         busy = true
         Task { @MainActor [weak self] in
-            let error = add ? await Git.stage([entry.path], in: root) : await Git.unstage([entry.path], in: root)
+            let error = add ? await Git.stage(paths, in: root) : await Git.unstage(paths, in: root)
             guard let self else { return }
             self.busy = false
             if let error { self.status.stringValue = error }

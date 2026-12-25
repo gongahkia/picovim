@@ -24,6 +24,13 @@ These need a build newer than `7295e3d`, not installed as of 25 December:
 - [ ] **Command-line completion.** Type `:set` and press Tab: the native list lines up with the word.
 - [ ] **Markdown Outline.** Open a README and press ⌘B, then Outline: its headings are listed, and Return jumps to one.
 - [ ] **Zen mode.** With two splits open, press your `:ZenMode` key, then ⌃⌘Z. The file is centred and alone; leaving brings back the splits and sidebar.
+- [ ] **Panels.** Open Marks, Undo History, Harpoon, Language Servers and Recent Files. Each is only as tall as its list, with its keys at the bottom.
+- [ ] **Telescope.** Open `find_files`: the best match is on top, C-n moves down, Tab marks entries with a tick. Press Escape: the hint says Normal mode, and `j`, `k` and `gg` move. `live_grep` shows each match's line.
+- [ ] **Packages.** ⇧⌘X, then Check: updates say how many commits and the newest one. If a plugin is "Not in your config", Clean asks before deleting it. Cancel is enough to check.
+- [ ] **Which-key.** With a long list in a short window, C-d and C-u scroll it.
+- [ ] **Staged diff.** Stage a change, open Source Control (⌃⌘G) and press Return on the staged file: only that change shows.
+- [ ] **Blame.** `:Git blame` lists author, commit and time; `q` closes it.
+- [ ] **Help and changes.** Help ▸ search a Neovim topic; the Changes tab in Marks jumps to old edits.
 - [ ] **Plugin commands.** Turn on Settings ▸ Native UI ▸ Plugin commands open PicoVim's panels. Your undotree key opens Undo History and your `:Git` key Source Control. Off again, they open the plugins.
 
 ## Launching and everyday editing

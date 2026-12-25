@@ -10,21 +10,24 @@ These keep working as usual; PicoVim adds a native view of the same state, and e
 
 | Plugin | Works | PicoVim adds | Notes |
 | --- | --- | --- | --- |
-| lazy.nvim, `vim.pack` | Tested | **Packages** (⇧⌘X): loaded, on-demand, failed and outdated plugins, with Check, Update All, Sync and Clean | `:Lazy` still opens as usual |
+| lazy.nvim, vim-plug, `vim.pack` | Tested | **Packages** (⇧⌘X): loaded, on-demand, failed and outdated plugins, with Check, Update All, Sync and Clean | `:Lazy` and vim-plug's commands still open as usual. Clean names what it deletes and asks first |
 | mason.nvim | Tested | Mason's tools in **Packages**; **Language Servers** (⌃⌘L) shows the servers it installed running | `:Mason` still opens as usual |
-| Telescope, Snacks picker | Tested | **Native pickers**: the prompt as a search field, the results and the preview in a Mac panel | Telescope or Snacks still finds, sorts and acts, so your mappings in the prompt run |
+| Telescope, Snacks picker, mini.pick | Tested | **Native pickers**: the prompt as a search field, the results and the preview in a Mac panel | The plugin still finds, sorts and acts, so your mappings in the prompt run, Normal mode's too. Best results come first, and Snacks' explorer keeps its own look |
 | which-key | Tested | A native **key hints** panel for the keys which-key shows | which-key still reads the keys |
-| Harpoon 2 | Tested | **Harpoon** (⌥⌘P): the pinned files in a list to open, reorder and unpin | Harpoon keeps the list |
+| Harpoon 1 and 2 | Tested | **Harpoon** (⌥⌘P): the pinned files in a list to open, reorder and unpin | Harpoon keeps the list |
 | trouble.nvim | Tested | A **Trouble** section in **Problems** with your own Trouble modes | `:Trouble` still opens as usual |
 | todo-comments.nvim | Tested | Its keywords and colours in **Problems ▸ TODOs** | Without it, TODOs uses the common keywords |
-| gitsigns.nvim | Tested | **Source Control** diffs through gitsigns, change marks on the **scrollbar** with Stage and Reset | Line blame steps aside when gitsigns' `current_line_blame` is on |
-| vim-fugitive, diffview.nvim, lazygit.nvim | Tested | **Source Control** (⌃⌘G) next to them: changed files, stage, unstage, a commit composer with Amend, history | They keep their own commands; bare `:Git` can open Source Control instead |
+| gitsigns.nvim, vim-gitgutter, mini.diff | Tested | **Source Control** diffs through gitsigns; change marks on the **scrollbar** with Stage and Reset | Line blame steps aside when gitsigns' `current_line_blame` is on |
+| vim-fugitive, diffview.nvim, lazygit.nvim | Tested | **Source Control** (⌃⌘G) next to them: changed files, stage, unstage, a commit composer with Amend, history | They keep their own commands, and fugitive's `:Git blame` shows as native rows; bare `:Git` can open Source Control instead |
 | nvim-dap, nvim-dap-ui | Tested | A **debug toolbar** while a session runs, and **Variables and Call Stack** (⇧⌘Y) | dap-ui's panels still open in the grid |
 | neotest | Tested | **Tests** (⌃⌘T): every test with its result; run, stop, output and go to a test | neotest finds and runs the tests; a test shows its result once its file is open |
 | conform.nvim | Tested | **Format Document** (⌥⇧⌘F) calls conform's `format()` | Without conform, the language server formats |
-| lualine.nvim | Tested | Its status line drawn as a **native status bar**, with menus for encoding, line endings and language | lualine still decides what each section says |
+| lualine.nvim, vim-airline, lightline, mini.statusline | Tested | Its status line drawn as a **native status bar**, with menus for encoding, line endings and language | The plugin still decides what each section says |
 | Oil | Tested | Its folders as a **native list** with file icons and your columns, and a loading spinner | Oil keeps the keyboard; its text returns while you edit names |
-| nvim-tree, Neo-tree | Tested | A native **sidebar** (⌘B) beside them | With the sidebar off, ⌘B goes to your mapping |
+| nvim-tree, Neo-tree, NERDTree | Tested | Their trees as **native rows** with file icons, Git marks and what is cut, copied or unsaved, and a native **sidebar** (⌘B) beside them | With the sidebar off, ⌘B goes to your mapping |
+| nvim-cmp, blink.cmp, coc.nvim, Neovim's own popup menu | Tested | A native **completion menu**, with documentation beside it | The plugin still filters, chooses and runs your mappings |
+| zen-mode.nvim | Tested | **Zen mode** (⌃⌘Z): the file alone, centred | Your width, options and callbacks apply |
+| avante.nvim, CodeCompanion, CopilotChat | avante tested | Replies as formatted text while another window has the keyboard | Enter the window for the plugin's own text and keys |
 | nvim-lspconfig, built-in LSP | Tested | **Problems**, **Go to Symbol**, **Find References**, **Call Hierarchy**, **Rename**, **Code Actions** with a lightbulb, **Quick Info** and **Language Servers** as native panels, breadcrumbs | Neovim's LSP client does the work |
 | bufferline.nvim, a custom `tabline` | Tested | Nothing: they replace PicoVim's native tab strips | PicoVim's strips come back when the custom tabline goes |
 
@@ -57,7 +60,7 @@ The native Markdown preview opens only when you ask (⇧⌘V), in its own panel,
 These run unchanged, with no native surface involved. Each is tested.
 
 - **Finding:** fzf-lua (it runs the `fzf` program in a terminal, so its results never reach PicoVim for a native panel), flash.nvim
-- **Completion and snippets:** nvim-cmp, blink.cmp, LuaSnip with friendly-snippets (nvim-cmp's menu is drawn natively, with its sources and mappings unchanged; blink.cmp draws its own)
+- **Snippets:** LuaSnip with friendly-snippets
 - **Editing:** nvim-autopairs, Comment.nvim, nvim-treesitter
 - **Looks:** catppuccin, tokyonight, kanagawa, gruvbox, rose-pine, nord, transparent.nvim
 - **Everything else tested:** zen-mode (drawn by PicoVim's **Zen mode** while that is on), twilight, undotree (`:UndotreeToggle` can open **Undo History**), vim-markdown

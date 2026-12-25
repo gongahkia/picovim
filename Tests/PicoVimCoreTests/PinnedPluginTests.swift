@@ -267,6 +267,18 @@ struct PinnedPluginTests {
         #expect(try await editor.test(.runLast) == nil)
         #expect(try await editor.test(.stop) == nil)
         #expect(try await editor.test(.output(adds.id)) == nil)
+        // The output opens a little later and takes the cursor.
+        _ = try await editor.lua(
+            """
+            vim.wait(3000, function()
+              for _, window in ipairs(vim.api.nvim_list_wins()) do
+                if vim.api.nvim_win_get_config(window).relative ~= '' then
+                  vim.api.nvim_win_close(window, true)
+                  return true
+                end
+              end
+            end, 10)
+            """)
         _ = try await editor.lua("vim.cmd('silent! only | silent! bwipeout! #')")
         #expect(try await editor.test(.open(path: file.path, line: 4)) == nil)
         let cursor = try await editor.lua("return { vim.fn.expand('%:t'), vim.fn.line('.') }")
@@ -1003,6 +1015,32 @@ struct PinnedPluginTests {
         #expect(
             try await editor.lua("return vim.fn.system({'git', 'diff', '--cached', '--name-only'})")
                 == .string("alpha.lua\n"))
+        // The staged change beside HEAD, the only commit there is.
+        guard case .string(let root) = try await editor.lua("return vim.fn.getcwd()") else {
+            Issue.record("no folder")
+            return
+        }
+        let outcome = try await editor.diff("alpha.lua", root: root, staged: true)
+        #expect(outcome.isEmpty, "\(outcome)")
+        let beside = try await editor.lua(
+            """
+            local found
+            vim.wait(3000, function()
+              for _, window in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+                local line = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(window), 0, 1, false)[1]
+                if vim.wo[window].diff and line == 'local PicoCandidate = 42' then found = true end
+              end
+              return found
+            end, 20)
+            vim.cmd('diffoff!')
+            for _, window in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+              if vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(window)):find('^gitsigns') then
+                vim.api.nvim_win_close(window, true)
+              end
+            end
+            return found
+            """)
+        #expect(beside == .bool(true))
         _ = try await editor.lua("vim.fn.system({'git', 'reset', '-q'})")
         _ = try await editor.lua(
             "require('gitsigns').refresh() vim.wait(5000, function() return #require('gitsigns').get_hunks() == 1 end, 20)"
@@ -1632,14 +1670,14 @@ struct PinnedPluginTests {
         try await editor.input("<C-p>")
         let opened = try #require(
             try await notice(editor, "picker opens") {
-                if case .picker(let p) = $0, p.title == "Find fixture", p.source == source,
+                if case .picker(let p) = $0, p.title == "Find fixture", p.source == source, p.selected == 0,
                     p.entries.contains(where: { $0.text == "zeta.lua" })
                 {
                     return p
                 }
                 return nil
             })
-        #expect(opened.total == opened.entries.count && opened.selected == 0)
+        #expect(opened.total == opened.entries.count)
         try await editor.setPickerPrompt("zeta", buffer: opened.buffer)
         let filtered = try #require(
             try await notice(editor, "picker filters") {
@@ -1697,6 +1735,32 @@ struct PinnedPluginTests {
                 """)
             #expect(hidden == .bool(true))
         }
+        if source != "mini.pick" {
+            // "Next" moves down the panel, Tab marks, and Escape leaves the
+            // prompt in Normal mode, where the panel sends letters as commands.
+            try await editor.setPickerPrompt("", buffer: opened.buffer)
+            func waitFor(_ what: String, _ matches: @escaping (PickerSnapshot) -> Bool) async throws {
+                let seen = try await notice(editor, what) {
+                    if case .picker(let p) = $0, matches(p) { return true }
+                    return nil
+                }
+                #expect(seen == true)
+            }
+            try await waitFor("everything back") { $0.prompt.isEmpty && $0.entries.count > 1 && $0.selected == 0 }
+            try await editor.sendPickerKeys("<C-n>", buffer: opened.buffer)
+            try await waitFor("next moves down") { $0.selected == 1 }
+            try await editor.sendPickerKeys("<Tab>", buffer: opened.buffer)
+            try await waitFor("Tab marks") { $0.entries.map(\.marked).filter { $0 }.count == 1 }
+            try await editor.sendPickerKeys("<Tab>", buffer: opened.buffer)
+            if source == "telescope" {
+                try await editor.sendPickerKeys("<Esc>", buffer: opened.buffer)
+                try await waitFor("Normal mode") { $0.normal }
+                try await editor.sendPickerKeys("i", buffer: opened.buffer)
+                try await waitFor("typing again") { !$0.normal }
+            }
+            try await editor.setPickerPrompt("zeta", buffer: opened.buffer)
+            try await waitFor("filtered again") { $0.entries.map(\.text) == ["zeta.lua"] }
+        }
         try await editor.selectPickerEntry(0, buffer: opened.buffer)
         try await editor.sendPickerKeys("<CR>", buffer: opened.buffer)
         let closed = try await notice(editor, "picker closes") {
@@ -1704,5 +1768,27 @@ struct PinnedPluginTests {
             return nil
         }
         #expect(closed == true)
+        guard source == "snacks" else { return }
+        // Matches keep their line and text, and the explorer, a sidebar, stays Snacks' own.
+        _ = try await editor.lua(
+            """
+            Snacks.explorer()
+            vim.wait(500, function() return #Snacks.picker.get({ source = 'explorer' }) > 0 end, 10)
+            Snacks.picker.pick({ title = 'Lines', format = 'file', items = {
+              { text = 'one', file = 'alpha.lua', pos = { 1, 0 }, line = 'first hit' },
+              { text = 'two', file = 'alpha.lua', pos = { 2, 0 }, line = 'second hit' } } })
+            """)
+        let lines = try await notice(editor, "matches with their lines") {
+            if case .picker(let p) = $0, !p.closed, !p.entries.isEmpty { return p }
+            return nil
+        }
+        #expect(lines?.title == "Lines", "the explorer is not a picker")
+        let texts = lines?.entries.map(\.text) ?? []
+        #expect(texts.count == 2 && texts[0].contains("first hit") && texts[1].contains("second hit"))
+        _ = try await editor.lua(
+            """
+            for _, picker in ipairs(Snacks.picker.get({ tab = false })) do picker:close() end
+            vim.wait(200, function() return vim.fn.expand('%:t') == 'zeta.lua' end, 10)
+            """)
     }
 }

@@ -162,11 +162,12 @@ final class FolderListView: NSView, WindowContentView {
                 right -= Self.gap
             }
             if !entry.badge.isEmpty {
-                right -= 14
+                let wide = ceil((entry.badge as NSString).size(withAttributes: [.font: detailFont]).width)
+                right -= max(14, wide)
                 let color = bright ? .alternateSelectedControlTextColor : Self.badgeColor(entry.badge)
                 text(
                     entry.badge, font: detailFont, color: color,
-                    in: CGRect(x: right, y: rect.minY, width: 16, height: rect.height))
+                    in: CGRect(x: right, y: rect.minY, width: max(14, wide) + 2, height: rect.height))
                 right -= 4
             }
             let left = start + side + 6
@@ -187,9 +188,10 @@ final class FolderListView: NSView, WindowContentView {
     private static let indent: CGFloat = 14
 
     private static func badgeColor(_ badge: String) -> NSColor {
-        switch badge {
+        if badge.hasPrefix("✓") { return .systemGreen }
+        return switch badge {
         case "A", "U", "C": .systemGreen
-        case "D": .systemRed
+        case "D", "!": .systemRed
         case "M", "R", "T": .systemOrange
         default: .secondaryLabelColor
         }
@@ -207,12 +209,18 @@ final class FolderListView: NSView, WindowContentView {
         NSRect(x: rect.minX + 4, y: rect.minY, width: 3, height: rect.height).fill()
         guard !entry.repeated || chosen else { return }
         let day = entry.columns.first ?? ""
-        let width = (day as NSString).size(withAttributes: [.font: detail]).width.rounded(.up)
+        func measure(_ text: String) -> CGFloat {
+            (text as NSString).size(withAttributes: [.font: detail]).width.rounded(.up)
+        }
+        // The commit and time too, where they leave the author most of a name.
+        let whole = ([String(entry.target.prefix(7))] + entry.columns).filter { !$0.isEmpty }.joined(separator: "  ")
+        let when = measure(whole) + 110 < rect.width ? whole : day
+        let width = measure(when)
         var right = rect.maxX - 10
         if !uncommitted, width + 60 < rect.width {
             right -= width
             text(
-                day, font: detail, color: color,
+                when, font: detail, color: color,
                 in: CGRect(x: right, y: rect.minY, width: width + 1, height: rect.height))
             right -= 8
         }

@@ -43,6 +43,12 @@ final class KeyHintsView: NSView {
     required init?(coder: NSCoder) { nil }
 
     func show(_ hints: KeyHints, font: NSFont) {
+        // which-key repeats its list after a scroll, which must not undo it.
+        if hints.scroll != 0 {
+            first = max(0, first + hints.scroll * max(1, shownRows - 1))
+        } else if hints.items != self.hints.items || hints.prefix != self.hints.prefix {
+            first = 0
+        }
         self.hints = hints
         self.font = NSFont.monospacedSystemFont(ofSize: max(11, font.pointSize - 1), weight: .regular)
         hovered = nil
@@ -61,9 +67,10 @@ final class KeyHintsView: NSView {
         let used = min(columns, max(1, hints.items.count))
         let line = ceil(font.ascender - font.descender + font.leading) + 4
         let maxRows = max(1, Int((bottom - 80 - Self.header - Self.inset.height * 2) / line))
-        let shownRows = min(rows, maxRows)
+        shownRows = min(rows, maxRows)
+        first = min(first, rows - shownRows)
         // Entries in rows past the window's height, which the header counts.
-        notShown = hints.items.indices.filter { $0 % rows >= shownRows }.count
+        notShown = hints.items.indices.filter { !(first..<(first + shownRows)).contains($0 % rows) }.count
         let size = CGSize(
             width: CGFloat(used) * column + CGFloat(used - 1) * Self.spacing + Self.inset.width * 2,
             height: Self.header + CGFloat(shownRows) * line + Self.inset.height * 2)
@@ -77,13 +84,16 @@ final class KeyHintsView: NSView {
         cells = hints.items.indices.map { index in
             CGRect(
                 x: Self.inset.width + CGFloat(index / rows) * (column + Self.spacing),
-                y: Self.inset.height + Self.header + CGFloat(index % rows) * line, width: column, height: line)
+                y: Self.inset.height + Self.header + CGFloat(index % rows - first) * line, width: column, height: line)
         }
         canvas.needsDisplay = true
     }
 
     private var keyWidth: CGFloat = 0
     private var notShown = 0
+    private var shownRows = 1
+    /// The first row in view of a list taller than the window.
+    private var first = 0
     private var keyFont: NSFont { NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask) }
     private var descriptionWidth: CGFloat {
         hints.items.map { width($0.description, font) }.max() ?? 0
@@ -100,14 +110,13 @@ final class KeyHintsView: NSView {
         title.append(
             NSAttributedString(
                 string: notShown > 0
-                    ? "   \(notShown) more not shown: type to narrow · Escape closes"
-                    : "   Escape closes · Backspace goes back",
+                    ? "   \(notShown) more: ⌃D ⌃U scroll · ⌫ back · esc close" : "   ⌫ back · esc close",
                 attributes: [
                     .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
                     .foregroundColor: NSColor.tertiaryLabelColor,
                 ]))
         title.draw(at: CGPoint(x: Self.inset.width, y: Self.inset.height))
-        for (index, cell) in cells.enumerated() where cell.maxY <= bounds.height - Self.inset.height + 1 {
+        for (index, cell) in cells.enumerated() where isShown(cell) {
             let item = hints.items[index]
             if index == hovered {
                 NSColor.selectedContentBackgroundColor.withAlphaComponent(0.25).setFill()
@@ -130,9 +139,13 @@ final class KeyHintsView: NSView {
         }
     }
 
+    private func isShown(_ cell: CGRect) -> Bool {
+        cell.minY >= Self.inset.height + Self.header - 1 && cell.maxY <= bounds.height - Self.inset.height + 1
+    }
+
     private func index(at event: NSEvent) -> Int? {
         let point = convert(event.locationInWindow, from: nil)
-        return cells.firstIndex { $0.contains(point) && $0.maxY <= bounds.height - Self.inset.height + 1 }
+        return cells.firstIndex { $0.contains(point) && isShown($0) }
     }
 
     override func mouseMoved(with event: NSEvent) {

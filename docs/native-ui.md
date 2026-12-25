@@ -147,7 +147,18 @@ Agreed with the owner on 17 December 2026 as a list to work through, not yet sta
 | 40 | Zen mode: **built 25 December 2026** | Bucket 2 (zen-mode.nvim, twilight) | ⌃⌘Z or `:ZenMode`: the file alone in its own tab page, centred by the window itself instead of a float over a backdrop. The plugin's width, options and callbacks apply; it works without the plugin too |
 | 41 | Plugin commands open native panels: **built 25 December 2026, off by default** | Bucket 2 (undotree, fugitive) | `:UndotreeToggle` opens Undo History and bare `:Git` or `:G` Source Control, so the user's own keys do too. Off by default, as it changes what a plugin's command does |
 
-Built-in features still without a native view, found by a survey on 25 December: `:help` search, the swap-file recovery question outside native dialogs, the change list and choosing between several tag matches. None is planned yet.
+| 42 | Built-in gaps: **built 25 December 2026** | Bucket 1 | Searching `:help` topics, the change list beside marks and registers, and Neovim's numbered questions (several tag matches, a swap file) as native choices |
+| 43 | Popular plugins drawn natively: **built 25 December 2026** | Bucket 2 | File trees (nvim-tree, Neo-tree, NERDTree) and fugitive's blame as rows (`Folders.swift`); blink.cmp's and coc.nvim's menus; airline, lightline and mini.statusline; mini.pick, Harpoon 1 and vim-plug in the existing panels; changes from vim-gitgutter and mini.diff; Avante, CodeCompanion and CopilotChat replies as formatted text |
+| 44 | Look-and-feel audit: **done 25 December 2026** | Both | Every panel compared from pictures, and every mirrored plugin compared with what its own users expect. Fixed and left-over points are below |
+
+The audit's fixes: panels are as tall as their lists, share one selection colour and keep key hints at the bottom. Pickers show each match's line and text, marked entries, matched and total counts, preview scrolling and Normal mode, and "next" always moves down. Packages lists what Clean deletes and asks first, says what an update brings and why a mason install failed. Trees tell staged from unstaged and show cut, copied, unsaved, bookmarked and faulty files. Blame has the commit and time. Staged diffs through gitsigns compare with HEAD, not the commit before it.
+
+Known gaps, none planned yet:
+- lualine's `on_click` handlers may act on the wrong component, and `%=` does not centre.
+- nvim-dap-ui's watches, breakpoints and REPL, and editing a variable, have no native view; its own windows still open.
+- Source Control has no unpushed or unpulled commit list, inline diff or discard.
+- Custom nvim-cmp and blink.cmp columns are not drawn, nor which-key's icons.
+- Snacks' explorer keeps its own look.
 
 Already built, so not listed again: a quickfix and location list panel (Problems lists both), a symbol outline and Go to Symbol (sidebar, ⇧⌘O and ⌘T), and native toasts for `vim.notify` with a history. A which-key panel was once listed here because the UI protocol does not expose the keys Neovim is waiting for; item 27 built it from which-key's own state instead.
 

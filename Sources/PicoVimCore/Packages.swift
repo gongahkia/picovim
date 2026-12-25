@@ -22,6 +22,29 @@ package struct PackageSnapshot: Sendable, Equatable {
         /// The most recent task error, empty when none.
         package let error: String
         package let source: String
+        /// On disk but no longer in the user's configuration, so Clean and
+        /// Sync delete it.
+        package let unused: Bool
+        /// What a checked update brings, newest first, one commit a line.
+        package let changes: String
+
+        package init(
+            manager: Manager, name: String, installed: Bool, loaded: Bool, onDemand: Bool, commit: String,
+            update: String, working: Bool, error: String, source: String, unused: Bool = false, changes: String = ""
+        ) {
+            self.manager = manager
+            self.name = name
+            self.installed = installed
+            self.loaded = loaded
+            self.onDemand = onDemand
+            self.commit = commit
+            self.update = update
+            self.working = working
+            self.error = error
+            self.source = source
+            self.unused = unused
+            self.changes = changes
+        }
     }
 
     package struct Tool: Sendable, Equatable {
@@ -31,6 +54,21 @@ package struct PackageSnapshot: Sendable, Equatable {
         package let latest: String
         package let installing: Bool
         package let categories: [String]
+        /// Why the last install from this panel failed, empty when it did not.
+        package let error: String
+
+        package init(
+            name: String, installed: Bool, version: String, latest: String, installing: Bool, categories: [String],
+            error: String = ""
+        ) {
+            self.name = name
+            self.installed = installed
+            self.version = version
+            self.latest = latest
+            self.installing = installing
+            self.categories = categories
+            self.error = error
+        }
 
         package var outdated: Bool { installed && !latest.isEmpty && !version.isEmpty && version != latest }
     }
@@ -56,7 +94,8 @@ package struct PackageSnapshot: Sendable, Equatable {
                     loaded: p["loaded"] == .bool(true), onDemand: p["lazy"] == .bool(true),
                     commit: try p["commit"]?.text ?? "", update: try p["update"]?.text ?? "",
                     working: p["working"] == .bool(true), error: try p["error"]?.text ?? "",
-                    source: try p["source"]?.text ?? ""))
+                    source: try p["source"]?.text ?? "", unused: p["unused"] == .bool(true),
+                    changes: try p["changes"]?.text ?? ""))
             if plugins.count >= 2000 { break }
         }
         for item in try info["tools"]?.elements() ?? [] {
@@ -66,7 +105,8 @@ package struct PackageSnapshot: Sendable, Equatable {
                     name: try t["name"]?.text ?? "", installed: t["installed"] == .bool(true),
                     version: try t["version"]?.text ?? "", latest: try t["latest"]?.text ?? "",
                     installing: t["installing"] == .bool(true),
-                    categories: try (t["categories"]?.elements() ?? []).map { try $0.text }))
+                    categories: try (t["categories"]?.elements() ?? []).map { try $0.text },
+                    error: try t["error"]?.text ?? ""))
             if tools.count >= 2000 { break }
         }
     }
@@ -77,6 +117,8 @@ package struct PackageSnapshot: Sendable, Equatable {
 package enum PackageAction: Sendable, Equatable {
     case check, updateAll, sync, clean
     case update(plugin: String)
+    /// lazy.nvim's own install, for a plugin not on disk yet.
+    case installPlugin(String)
     case packUpdate
     /// vim-plug's own commands, which show their progress in its window.
     case plugInstall
@@ -92,6 +134,7 @@ package enum PackageAction: Sendable, Equatable {
         case .sync: [.string("sync"), .string("")]
         case .clean: [.string("clean"), .string("")]
         case .update(let plugin): [.string("update"), .string(plugin)]
+        case .installPlugin(let plugin): [.string("lazy_install"), .string(plugin)]
         case .packUpdate: [.string("pack_update"), .string("")]
         case .plugInstall: [.string("plug_install"), .string("")]
         case .plugUpdate(let plugin): [.string("plug_update"), .string(plugin)]
@@ -133,7 +176,7 @@ extension NeovimSession {
               if #plugins >= 2000 then break end
               local state = p._ or {}
               local info = ok_git and state.installed and p.dir and git.info(p.dir) or nil
-              local failed, running = '', state.working == true
+              local failed, running, changes = '', state.working == true, ''
               for _, task in ipairs(state.tasks or {}) do
                 local ok_run, is_running = pcall(task.running, task)
                 if ok_run and is_running then running = true end
@@ -142,13 +185,24 @@ extension NeovimSession {
                   local ok_out, out = pcall(task.output, task, vim.log.levels.ERROR)
                   failed = ok_out and tostring(out):gsub('\n.*', '') or 'failed'
                 end
+                if task.name == 'log' and state.updates then
+                  local ok_out, out = pcall(task.output, task)
+                  changes = ok_out and vim.trim(tostring(out)):sub(1, 4000) or ''
+                end
               end
               table.insert(plugins, {
                 manager = 'lazy', name = p.name or '', installed = state.installed == true,
                 loaded = state.loaded ~= nil, lazy = p.lazy == true,
                 commit = short(info), update = state.updates and short(state.updates.to) or '',
                 working = running,
-                error = failed, source = p.url or p.dir or '',
+                error = failed, source = p.url or p.dir or '', changes = changes,
+              })
+            end
+            local ok_config, config = pcall(require, 'lazy.core.config')
+            for _, p in ipairs(ok_config and config.to_clean or {}) do
+              table.insert(plugins, {
+                manager = 'lazy', name = p.name or '', installed = true, loaded = false, lazy = false, commit = '',
+                update = '', working = false, error = '', source = p.dir or '', unused = true,
               })
             end
           end
@@ -210,6 +264,7 @@ extension NeovimSession {
               name = pkg.name, installed = installed, version = version,
               latest = ok_latest and latest or '', installing = pkg:is_installing(),
               categories = (pkg.spec and pkg.spec.categories) or {},
+              error = (_G.__picovim_mason_errors or {})[pkg.name] or '',
             })
           end
         end
@@ -228,11 +283,22 @@ extension NeovimSession {
               vim.cmd('PlugUpdate ' .. vim.fn.fnameescape(name))
             elseif action == 'install' or action == 'uninstall' then
               local pkg = require('mason-registry').get_package(name)
-              if action == 'install' then pkg:install() else pkg:uninstall() end
+              if action == 'install' then
+                -- mason's own notice needs its window loaded.
+                _G.__picovim_mason_errors = _G.__picovim_mason_errors or {}
+                _G.__picovim_mason_errors[name] = nil
+                pkg:install({}, function(success, reason)
+                  if success then return end
+                  local text = vim.trim(tostring(reason or '')):gsub('\n.*', '')
+                  _G.__picovim_mason_errors[name] = text ~= '' and text:sub(1, 300) or 'Could not install'
+                end)
+              else
+                pkg:uninstall()
+              end
             else
               local opts = {show = false}
               if name ~= '' then opts.plugins = {name} end
-              require('lazy')[action](opts)
+              require('lazy')[action == 'lazy_install' and 'install' or action](opts)
             end
           end)
           if not ok then

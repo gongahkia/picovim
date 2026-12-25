@@ -216,11 +216,36 @@ extension NeovimSession {
           return result
         end
 
-        -- A Git status such as ' M', '.M', '??' or 'A ' as one letter.
-        local function letter(status)
-          local first = type(status) == 'string' and status:match('[^%s%.]') or ''
-          return first == '?' and 'U' or first == '!' and '' or first
+        -- Git statuses such as ' M', '.M', '??' or 'A ' as one mark: a tick
+        -- when all of it is staged, '!' for a conflict, else its letter.
+        local function letter(codes)
+          local staged, changed, conflict
+          for _, code in ipairs(type(codes) == 'table' and codes or { codes }) do
+            code = type(code) == 'string' and (#code == 1 and ' ' .. code or code) or ''
+            local index, tree = code:match('^(.)(.)')
+            if index == '?' or tree == '?' then
+              changed = changed or 'U'
+            elseif index and index ~= '!' then
+              if index == 'U' or tree == 'U' or code == 'AA' or code == 'DD' then conflict = true end
+              if tree:match('%a') then changed = changed or tree elseif index:match('%a') then staged = staged or index end
+            end
+          end
+          return conflict and '!' or changed or staged and '✓' .. staged or ''
         end
+        -- What else the plugin marks: cut, copied, unsaved, bookmarked, problems.
+        local function note(...)
+          local words = {}
+          for index = 1, select('#', ...) do
+            local word = select(index, ...)
+            if type(word) == 'string' and word ~= '' then words[#words + 1] = word end
+          end
+          return table.concat(words, ', ')
+        end
+        local function try(read)
+          local ok, value = pcall(read)
+          return ok and value or nil
+        end
+        local severities = { 'error', 'warning' }
         local function root_row(path)
           path = #path > 1 and path:gsub('/$', '') or path
           local name = vim.fs.basename(path)
@@ -247,7 +272,8 @@ extension NeovimSession {
                 local flag = text:match('^[^%w%.]*%[([^%]]+)%]') or ''
                 result[#result + 1] = { (name:gsub('/$', '')), folder and 'directory' or 'file',
                   text:match(' %-> (.+)$') or '', math.max(0, depth - 1),
-                  folder and (text:find(open, 1, true) and 2 or 1) or 0, flag }
+                  folder and (text:find(open, 1, true) and 2 or 1) or 0, flag,
+                  text:match('{[^{}]+}') and 'bookmark' or '' }
               end
             end
             return result
@@ -280,7 +306,13 @@ extension NeovimSession {
               local folder = node.nodes ~= nil
               local ok, codes = pcall(node.get_git_xy, node)
               result[#result + 1] = { name, folder and 'directory' or node.type or 'file', node.link_to or '', depth,
-                folder and (node.open and 2 or 1) or 0, letter(ok and codes and codes[1] or '') }
+                folder and (node.open and 2 or 1) or 0, letter(ok and codes or ''),
+                note(try(function() return tree.clipboard:is_cut(node) and 'cut' or tree.clipboard:is_copied(node) and 'copied' end),
+                  try(function() return tree.marks:get(node) and 'bookmark' end),
+                  try(function()
+                    local status = require('nvim-tree.diagnostics').get_diag_status(node)
+                    return status and severities[status.value]
+                  end)) }
             end
           end
           return result
@@ -304,10 +336,19 @@ extension NeovimSession {
               local status
               if known and git.find_existing_status_code then
                 local ok, code = pcall(git.find_existing_status_code, node.path, state.git_base_by_worktree)
-                status = ok and (type(code) == 'table' and code[1] or code) or nil
+                status = ok and code or nil
               end
               result[#result + 1] = { node.name, folder and 'directory' or 'file', node.is_link and node.link_to or '',
-                math.max(0, depth - 2), folder and (node:is_expanded() and 2 or 1) or 0, letter(status) }
+                math.max(0, depth - 2), folder and (node:is_expanded() and 2 or 1) or 0, letter(status),
+                note(try(function() return ({ cut = 'cut', copy = 'copied' })[state.clipboard[node:get_id()].action] end),
+                  try(function()
+                    local info = require('neo-tree.utils').index_by_path(state.opened_buffers or {}, node.path)
+                    return info and info.modified and 'unsaved'
+                  end),
+                  try(function()
+                    local found = require('neo-tree.utils').index_by_path(state.diagnostics_lookup or {}, node:get_id())
+                    return found and severities[found.severity_number]
+                  end)) }
             end
           end
           return result
@@ -317,9 +358,9 @@ extension NeovimSession {
           local result, before = {}, nil
           for index, line in ipairs(api.nvim_buf_get_lines(buffer, first - 1, last, false)) do
             local hash, inside = line:match('^%^?(%x+)[^%(]*%((.*)$')
-            local author, day = (inside or ''):match('^(.-)%s+(%d%d%d%d%-%d%d%-%d%d)')
+            local author, day, time = (inside or ''):match('^(.-)%s+(%d%d%d%d%-%d%d%-%d%d)%s*(%d*:?%d*)')
             if not author then return nil end
-            result[#result + 1] = { author, 'commit', hash, 0, index > 1 and hash == before and 1 or 0, '', day }
+            result[#result + 1] = { author, 'commit', hash, 0, index > 1 and hash == before and 1 or 0, '', day, time }
             before = hash
           end
           return result

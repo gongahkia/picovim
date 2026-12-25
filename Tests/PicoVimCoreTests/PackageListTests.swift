@@ -47,6 +47,34 @@ struct PackageListTests {
         #expect(list.rows[6].detail == "vim.pack · abc1234 · owner/packed" && list.rows[6].id == "pack/packed")
         #expect(list.rows[7].detail == "lazy.nvim · abc1234 · owner/zeta.nvim")
         #expect(list.summary == "8 plugins · 1 update · 2 errors")
+        #expect(list.rows[5].action?.action == .installPlugin("gone.nvim"))
+    }
+
+    @Test func updatesSayWhatTheyBringAndUnusedPluginsAreListed() {
+        func plugin(_ name: String, update: String = "", unused: Bool = false, changes: String = "")
+            -> PackageSnapshot.Plugin
+        {
+            .init(
+                manager: .lazy, name: name, installed: true, loaded: false, onDemand: false, commit: "abc1234",
+                update: update, working: false, error: "", source: "", unused: unused, changes: changes)
+        }
+        var snapshot = PackageSnapshot()
+        snapshot.plugins = [
+            plugin(
+                "new", update: "def5678",
+                changes: "def5678 feat!: drop old keys (1 day ago)\n1234567 fix: a (2 days ago)"),
+            plugin("old", unused: true),
+        ]
+        snapshot.tools = [
+            .init(
+                name: "ruff", installed: false, version: "", latest: "", installing: false, categories: [],
+                error: "no network")
+        ]
+        let rows = PackageList(snapshot, section: .plugins).rows
+        #expect(rows[0].detail == "Breaking changes · 2 commits · def5678 feat!: drop old keys (1 day ago)")
+        #expect(rows[1].status == .unused && rows[1].status.isNotable && rows[1].action == nil)
+        let tool = PackageList(snapshot, section: .tools).rows[0]
+        #expect(tool.status == .failed("no network") && tool.action?.title == "Try Again")
     }
 
     @Test func toolsShowInstalledUntilASearchFindsTheRest() {

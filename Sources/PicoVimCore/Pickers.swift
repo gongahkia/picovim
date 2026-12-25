@@ -8,11 +8,26 @@ package struct PickerSnapshot: Sendable, Equatable {
         /// The file and line the entry points at, when it says.
         package let path: String
         package let line: Int
+        /// Among those the picker acts on together, as Tab marks them.
+        package let marked: Bool
 
-        package init(text: String, path: String = "", line: Int = 0) {
-            self.text = text
+        package init(text: String, path: String = "", line: Int = 0, marked: Bool = false) {
+            self.marked = marked
+            self.text = Self.withoutIcons(text)
             self.path = path
             self.line = line
+        }
+
+        /// Icon fonts keep their icons in Unicode's private areas, which
+        /// show as boxes in any other font; the list draws its own.
+        private static func withoutIcons(_ text: String) -> String {
+            func isIcon(_ scalar: Unicode.Scalar) -> Bool {
+                (0xE000...0xF8FF).contains(scalar.value) || scalar.value >= 0xF0000
+            }
+            guard text.unicodeScalars.contains(where: isIcon) else { return text }
+            var kept = String.UnicodeScalarView()
+            kept.append(contentsOf: text.unicodeScalars.filter { !isIcon($0) })
+            return String(kept).trimmingCharacters(in: .whitespaces)
         }
     }
 
@@ -28,6 +43,10 @@ package struct PickerSnapshot: Sendable, Equatable {
     /// selection is past the first `limit`.
     package let selected: Int?
     package let total: Int
+    /// Everything searched, or 0 when the plugin does not say.
+    package let all: Int
+    /// The prompt is in Normal mode, where letters are commands.
+    package let normal: Bool
     /// What the plugin's own previewer shows, from its top line.
     package let preview: [String]
     package let closed: Bool
@@ -36,7 +55,8 @@ package struct PickerSnapshot: Sendable, Equatable {
 
     package init(
         buffer: Int, source: String = "telescope", title: String = "", prompt: String = "", entries: [Entry] = [],
-        selected: Int? = nil, total: Int = 0, preview: [String] = [], closed: Bool = false
+        selected: Int? = nil, total: Int = 0, all: Int = 0, normal: Bool = false, preview: [String] = [],
+        closed: Bool = false
     ) {
         self.buffer = buffer
         self.source = source
@@ -45,6 +65,8 @@ package struct PickerSnapshot: Sendable, Equatable {
         self.entries = entries
         self.selected = selected
         self.total = total
+        self.all = all
+        self.normal = normal
         self.preview = preview
         self.closed = closed
     }
@@ -69,14 +91,15 @@ package struct PickerSnapshot: Sendable, Equatable {
                 if case .string(let value)? = entry["path"] { path = value }
                 var line = 0
                 if case .int(let value)? = entry["line"] { line = value }
-                entries.append(Entry(text: text, path: path, line: line))
+                entries.append(Entry(text: text, path: path, line: line, marked: entry["marked"] == .bool(true)))
             }
         }
         let selected = number("selected").flatMap { entries.indices.contains($0) ? $0 : nil }
         self.init(
             buffer: buffer, source: text("source").isEmpty ? "telescope" : text("source"), title: text("title"),
             prompt: text("prompt"), entries: entries, selected: selected, total: number("total") ?? entries.count,
-            preview: strings("preview"), closed: info["closed"] == .bool(true))
+            all: number("all") ?? 0, normal: info["normal"] == .bool(true), preview: strings("preview"),
+            closed: info["closed"] == .bool(true))
     }
 }
 
@@ -131,9 +154,11 @@ extension NeovimSession {
                         end
                       end
                     end
-                    local function type_keys(window)
+                    local function type_keys(window, changed)
                       if window and api.nvim_win_is_valid(window) then api.nvim_set_current_win(window) end
                       api.nvim_input(argument)
+                      -- Marking, scrolling the preview and changing mode say nothing themselves.
+                      if changed then vim.defer_fn(changed, 60) end
                     end
                     if snacks then
                       if action == 'prompt' then
@@ -143,7 +168,7 @@ extension NeovimSession {
                       elseif action == 'select' then
                         snacks.list:view(argument + 1)
                       else
-                        type_keys(snacks.input.win.win)
+                        type_keys(snacks.input.win.win, snacks.__picovim_send)
                       end
                       return
                     end
@@ -174,7 +199,7 @@ extension NeovimSession {
                     elseif action == 'select' then
                       picker:set_selection(picker:get_row(argument + 1))
                     else
-                      type_keys(picker.prompt_win)
+                      type_keys(picker.prompt_win, picker.__picovim_send)
                     end
                     """),
                 .array([.string(action), .int(buffer), argument]),
@@ -188,7 +213,35 @@ extension NeovimSession {
         local key = '__picovim_picker_' .. channel
         _G[key] = (_G[key] or 0) + 1
         local generation = _G[key]
+        if _G[key .. '_restore'] then
+          _G[key .. '_restore']()
+          _G[key .. '_restore'] = nil
+        end
         if not enabled then return end
+        \#(NeovimSession.whenLoadedScript)
+        -- The panel lists the best result first, so the picker must too, or
+        -- its own "next" would move the highlight up.
+        local restore_new
+        local stop = when_loaded('telescope.pickers', function(pickers)
+          local new = pickers.new
+          local function best_first(...)
+            local picker = new(...)
+            if picker and picker.sorting_strategy ~= 'ascending' then
+              picker.sorting_strategy = 'ascending'
+              picker.scroller = require('telescope.pickers.scroller').create(picker.scroll_strategy, 'ascending')
+            end
+            return picker
+          end
+          pickers.new = best_first
+          restore_new = function() if pickers.new == best_first then pickers.new = new end end
+        end)
+        _G[key .. '_restore'] = function()
+          stop()
+          if restore_new then restore_new() end
+        end
+        local function is_normal(window)
+          return window == api.nvim_get_current_win() and api.nvim_get_mode().mode == 'n'
+        end
 
         local function snapshot(buffer, picker)
           local entries, selected = {}, nil
@@ -209,7 +262,7 @@ extension NeovimSession {
               entries[#entries + 1] = {
                 text = tostring(text or ''):gsub('\n', ' '):sub(1, 500),
                 path = type(path) == 'string' and path or '',
-                line = tonumber(entry.lnum) or 0,
+                line = tonumber(entry.lnum) or 0, marked = picker:is_multi_selected(entry) and true or false,
               }
               if entry == chosen then selected = #entries - 1 end
             end
@@ -227,6 +280,7 @@ extension NeovimSession {
           return {
             buffer = buffer, source = 'telescope', title = tostring(picker.prompt_title or ''), prompt = prompt,
             entries = entries, selected = selected, total = picker.manager and picker.manager:num_results() or 0,
+            all = picker.stats and picker.stats.processed or 0, normal = is_normal(picker.prompt_win),
             preview = preview,
           }
         end
@@ -250,12 +304,24 @@ extension NeovimSession {
               end
             end
           end
+          local last
           local function send()
             if _G[key] ~= generation or not api.nvim_buf_is_valid(buffer) then return end
             pcall(hide)
             local ok, payload = pcall(snapshot, buffer, picker)
-            if ok then pcall(vim.rpcnotify, channel, 'picovim_picker', payload) end
+            if ok and not vim.deep_equal(payload, last) then
+              last = payload
+              pcall(vim.rpcnotify, channel, 'picovim_picker', payload)
+            end
           end
+          picker.__picovim_send = send
+          api.nvim_create_autocmd('ModeChanged', {
+            group = group, pattern = { '*:n', '*:i' }, desc = 'PicoVim picker mode',
+            callback = function()
+              if not api.nvim_buf_is_valid(buffer) then return true end
+              if api.nvim_get_current_buf() == buffer then vim.defer_fn(send, 20) end
+            end,
+          })
           local waiting = false
           local function soon(delay)
             if waiting then return end
@@ -296,13 +362,20 @@ extension NeovimSession {
           for index = 1, math.min(count, limit) do
             local item = picker.list:get(index)
             if item then
+              -- The picker's own format: a match's line and text, a symbol's name.
               local text = item.text
-              if type(item.file) == 'string' and item.file ~= '' then text = vim.fn.fnamemodify(item.file, ':~:.') end
+              local shown, line = pcall(function()
+                Snacks.picker.util.resolve(item)
+                local parts = Snacks.picker.highlight.resolve(picker.format(item, picker), 160)
+                return (Snacks.picker.highlight.to_text(parts))
+              end)
+              if shown and vim.trim(line) ~= '' then text = vim.trim(line) end
               local ok, path = pcall(Snacks.picker.util.path, item)
               entries[#entries + 1] = {
                 text = tostring(text or ''):gsub('\n', ' '):sub(1, 500),
                 path = ok and type(path) == 'string' and path or '',
                 line = type(item.pos) == 'table' and tonumber(item.pos[1]) or 0,
+                marked = picker.list:is_selected(item),
               }
               if index == picker.list.cursor then selected = #entries - 1 end
             end
@@ -312,7 +385,8 @@ extension NeovimSession {
             buffer = buffer, source = 'snacks',
             title = tostring(picker.title or picker.opts.title or picker.opts.source or ''),
             prompt = picker.input:get(), entries = entries, selected = selected, total = count,
-            preview = preview_of(window),
+            all = picker.finder and picker.finder.items and #picker.finder.items or 0,
+            normal = is_normal(picker.input.win.win), preview = preview_of(window),
           }
         end
 
@@ -325,7 +399,14 @@ extension NeovimSession {
             if candidate.input and candidate.input.win and candidate.input.win.buf == buffer then picker = candidate end
           end
           if not picker or picker.__picovim == generation then return end
+          -- The explorer and others that stay open are sidebars, not pickers.
+          if picker.opts.source == 'explorer' or picker.opts.auto_close == false then return end
           picker.__picovim = generation
+          -- Best first, as the panel lists them.
+          if picker.list.reverse then
+            picker.list.reverse = false
+            pcall(picker.list.update, picker.list, { force = true })
+          end
           -- Snacks' own windows, which the panel draws in place of: hidden,
           -- they keep the cursor and every key, and Snacks' later layout
           -- changes leave them hidden.
@@ -341,12 +422,24 @@ extension NeovimSession {
               end
             end
           end
+          local last
           local function send()
             if _G[key] ~= generation or picker.closed then return end
             pcall(hide)
             local ok, payload = pcall(snacks_snapshot, buffer, picker)
-            if ok then pcall(vim.rpcnotify, channel, 'picovim_picker', payload) end
+            if ok and not vim.deep_equal(payload, last) then
+              last = payload
+              pcall(vim.rpcnotify, channel, 'picovim_picker', payload)
+            end
           end
+          picker.__picovim_send = send
+          api.nvim_create_autocmd('ModeChanged', {
+            group = group, pattern = { '*:n', '*:i' }, desc = 'PicoVim picker mode',
+            callback = function()
+              if not api.nvim_buf_is_valid(buffer) then return true end
+              if api.nvim_get_current_buf() == buffer then vim.defer_fn(send, 20) end
+            end,
+          })
           local waiting, cursor = false, nil
           local function soon(delay)
             if waiting then return end
@@ -414,13 +507,14 @@ extension NeovimSession {
           for index, item in ipairs(matches.all or {}) do
             if index > limit then break end
             entries[index] = mini_entry(item)
+            entries[index].marked = vim.list_contains(matches.marked_inds or {}, matches.all_inds[index])
             if matches.all_inds[index] == matches.current_ind then selected = index - 1 end
           end
           mini.buffer = state.buffers.main
           local payload = {
             buffer = mini.buffer, source = 'mini.pick', title = tostring((options.source or {}).name or ''),
             prompt = table.concat(pick.get_picker_query() or {}), entries = entries, selected = selected,
-            total = #(matches.all or {}), preview = mini_preview(selected and entries[selected + 1]),
+            total = #(matches.all or {}), all = #(pick.get_picker_items() or {}), preview = mini_preview(selected and entries[selected + 1]),
           }
           if vim.deep_equal(payload, mini.last) then return end
           mini.last = payload

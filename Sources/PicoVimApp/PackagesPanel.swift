@@ -336,7 +336,24 @@ final class PackagesPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
 
     @objc private func toolbarAction(_ sender: ActionButton) {
         guard let action = sender.packageAction else { return }
-        perform(action)
+        let unused = snapshot?.plugins.filter(\.unused).map(\.name).sorted() ?? []
+        guard action == .clean || action == .sync else { return perform(action) }
+        guard !unused.isEmpty, let window else {
+            if action == .clean { summary.stringValue = "Nothing to clean" } else { perform(action) }
+            return
+        }
+        // lazy.nvim lists these before it deletes them, so this does too.
+        let alert = NSAlert()
+        alert.messageText =
+            "Delete \(unused.count) plugin\(unused.count == 1 ? "" : "s") no longer in your configuration?"
+        alert.informativeText =
+            unused.prefix(12).joined(separator: "\n") + (unused.count > 12 ? "\nand \(unused.count - 12) more" : "")
+            + "\n\nThey can be installed again if you add them back."
+        alert.addButton(withTitle: action == .clean ? "Delete" : "Sync and Delete").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            if response == .alertFirstButtonReturn { self?.perform(action) }
+        }
     }
 
     @objc private func openManager(_ sender: ActionButton) {
@@ -497,11 +514,11 @@ private final class PackageRow: NSTableCellView {
         title.stringValue = row.title
         detail.stringValue = row.detail
         status.stringValue = row.status.label
-        status.toolTip = if case .failed(let message) = row.status { message } else { nil }
+        toolTip = if case .failed(let message) = row.status { message } else { row.changes.isEmpty ? nil : row.changes }
         status.textColor =
             switch row.status {
             case .failed: .systemRed
-            case .update, .outdated: .systemOrange
+            case .update, .outdated, .unused: .systemOrange
             case .loaded: .secondaryLabelColor  // the usual state, so nothing to notice
             default: .secondaryLabelColor
             }

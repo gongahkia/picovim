@@ -43,6 +43,16 @@ The historical M2B checkpoint predates M3–M5 and passed 58 portable tests. Its
 
 ## Session record
 
+### 25 December 2026 · popular plugins drawn natively, then a look-and-feel audit
+
+At the owner's request: the remaining built-in gaps, native views for the most popular plugins that have something to draw, and an audit of every panel. Items 42 to 44 of the [running to-do](native-ui.md#running-to-do-17-december-2026) list what was built, fixed and left.
+- `OverlayPanel` now sizes panels to their lists (`fit`), draws one selection (`PanelRowView`) and places key hints (`layoutNote`). Use them in new panels.
+- Telescope pickers are created best first (`pickers.new` is wrapped) so its own "next" moves down the panel.
+- Real faults found on the way: staged diffs through gitsigns compared with the commit before HEAD, diffs of a file with unsaved changes failed with E37, and Packages ran Clean without saying what it deletes.
+- **Checked:** 435 tests pass in both modes, and all 72 pinned-plugin scenarios pass with native, composed and separate-window UI. Off-screen pictures of the panels, trees, blame and Telescope with the owner's configuration look right.
+- **Not checked:** a focused window, real clicks, Clean's confirmation sheet, a failed mason install, which-key scrolling on screen, and CodeCompanion or CopilotChat.
+- **Next action:** the owner tries the newer list in [manual checks](manual-checks.md). Not installed or pushed.
+
 ### 25 December 2026 · completion menu, Markdown outline, Zen mode
 
 At the owner's request, items 38 to 41 of the [running to-do](native-ui.md#running-to-do-17-december-2026), each with its switch.

@@ -349,11 +349,14 @@ extension NeovimSession {
         local ok, err = pcall(function()
           if vim.api.nvim_win_get_config(0).relative ~= '' then vim.cmd('wincmd p') end
           local full = root .. '/' .. path
-          vim.cmd('tab drop ' .. vim.fn.fnameescape(full))
+          -- `:drop` refuses a file with unsaved changes, even one on show.
+          local open = vim.fn.win_findbuf(vim.fn.bufnr('^' .. vim.fn.escape(full, '\\*?[{,') .. '$'))[1]
+          if open then vim.api.nvim_set_current_win(open) else vim.cmd('tab drop ' .. vim.fn.fnameescape(full)) end
           -- Only a gitsigns the user set up; requiring it here would load it bare.
           local gs = package.loaded.gitsigns
           if gs and gs.diffthis and vim.b.gitsigns_status_dict then
-            gs.diffthis(staged and '~' or nil)
+            -- '~' would be the commit before HEAD.
+            gs.diffthis(staged and 'HEAD' or nil)
             return
           end
           local base = staged and 'HEAD:' or ':'

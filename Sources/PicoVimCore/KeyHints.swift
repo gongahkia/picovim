@@ -23,8 +23,11 @@ package struct KeyHints: Equatable, Sendable {
     /// The mode which-key was triggered in: `n`, `x`, `o`, `i`…
     package let mode: String
     package let items: [Item]
+    /// 1 or -1 when which-key's own keys scroll the same list on or back.
+    package let scroll: Int
 
-    package init(prefix: String, mode: String, items: [Item]) {
+    package init(prefix: String, mode: String, items: [Item], scroll: Int = 0) {
+        self.scroll = scroll
         self.prefix = prefix
         self.mode = mode
         self.items = items
@@ -45,7 +48,9 @@ package struct KeyHints: Equatable, Sendable {
                 return Item(key: text(parts[0]), input: text(parts[1]), description: text(parts[2]), group: group == 1)
             }
         }
-        self.init(prefix: text(info["prefix"]), mode: text(info["mode"]), items: items)
+        var scroll = 0
+        if case .int(let value)? = info["scroll"] { scroll = value.signum() }
+        self.init(prefix: text(info["prefix"]), mode: text(info["mode"]), items: items, scroll: scroll)
     }
 }
 
@@ -81,7 +86,8 @@ extension NeovimSession {
           local Layout = package.loaded['which-key.layout'] or require('which-key.layout')
           local Win = package.loaded['which-key.win'] or require('which-key.win')
           local State = package.loaded['which-key.state'] or require('which-key.state')
-          local show, hide = View.show, View.hide
+          local show, hide, scroll = View.show, View.hide, View.scroll
+          local last
           if type(show) ~= 'function' or type(hide) ~= 'function' or type(Layout.new) ~= 'function'
             or type(Win.show) ~= 'function' then
             return
@@ -113,8 +119,19 @@ extension NeovimSession {
               }
             end
             shown = true
-            notify({ prefix = state.node and state.node.keys or '', mode = state.mode and state.mode.mode or '',
-              items = items })
+            last = { prefix = state.node and state.node.keys or '', mode = state.mode and state.mode.mode or '',
+              items = items }
+            notify(last)
+          end
+          if type(scroll) == 'function' then
+            View.scroll = function(up, ...)
+              if shown and last then
+                -- which-key shows its list again after a scroll: the same one.
+                notify(vim.tbl_extend('force', last, { scroll = up and -1 or 1 }))
+                return
+              end
+              return scroll(up, ...)
+            end
           end
           View.hide = function(...)
             hide(...)
@@ -124,7 +141,7 @@ extension NeovimSession {
             end
           end
           restore = function()
-            View.show, View.hide = show, hide
+            View.show, View.hide, View.scroll = show, hide, scroll
             -- A popup already open is hidden: close it, and which-key opens a
             -- visible one on its next key.
             pcall(hide)

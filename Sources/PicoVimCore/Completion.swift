@@ -399,7 +399,10 @@ extension NeovimSession {
             for index, item in ipairs(shown) do
               local detail = type(item.labelDetails) == 'table' and item.labelDetails.description or ''
               local old = item.deprecated == true or type(item.tags) == 'table' and vim.tbl_contains(item.tags, 1)
-              local row = { labels[index], item.kind or 0, type(detail) == 'string' and detail or '', old and 1 or 0 }
+              -- Overloads differ only here: "add(a, b)".
+              local extra = type(item.labelDetails) == 'table' and item.labelDetails.detail or ''
+              local label = labels[index] .. (type(extra) == 'string' and extra:gsub('\n', ' ') or '')
+              local row = { label, item.kind or 0, type(detail) == 'string' and detail or '', old and 1 or 0 }
               for _, at in ipairs(ok and matched[index] or {}) do row[#row + 1], row[#row + 2] = at + 1, at + 1 end
               items[index] = row
             end
@@ -499,7 +502,7 @@ extension NeovimSession {
               matches[#matches + 1] = { from, to }
             elseif name == 'CocPumDeprecated' then
               old = 1
-            elseif name:find('^CocSymbol') or name == 'CocPumShortcut' or name == 'CocPumDetail' then
+            elseif name:find('^CocSymbol') or name == 'CocPumShortcut' then
               finish = math.min(finish, from)
               if name == 'CocPumShortcut' then source_name = vim.trim(text:sub(from + 1, to)):gsub('^%[(.*)%]$', '%1') end
               kind = kinds[name] or kind

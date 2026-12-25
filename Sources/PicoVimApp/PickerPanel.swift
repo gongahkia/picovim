@@ -2,6 +2,7 @@ import AppKit
 import PicoVimCore
 import PicoVimMac
 import PicoVimPresentation
+import UniformTypeIdentifiers
 
 /// A Telescope or Snacks picker drawn natively: its prompt as a search field,
 /// its results as a list and its previewer's text beside them. The plugin
@@ -20,6 +21,7 @@ final class PickerPanel: OverlayPanel, NSSearchFieldDelegate, NSTableViewDataSou
     private(set) var snapshot: PickerSnapshot
     private let header = NSTextField(labelWithString: "")
     private let count = NSTextField(labelWithString: "")
+    private let hint = NSTextField(labelWithString: "")
     private let field = NSSearchField()
     private let table = KeyTable()
     private let scroll = NSScrollView()
@@ -37,12 +39,15 @@ final class PickerPanel: OverlayPanel, NSSearchFieldDelegate, NSTableViewDataSou
         count.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         count.textColor = .secondaryLabelColor
         count.alignment = .right
+        hint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        hint.textColor = .tertiaryLabelColor
+        hint.lineBreakMode = .byTruncatingTail
         field.delegate = self
         field.sendsSearchStringImmediately = true
         field.focusRingType = .none
         table.addTableColumn(NSTableColumn(identifier: NSUserInterfaceItemIdentifier("entry")))
         table.headerView = nil
-        table.rowHeight = 20
+        table.rowHeight = 24
         table.backgroundColor = .clear
         table.style = .plain
         table.dataSource = self
@@ -66,7 +71,7 @@ final class PickerPanel: OverlayPanel, NSSearchFieldDelegate, NSTableViewDataSou
         previewScroll.drawsBackground = false
         previewScroll.hasVerticalScroller = true
         previewScroll.hasHorizontalScroller = true
-        for view in [header, count, field, scroll, previewScroll] { addSubview(view) }
+        for view in [header, count, field, scroll, previewScroll, hint] { addSubview(view) }
         show(snapshot)
     }
 
@@ -76,7 +81,13 @@ final class PickerPanel: OverlayPanel, NSSearchFieldDelegate, NSTableViewDataSou
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.window === event.window, self.superview != nil else { return event }
             let flags = event.modifierFlags.intersection([.control, .option, .command])
-            guard flags.contains(.control) || flags == .option else { return event }
+            // In the prompt's Normal mode, letters are the picker's commands too.
+            let command =
+                self.snapshot.normal && flags.isEmpty
+                && event.characters?.unicodeScalars.first.map {
+                    $0.value > 0x20 && $0.value != 0x7F && !(0xF700...0xF8FF).contains($0.value)
+                } == true
+            guard flags.contains(.control) || flags == .option || command else { return event }
             guard case .notation(let keys) = KeyboardAdapter.stroke(event).route(optionAsMeta: true) else {
                 return event
             }
@@ -96,9 +107,14 @@ final class PickerPanel: OverlayPanel, NSSearchFieldDelegate, NSTableViewDataSou
         self.snapshot = snapshot
         guard !snapshot.closed else { return }
         header.stringValue = snapshot.title.isEmpty ? snapshot.source.capitalized : snapshot.title
+        let marked = snapshot.entries.count(where: \.marked)
         count.stringValue =
-            snapshot.total > snapshot.entries.count
-            ? "\(snapshot.entries.count) of \(snapshot.total)" : "\(snapshot.total)"
+            (marked > 0 ? "\(marked) marked · " : "")
+            + (snapshot.all > snapshot.total ? "\(snapshot.total) of \(snapshot.all)" : "\(snapshot.total)")
+        hint.stringValue =
+            snapshot.normal
+            ? "Normal mode: letters are commands · i types again · esc close"
+            : "↩ open · ⇥ mark · esc close"
         if typed == nil || typed == snapshot.prompt {
             typed = nil
             if field.stringValue != snapshot.prompt { field.stringValue = snapshot.prompt }
@@ -169,27 +185,53 @@ final class PickerPanel: OverlayPanel, NSSearchFieldDelegate, NSTableViewDataSou
     override func layout() {
         super.layout()
         let listWidth = floor(bounds.width * 0.45)
-        header.frame = CGRect(x: 16, y: 12, width: listWidth - 100, height: 18)
-        count.frame = CGRect(x: listWidth - 90, y: 13, width: 80, height: 16)
+        header.frame = CGRect(x: 16, y: 12, width: listWidth - 190, height: 18)
+        count.frame = CGRect(x: listWidth - 176, y: 13, width: 166, height: 16)
+        layoutNote(hint)
         field.frame = CGRect(x: 12, y: 36, width: listWidth - 18, height: 26)
-        scroll.frame = CGRect(x: 6, y: 68, width: listWidth - 6, height: bounds.height - 74)
+        scroll.frame = CGRect(x: 6, y: 68, width: listWidth - 6, height: bounds.height - 68 - 30)
         table.tableColumns.first?.width = scroll.contentSize.width
         previewScroll.frame = CGRect(
-            x: listWidth + 6, y: 12, width: bounds.width - listWidth - 18, height: bounds.height - 18)
+            x: listWidth + 6, y: 12, width: bounds.width - listWidth - 18, height: bounds.height - 12 - 30)
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { snapshot.entries.count }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard snapshot.entries.indices.contains(row) else { return nil }
-        let label = NSTextField(labelWithString: snapshot.entries[row].text)
-        label.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        let entry = snapshot.entries[row]
+        let text = NSMutableAttributedString(
+            string: entry.text,
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor,
+            ])
+        // What was typed, where it stands whole; the plugin's own fuzzy matching stays its own.
+        for word in snapshot.prompt.split(separator: " ") {
+            let found = (entry.text as NSString).range(of: String(word), options: .caseInsensitive)
+            guard found.location != NSNotFound else { continue }
+            text.addAttributes(
+                [.font: NSFont.boldSystemFont(ofSize: 13), .foregroundColor: NSColor.controlAccentColor], range: found)
+        }
+        let label = NSTextField(labelWithAttributedString: text)
         label.lineBreakMode = .byTruncatingMiddle
         let cell = NSTableCellView()
-        label.frame = CGRect(x: 8, y: 2, width: tableView.bounds.width - 16, height: 16)
+        var left: CGFloat = 8
+        if entry.marked || !entry.path.isEmpty {
+            let type = UTType(filenameExtension: (entry.path as NSString).pathExtension) ?? .data
+            let image =
+                entry.marked
+                ? NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: "Marked")
+                : NSWorkspace.shared.icon(for: type)
+            let icon = NSImageView(image: image ?? NSImage())
+            icon.contentTintColor = .controlAccentColor
+            icon.frame = CGRect(x: 8, y: 4, width: 16, height: 16)
+            cell.addSubview(icon)
+            left = 30
+        }
+        label.frame = CGRect(x: left, y: 3, width: tableView.bounds.width - left - 8, height: 17)
         label.autoresizingMask = [.width]
         cell.addSubview(label)
-        cell.setAccessibilityLabel(label.stringValue)
+        cell.setAccessibilityLabel(entry.text + (entry.marked ? ", marked" : ""))
         return cell
     }
 }
