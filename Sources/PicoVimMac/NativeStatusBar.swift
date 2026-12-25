@@ -33,7 +33,7 @@ final class NativeStatusBar: NSView {
 
     override var isFlipped: Bool { true }
 
-    /// `mode` leads the bar of the current window, unless lualine shows it.
+    /// `mode` leads the bar of the current window, unless the plugin shows it.
     func show(_ bar: StatusBar, status: FileStatus?, mode: ModeStatus? = nil) {
         guard bar != self.bar || status != self.status || mode != self.mode else { return }
         self.bar = bar
@@ -97,8 +97,8 @@ final class NativeStatusBar: NSView {
                     background: run?.background, bold: bold)
             }
             let sides = bar.sides
-            if !bar.runs.contains(where: { ModeStatus.lualineNames.contains($0.label) }) {
-                // The theme's own accent, which lualine changes with the mode.
+            if !ModeStatus.isShown(in: bar.runs.map(\.label).filter { !$0.isEmpty }) {
+                // The theme's own accent, which the plugin changes with the mode.
                 let (placed, width) = item(
                     text(mode.name, like: sides.left.first, bold: true), x: left, fromRight: false)
                 laid.append(placed)

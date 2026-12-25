@@ -630,7 +630,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
             guard currentLook.completion else { return }
             switch event {
             case .menu(let menu): showCompletion(menu)
-            case .closed: if completionView?.shown?.source == .cmp { showCompletion(nil) }
+            case .closed: if completionView?.shown?.source == .plugin { showCompletion(nil) }
             case .documentation(let text): documentCompletion(text)
             case .scrollDocumentation(let lines): completionView?.documentation.scroll(lines: lines)
             }
@@ -785,25 +785,24 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         guard let container, let completionView, let menu = completionView.shown else { return }
         var anchor = container.convert(
             editorView.cellsRect(row: menu.row, column: menu.column, width: 1), from: editorView)
-        if menu.source == .neovim, let popup, popup.grid == -1,
-            let field = external?.commandLineAnchor(byte: popup.column)
-        {
-            anchor = field
-        }
+        if let byte = menu.commandByte, let field = external?.commandLineAnchor(byte: byte) { anchor = field }
         let top = container.titleHeight
         completionView.place(
             at: anchor,
             in: CGRect(x: 0, y: top, width: container.bounds.width, height: container.bounds.height - top))
     }
 
-    /// The wheel over the menu: cmp's items come from Neovim, which already
+    /// The wheel over the menu: a plugin's items come from Neovim, which already
     /// sent all of its own.
     private func scrollCompletion(_ rows: Int) {
         guard let menu = completionView?.shown else { return }
-        if menu.source == .cmp { return session.scrollCompletion(by: rows) }
+        if menu.source == .plugin { return session.scrollCompletion(by: rows) }
         guard var popup else { return }
         popup = popup.unselected
-        guard let scrolled = CompletionMenu(popup, row: menu.row, column: menu.column, first: menu.first + rows) else {
+        guard
+            let scrolled = CompletionMenu(
+                popup, row: menu.row, column: menu.column, commandByte: menu.commandByte, first: menu.first + rows)
+        else {
             return
         }
         showCompletion(scrolled.selecting(self.popup?.selected))
@@ -822,7 +821,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         let previous = completionView?.shown
         let first = previous?.source == .neovim && previous?.total == next.items.count ? previous?.first ?? 0 : 0
         showCompletion(
-            CompletionMenu(next, row: row, column: max(0, origin.column + next.column), first: first))
+            CompletionMenu(
+                next, row: row, column: max(0, origin.column + next.column),
+                commandByte: next.grid == -1 ? next.column : nil, first: first))
         documentCompletion(
             next.items.indices.contains(next.selected) ? next.items[next.selected].info : "")
     }

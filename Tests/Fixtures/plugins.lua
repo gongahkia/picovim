@@ -313,6 +313,16 @@ function setup.lualine()
     sections={lualine_a={'mode'},lualine_b={'filename'},lualine_c={},lualine_x={},lualine_y={},lualine_z={}},
   })
 end
+function setup.airline()
+  load('vim-airline')
+end
+function setup.lightline()
+  load('lightline.vim')
+end
+function setup.ministatusline()
+  load('mini.nvim')
+  require('mini.statusline').setup({use_icons=false})
+end
 function setup.cmp()
   load('nvim-cmp','cmp-buffer')
   local cmp = require('cmp')

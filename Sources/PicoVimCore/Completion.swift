@@ -1,8 +1,8 @@
-/// The part of a completion menu that shows: nvim-cmp's, or Neovim's own
+/// The part of a completion menu that shows: nvim-cmp's or blink.cmp's, or Neovim's own
 /// (`<C-n>`, `<C-x><C-o>`, `vim.lsp.completion`). Rows and columns are grid
 /// cells, 0-based.
 package struct CompletionMenu: Equatable, Sendable {
-    package enum Source: Sendable { case cmp, neovim }
+    package enum Source: Sendable { case plugin, neovim }
 
     package struct Item: Equatable, Sendable {
         package let label: String
@@ -29,6 +29,8 @@ package struct CompletionMenu: Equatable, Sendable {
     /// Where the text being completed starts.
     package let row: Int
     package let column: Int
+    /// On the command line, the byte of it that text starts at.
+    package let commandByte: Int?
     package let total: Int
     /// The first visible item, and the selected one if any, counted from 0
     /// over all items.
@@ -37,18 +39,20 @@ package struct CompletionMenu: Equatable, Sendable {
     package let items: [Item]
 
     package init(
-        source: Source, row: Int, column: Int, total: Int, first: Int = 0, selected: Int? = nil, items: [Item]
+        source: Source, row: Int, column: Int, commandByte: Int? = nil, total: Int, first: Int = 0,
+        selected: Int? = nil, items: [Item]
     ) {
         self.source = source
         self.row = row
         self.column = column
+        self.commandByte = commandByte
         self.total = total
         self.first = first
         self.selected = selected
         self.items = items
     }
 
-    init?(cmp info: [String: Value]) {
+    init?(plugin info: [String: Value]) {
         func number(_ key: String) -> Int? {
             if case .int(let value)? = info[key] { return Int(clamping: value) }
             return nil
@@ -73,13 +77,13 @@ package struct CompletionMenu: Equatable, Sendable {
         }
         guard !items.isEmpty else { return nil }
         self.init(
-            source: .cmp, row: row, column: column, total: total, first: first - 1,
+            source: .plugin, row: row, column: column, commandByte: number("byte"), total: total, first: first - 1,
             selected: selected > 0 ? selected - 1 : nil, items: items)
     }
 
     /// Neovim's own menu, scrolled as little as possible from `first` to
     /// show its selection.
-    package init?(_ popup: NeovimPopup, row: Int, column: Int, first: Int = 0) {
+    package init?(_ popup: NeovimPopup, row: Int, column: Int, commandByte: Int? = nil, first: Int = 0) {
         let total = popup.items.count
         guard total > 0 else { return nil }
         let rows = min(Self.rows, total)
@@ -88,7 +92,8 @@ package struct CompletionMenu: Equatable, Sendable {
         if let selected { first = min(max(first, selected - rows + 1), selected) }
         first = max(0, min(first, total - rows))
         self.init(
-            source: .neovim, row: row, column: column, total: total, first: first, selected: selected,
+            source: .neovim, row: row, column: column, commandByte: commandByte, total: total, first: first,
+            selected: selected,
             items: popup.items[first..<(first + rows)].map {
                 Item(label: $0.word, kind: Self.kind(named: $0.kind), detail: $0.menu)
             })
@@ -97,7 +102,7 @@ package struct CompletionMenu: Equatable, Sendable {
     /// The same items with `index` selected, if it is among them.
     package func selecting(_ index: Int?) -> CompletionMenu {
         CompletionMenu(
-            source: source, row: row, column: column, total: total, first: first,
+            source: source, row: row, column: column, commandByte: commandByte, total: total, first: first,
             selected: index.flatMap { $0 >= 0 ? $0 : nil }, items: items)
     }
 
@@ -124,13 +129,13 @@ package enum CompletionEvent: Equatable, Sendable {
     case closed
     /// The selected item's documentation as Markdown; empty when there is none.
     case documentation(String)
-    /// Scroll the documentation by this many lines, as a cmp mapping asked.
+    /// Scroll the documentation by this many lines, as the user's mapping asked.
     case scrollDocumentation(Int)
 
     init?(_ info: [String: Value]) {
         switch info["event"] {
         case .string("menu"):
-            guard let menu = CompletionMenu(cmp: info) else { return nil }
+            guard let menu = CompletionMenu(plugin: info) else { return nil }
             self = .menu(menu)
         case .string("closed"): self = .closed
         case .string("docs"):
@@ -170,15 +175,17 @@ public struct NeovimPopup: Sendable, Equatable {
 }
 
 extension NeovimSession {
-    /// While `enabled`, nvim-cmp's menu and documentation windows open hidden
-    /// and `picovim_completion` carries what they hold. cmp still finds, sorts
-    /// and inserts, and every cmp mapping works. Its command-line menu stays
-    /// its own. If cmp is not loaded yet, this waits for it.
+    /// While `enabled`, the menu and documentation windows of nvim-cmp and
+    /// blink.cmp open hidden and `picovim_completion` carries what they hold.
+    /// The plugin still finds, sorts and inserts, and its mappings work. On
+    /// the command line this needs `ext_cmdline`; without it the plugin draws
+    /// there itself. A plugin not loaded yet is waited for.
     ///
-    /// It relies on cmp internals (`cmp.view.custom_entries_view`'s `open`,
-    /// `close` and `_select`, `cmp.view.docs_view`'s `open`, `close` and
-    /// `scroll`), checked by `CompletionTests`. If they change, cmp draws its
-    /// own menu.
+    /// It relies on internals: `cmp.view.custom_entries_view`'s and
+    /// `wildmenu_entries_view`'s `open`, `close` and `_select`,
+    /// `cmp.view.docs_view`'s `open`, `close` and `scroll`, and blink's
+    /// `completion.windows` modules. `CompletionTests` checks them. If they
+    /// change, the plugin draws its own menu.
     package func watchCompletion(enabled: Bool) async throws {
         try await rpc.call(
             "nvim_exec_lua", [.string(Self.completionScript), .array([.int(capabilities.channel), .bool(enabled)])])
@@ -206,7 +213,7 @@ extension NeovimSession {
             ])
     }
 
-    /// Shows other items of cmp's menu without changing its selection.
+    /// Shows other items of the plugin's menu without changing its selection.
     package func scrollCompletion(by rows: Int) async throws {
         try await rpc.call(
             "nvim_exec_lua",
@@ -230,7 +237,14 @@ extension NeovimSession {
         local self, undo = {}, {}
         local view, top, menu_shown, docs_shown = nil, 1, false, false
         local function notify(payload) pcall(vim.rpcnotify, channel, 'picovim_completion', payload) end
-        local function in_buffer() return api.nvim_get_mode().mode:sub(1, 1) ~= 'c' end
+        local function on_command_line() return api.nvim_get_mode().mode:sub(1, 1) == 'c' end
+        -- Where PicoVim can place a menu: beside text, and on its own command line.
+        local function native()
+          if not on_command_line() then return true end
+          for _, ui in ipairs(api.nvim_list_uis()) do if ui.ext_cmdline then return true end end
+          return false
+        end
+        local source
 
         -- The window opens, and stays, hidden: cmp can still use it, and
         -- Neovim never draws it or its scrollbar.
@@ -240,7 +254,7 @@ extension NeovimSession {
           hidden[window] = true
           local open, update = window.open, window.update
           window.open = function(win, style)
-            (style or win.style).hide = in_buffer()
+            (style or win.style).hide = native()
             return open(win, style)
           end
           window.update = function(win)
@@ -280,12 +294,12 @@ extension NeovimSession {
           local position = require('cmp.utils.api')
           local cursor = position.get_screen_cursor()
           local written = position.get_cursor_before_line():sub(view.offset)
-          menu_shown = true
+          menu_shown, source = true, 'cmp'
           notify({ event = 'menu', row = cursor[1] - 1, column = math.max(0, cursor[2] - vim.fn.strdisplaywidth(written)),
-            total = total, first = top, selected = selected, items = items })
+            byte = on_command_line() and view.offset - 1 or nil, total = total, first = top, selected = selected, items = items })
         end
 
-        local stop_entries = when_loaded('cmp.view.custom_entries_view', function(entries)
+        local function entries_ready(entries)
           local open, close, select = entries.open, entries.close, entries._select
           if not (open and close and select) then return end
           local opening = false
@@ -297,7 +311,7 @@ extension NeovimSession {
             opening = false
             if not ok then error(problem, 0) end
             -- A menu that grows upwards starts at its end.
-            top = menu:is_direction_top_down() and 1 or #menu.entries
+            top = (not menu.is_direction_top_down or menu:is_direction_top_down()) and 1 or #menu.entries
             if menu.entries_win.win then pcall(send, true) else closed() end
           end
           entries._select = function(menu, ...)
@@ -309,7 +323,9 @@ extension NeovimSession {
             if menu == view then closed() end
           end
           undo[#undo + 1] = function() entries.open, entries.close, entries._select = open, close, select end
-        end)
+        end
+        local stop_entries = when_loaded('cmp.view.custom_entries_view', entries_ready)
+        local stop_wildmenu = when_loaded('cmp.view.wildmenu_entries_view', entries_ready)
 
         local stop_docs = when_loaded('cmp.view.docs_view', function(docs)
           local open, close, scroll = docs.open, docs.close, docs.scroll
@@ -317,7 +333,7 @@ extension NeovimSession {
           docs.open = function(panel, entry, ...)
             hide(panel.window)
             open(panel, entry, ...)
-            if not (entry and in_buffer()) then return end
+            if not (entry and native()) then return end
             local text = table.concat(entry:get_documentation(), '\n')
             if text ~= '' or docs_shown then notify({ event = 'docs', text = text }) end
             docs_shown = text ~= ''
@@ -334,20 +350,148 @@ extension NeovimSession {
           undo[#undo + 1] = function() docs.open, docs.close, docs.scroll = open, close, scroll end
         end)
 
+        -- blink.cmp: its windows open hidden too, and its own list says what
+        -- they hold.
+        local blink = { stop = {} }
+        local function hide_blink(window)
+          local open, close, scrollbar = window.open, window.close, window.scrollbar
+          window.open = function(win)
+            if win:is_open() then return end
+            win.scrollbar = not native() and scrollbar or nil
+            win.redraw_if_needed = function() end
+            local ok, problem = pcall(open, win)
+            win.redraw_if_needed = nil
+            if not ok then error(problem, 0) end
+            if native() then api.nvim_win_set_config(win:get_win(), { hide = true }) end
+          end
+          undo[#undo + 1] = function()
+            pcall(close, window)
+            window.open, window.scrollbar = nil, scrollbar
+          end
+        end
+        local function hidden_blink(window)
+          return window:is_open() and api.nvim_win_get_config(window:get_win()).hide
+        end
+        function blink.send(follow)
+          local menu = blink.menu
+          if not (menu.context and hidden_blink(menu.win)) then
+            if source == 'blink' then closed() end
+            return
+          end
+          local total, selected = #menu.items, menu.selected_item_idx or 0
+          local items = {}
+          if total == 0 then
+            total, top, items[1] = 1, 1, { 'Loading…', 0, '', 0 }
+          else
+            local rows = math.min(menu.win.config.max_height, 12, total)
+            if follow then
+              if selected == 0 then top = 1 else top = math.min(math.max(top, selected - rows + 1), selected) end
+            end
+            top = math.max(1, math.min(top, total - rows + 1))
+            local shown, labels = {}, {}
+            for index = top, top + rows - 1 do
+              shown[#shown + 1] = menu.items[index]
+              labels[#labels + 1] = (menu.items[index].label:gsub('\n', '↲'))
+            end
+            local ok, matched = pcall(require('blink.cmp.fuzzy').fuzzy_matched_indices, menu.context.get_line(),
+              menu.context.get_cursor()[2], labels, require('blink.cmp.config').completion.keyword.range)
+            for index, item in ipairs(shown) do
+              local detail = type(item.labelDetails) == 'table' and item.labelDetails.description or ''
+              local old = item.deprecated == true or type(item.tags) == 'table' and vim.tbl_contains(item.tags, 1)
+              local row = { labels[index], item.kind or 0, type(detail) == 'string' and detail or '', old and 1 or 0 }
+              for _, at in ipairs(ok and matched[index] or {}) do row[#row + 1], row[#row + 2] = at + 1, at + 1 end
+              items[index] = row
+            end
+          end
+          local start = menu.context.bounds.start_col
+          local place, byte = { row = 1, col = 1 }, nil
+          if on_command_line() then
+            byte = start - 1
+          else
+            place = vim.fn.screenpos(0, menu.context.get_cursor()[1], start)
+          end
+          menu_shown, source = true, 'blink'
+          notify({ event = 'menu', row = math.max(0, place.row - 1), column = math.max(0, place.col - 1), byte = byte,
+            total = total, first = top, selected = selected, items = items })
+        end
+        blink.stop[1] = when_loaded('blink.cmp.completion.windows.menu', function(menu)
+          if not (menu.win and menu.open_with_items and menu.set_selected_item_idx and menu.update_position) then
+            return
+          end
+          blink.menu = menu
+          hide_blink(menu.win)
+          for _, name in ipairs({ 'open_with_items', 'open_loading', 'open', 'close', 'set_selected_item_idx',
+            'update_position' }) do
+            local original = menu[name]
+            if original then
+              menu[name] = function(...)
+                blink.depth = (blink.depth or 0) + 1
+                local ok, problem = pcall(original, ...)
+                blink.depth = blink.depth - 1
+                if not ok then error(problem, 0) end
+                -- Once for each change, however these call each other.
+                if blink.depth == 0 and (name ~= 'update_position' or menu_shown) then pcall(blink.send, true) end
+              end
+              undo[#undo + 1] = function() menu[name] = original end
+            end
+          end
+        end)
+        blink.stop[2] = when_loaded('blink.cmp.completion.windows.documentation', function(docs)
+          if not (docs.win and docs.scroll_up and docs.scroll_down) then return end
+          hide_blink(docs.win)
+          local open, close = docs.win.open, docs.win.close
+          docs.win.open = function(win)
+            open(win)
+            if not hidden_blink(win) then return end
+            local item, parts = docs.shown_item or {}, {}
+            local detail = type(item.detail) == 'table' and table.concat(item.detail, '\n') or item.detail
+            if type(detail) == 'string' and detail ~= '' then
+              parts[1] = '```' .. vim.bo.filetype .. '\n' .. detail .. '\n```'
+            end
+            local text = item.documentation
+            if type(text) == 'table' then
+              text = text.draw and table.concat(api.nvim_buf_get_lines(win:get_buf(), 0, -1, false), '\n') or text.value
+            end
+            if type(text) == 'string' and text ~= '' then parts[#parts + 1] = text end
+            notify({ event = 'docs', text = table.concat(parts, '\n\n') })
+            docs_shown = true
+          end
+          docs.win.close = function(win)
+            close(win)
+            if docs_shown then notify({ event = 'docs', text = '' }) end
+            docs_shown = false
+          end
+          undo[#undo + 1] = function() docs.win.close = nil end
+          for name, sign in pairs({ scroll_up = -1, scroll_down = 1 }) do
+            local original = docs[name]
+            docs[name] = function(amount)
+              if hidden_blink(docs.win) then return notify({ event = 'scroll', lines = sign * amount }) end
+              return original(amount)
+            end
+            undo[#undo + 1] = function() docs[name] = original end
+          end
+        end)
+
         function self.choose(index)
+          if source == 'blink' then
+            if menu_shown and blink.menu.items[index] then require('blink.cmp').accept({ index = index }) end
+            return
+          end
           if not (menu_shown and view and view:visible() and view.entries[index]) then return end
           view:_select(index, { behavior = 'select', active = true })
           require('cmp').confirm({ select = true })
         end
         function self.scroll(rows)
-          if not (menu_shown and view) then return end
+          if not menu_shown then return end
           top = top + rows
-          send(false)
+          if source == 'blink' then blink.send(false) else send(false) end
         end
         function self.stop()
           stop_entries()
+          stop_wildmenu()
           stop_docs()
-          for _, restore in ipairs(undo) do restore() end
+          for _, stop in ipairs(blink.stop) do stop() end
+          for index = #undo, 1, -1 do undo[index]() end
           for window in pairs(hidden) do
             window.open, window.update = nil, nil
             -- cmp opens a visible one at its next change.

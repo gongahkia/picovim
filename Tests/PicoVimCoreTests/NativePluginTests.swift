@@ -150,7 +150,7 @@ struct CompletionTests {
             let scrolled = try await next(in: editor.notices, "rows") { menu($0).flatMap { $0.first == 5 ? $0 : nil } }
             #expect(scrolled.selected == 0 && scrolled.items.first?.label == "candidate06")
 
-            try await editor.chooseCompletion(6, from: .cmp)
+            try await editor.chooseCompletion(6, from: .plugin)
             _ = try await next(in: editor.notices, "closed", closed)
             #expect(try await editor.run("return vim.api.nvim_get_current_line()") == .string("one candidate07"))
         }
@@ -182,6 +182,148 @@ struct CompletionTests {
             let first = try await next(in: editor.notices, "menu", menu)
             #expect(first.total == 30)
             #expect(try await editor.visibleFloats() == .int(0))
+        }
+    }
+}
+
+private let blinkConfig = """
+    vim.opt.runtimepath:prepend('\(path("blink.cmp"))')
+    package.preload['pico_source'] = function()
+      local source = {}
+      function source.new() return setmetatable({}, { __index = source }) end
+      function source:get_completions(_, done)
+        local items = {}
+        for index = 1, 30 do
+          items[index] = { label = ('candidate%02d'):format(index), kind = 3, sortText = ('%02d'):format(index),
+            labelDetails = { description = '[fake]' }, detail = 'function candidate()',
+            documentation = { kind = 'markdown', value = '**About** ' .. index } }
+        end
+        items[2].deprecated = true
+        done({ items = items, is_incomplete_forward = false, is_incomplete_backward = false })
+      end
+      return source
+    end
+    require('blink.cmp').setup({
+      fuzzy = { implementation = 'lua', prebuilt_binaries = { download = false } },
+      keymap = { preset = 'none', ['<C-Space>'] = { 'show' }, ['<C-n>'] = { 'select_next' },
+        ['<CR>'] = { 'accept', 'fallback' }, ['<C-d>'] = { 'scroll_documentation_down' } },
+      sources = { default = { 'fake' }, providers = { fake = { name = 'Fake', module = 'pico_source' } } },
+      completion = { menu = { auto_show = true }, list = { selection = { preselect = false, auto_insert = false } },
+        documentation = { auto_show = true, auto_show_delay_ms = 0 } },
+      cmdline = { enabled = true, keymap = { preset = 'none', ['<C-Space>'] = { 'show' } },
+        completion = { menu = { auto_show = false } } },
+    })
+    """
+
+@Suite(.enabled(if: installed("blink.cmp")))
+struct BlinkCompletionTests {
+    /// blink's menu arrives as data while its windows stay hidden, and blink
+    /// still selects, scrolls and inserts.
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func drawsNatively(multigrid: Bool) async throws {
+        try await with(blinkConfig, multigrid: multigrid) { editor in
+            try await editor.watchCompletion(enabled: true)
+            try await editor.input("ione cand")
+            let first = try await next(in: editor.notices, "menu") { menu($0).flatMap { $0.total == 30 ? $0 : nil } }
+            #expect(first.row == 0 && first.column == 4 && first.commandByte == nil, "where the word starts")
+            #expect(first.items.count == 10 && first.first == 0 && first.selected == nil, "blink's own max_height")
+            let item = try #require(first.items.first)
+            #expect(item.label == "candidate01" && item.kind == 3 && item.detail == "[fake]")
+            #expect(item.matches.map(\.lowerBound) == [0, 1, 2, 3] && !item.deprecated)
+            #expect(first.items[1].deprecated)
+            #expect(try await editor.visibleFloats() == .int(0))
+            try await Task.sleep(for: .milliseconds(200))
+            try await editor.input("<C-n>")
+            _ = try await next(in: editor.notices, "selection") { menu($0)?.selected == 0 ? true : nil }
+            let text = try await next(in: editor.notices, "documentation") {
+                if case .completion(.documentation(let text)) = $0, !text.isEmpty { return text }
+                return nil
+            }
+            #expect(text.contains("**About** 1") && text.contains("function candidate()"))
+            #expect(try await editor.visibleFloats() == .int(0))
+            try await editor.input("<C-d>")
+            let lines = try await next(in: editor.notices, "scrolling") {
+                if case .completion(.scrollDocumentation(let lines)) = $0 { return lines }
+                return nil
+            }
+            #expect(lines == 4)
+            try await editor.scrollCompletion(by: 5)
+            let scrolled = try await next(in: editor.notices, "rows") { menu($0).flatMap { $0.first == 5 ? $0 : nil } }
+            #expect(scrolled.selected == 0 && scrolled.items.first?.label == "candidate06")
+            try await editor.chooseCompletion(6, from: .plugin)
+            _ = try await next(in: editor.notices, "closed", closed)
+            _ = try await nextMatch(in: editor.frames, "accepted") { $0.contains("one candidate07") }
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func getsItsWindowsBack() async throws {
+        try await with(blinkConfig) { editor in
+            try await editor.watchCompletion(enabled: true)
+            try await editor.input("icand")
+            _ = try await next(in: editor.notices, "menu", menu)
+            try await editor.watchCompletion(enabled: false)
+            _ = try await next(in: editor.notices, "closed", closed)
+            try await editor.input("<Esc>ocand")
+            _ = try await nextMatch(in: editor.frames, "blink's own menu") { $0.contains("candidate05") }
+            #expect(try await editor.visibleFloats() != .int(0))
+        }
+    }
+
+    /// On PicoVim's command line the menu is native; on Neovim's it is blink's.
+    @Test(.timeLimit(.minutes(1))) func commandLine() async throws {
+        try await with(blinkConfig) { editor in
+            try await editor.setExternal(commandLine: true, messages: false)
+            try await editor.watchCompletion(enabled: true)
+            try await editor.input(":echo cole<C-Space>")
+            let shown = try await next(in: editor.notices, "menu") { menu($0).flatMap { $0.total > 1 ? $0 : nil } }
+            #expect(shown.commandByte == 5)
+            #expect(try await editor.visibleFloats() == .int(0))
+        }
+    }
+}
+
+@Suite(.enabled(if: installed("nvim-cmp")))
+struct CommandLineCompletionTests {
+    private func config(_ view: String) -> String {
+        cmpConfig + """
+
+            cmp.setup.cmdline(':', { completion = { autocomplete = false }, view = { entries = '\(view)' },
+              mapping = { ['<C-Space>'] = { c = cmp.mapping.complete() }, ['<C-n>'] = { c = cmp.mapping.select_next_item() } },
+              sources = { { name = 'fake' } } })
+            """
+    }
+
+    /// cmp's list and its one-line wildmenu both become the native menu, by
+    /// the native command line.
+    @Test(.timeLimit(.minutes(1)), arguments: ["custom", "wildmenu"])
+    func cmpOnTheNativeCommandLine(view: String) async throws {
+        try await with(config(view)) { editor in
+            try await editor.setExternal(commandLine: true, messages: false)
+            try await editor.watchCompletion(enabled: true)
+            try await editor.input(":echo cand")
+            try await Task.sleep(for: .milliseconds(200))
+            try await editor.input("<C-Space>")
+            let shown = try await next(in: editor.notices, "menu", menu)
+            #expect(shown.commandByte == 5 && shown.total == 30 && shown.items.count == 12)
+            #expect(try await editor.visibleFloats() == .int(0))
+            try await Task.sleep(for: .milliseconds(300))
+            try await editor.input("<C-n>")
+            _ = try await next(in: editor.notices, "selection") { menu($0)?.selected == 0 ? true : nil }
+            try await editor.chooseCompletion(3, from: .plugin)
+            _ = try await next(in: editor.notices, "closed", closed)
+            #expect(try await editor.run("return vim.fn.getcmdline()") == .string("echo candidate04"))
+        }
+    }
+
+    /// Neovim's own command line keeps cmp's own menu.
+    @Test(.timeLimit(.minutes(1))) func cmpOnNeovimsCommandLine() async throws {
+        try await with(config("custom")) { editor in
+            try await editor.watchCompletion(enabled: true)
+            try await editor.input(":echo cand")
+            try await Task.sleep(for: .milliseconds(200))
+            try await editor.input("<C-Space>")
+            _ = try await nextMatch(in: editor.frames, "cmp's own menu") { $0.contains("candidate05") }
+            #expect(try await editor.visibleFloats() != .int(0))
         }
     }
 }

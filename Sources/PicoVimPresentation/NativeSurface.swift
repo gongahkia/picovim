@@ -163,7 +163,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .folderList:
             "Oil's folders as a native list with file icons and your Oil columns, and a spinner while one loads. Your keys still go to Oil; its text returns while you edit names, until you save. Off: Oil draws in the grid."
         case .completion:
-            "nvim-cmp's menu and documentation, and Neovim's own completion menu, drawn natively beside the text; click an item to accept it. Your sources, snippets and mappings stay in charge. cmp's command-line menu and blink.cmp keep their own. Off: they draw in the grid."
+            "The menus and documentation of nvim-cmp and blink.cmp, and Neovim's own completion menu, drawn natively beside the text and on PicoVim's command line; click an item to accept it. Your sources, snippets and mappings stay in charge. Off: they draw in the grid."
         case .markdownOutline:
             "Without a language server, a Markdown file's headings fill the sidebar's Outline, Go to Symbol and breadcrumbs. Off: those stay empty for Markdown."
         case .zenMode:
@@ -177,7 +177,7 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .diagnosticCallouts:
             "A rounded note at the end of each line with diagnostics, in the severity's colour, as Xcode shows them; click it for every message on the line. Hidden while you type. Off, with Neovim's own virtual text or virtual lines turned on, or with lsp_lines or tiny-inline-diagnostic loaded: nothing is drawn."
         case .statusBar:
-            "With lualine loaded, each status line is drawn as a native bar over its own row: lualine's sections as rounded segments in its colours, in the system font. Click the encoding, line endings or language for the same menus as the file strip. Your status line options are left as they are. Off, or without lualine: Neovim draws the status line."
+            "With lualine, vim-airline, lightline or mini.statusline, each status line is drawn as a native bar over its own row: the plugin's sections as rounded segments in its colours, in the system font. Click the encoding, line endings or language for the same menus as the file strip. Your status line options are left as they are. Off, or without one of them: Neovim draws the status line."
         case .colorPreviews:
             "A bar in the colour under each hex colour, and under CSS colour names in CSS-like files; ⌘-click one to edit it with the Mac colour picker. Off, or with nvim-colorizer or mini.hipatterns loaded: nothing is drawn."
         case .indentGuides:

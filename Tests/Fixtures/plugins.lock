@@ -81,3 +81,13 @@ rachartier/tiny-inline-diagnostic.nvim 02804864ff560cf99be11ba4e5a0a7ef62f8593b
 Isrothy/neominimap.nvim 0676085d898019f06044923934e38663f5efa290
 echasnovski/mini.map 3fc07577bc628a967eca22500b5bad5a0b7bd55f
 nvim-neotest/neotest 27bf921498043f7ecd821d6db68d05de244bbd02
+# Popular plugins the 25 Dec 2026 surfaces read from.
+vim-airline/vim-airline aefd169ec7c80aac9d79b37e9456e7b38c7810ba
+itchyny/lightline.vim 255f61db1a4cc36ee11eb479261d6bc471ed0819
+preservim/nerdtree 690d061b591525890f1471c6675bcb5bdc8cdff9
+airblade/vim-gitgutter 90b75207bd9b55d8ac4af15f72b4e935462014d0
+nvim-mini/mini.nvim 017e1379c5a2670f4556de5354c2b8598976cb5e
+neoclide/coc.nvim 2314ea9892c93a190c35b9aad0a0e069aac19076
+avante-corp/avante.nvim ffebfbdca26e24de2bae1b6207777e0d92a20c4d
+junegunn/vim-plug c403804ad386d2f73fed351e6aadf0ee31708c5d
+ThePrimeagen/harpoon 1bc17e3e42ea3c46b33c0bbad6a880792692a1b3 harpoon1

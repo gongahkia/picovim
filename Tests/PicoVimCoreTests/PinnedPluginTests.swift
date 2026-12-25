@@ -23,7 +23,9 @@ struct PinnedPluginTests {
             // Native surfaces over a plugin that stays in charge.
             telescopepicker, snackspicker, harpoon, dapinspect,
             // Plugins the 19 December surfaces stand aside for, loaded late.
-            tscontext, colorizer, hipatterns, lightbulbplugin, tinyinline, neominimap, minimap, neotest
+            tscontext, colorizer, hipatterns, lightbulbplugin, tinyinline, neominimap, minimap, neotest,
+            // Popular plugins the 25 December surfaces read from.
+            airline, lightline, ministatusline
     }
 
     @Test(arguments: Scenario.allCases.filter { pluginOnly?.contains($0.rawValue) ?? true })
@@ -607,6 +609,25 @@ struct PinnedPluginTests {
             _ = try await nextMatch(in: editor.frames, "lualine normal") {
                 $0.contains("NORMAL") && $0.mode == "normal"
             }
+            return
+        case .airline, .lightline, .ministatusline:
+            let bars = StatusBarTests.Bars(editor)
+            try await editor.watchStatusBars(enabled: true)
+            func shows(_ mode: String, _ bars: [StatusBar]) -> Bool {
+                bars.contains { bar in
+                    let labels = bar.runs.map(\.label).filter { !$0.isEmpty }
+                    return bar.current && labels.contains { $0.uppercased().hasPrefix(mode) }
+                        && ModeStatus.isShown(in: labels)
+                }
+            }
+            let bar = try #require(try await bars.wait("normal") { shows("NORMAL", $0) }.first)
+            print("Bar of \(scenario):", bar.runs.map { "\($0.column)+\($0.width) \($0.label)" })
+            #expect(bar.runs.contains { $0.label.contains("alpha.lua") })
+            #expect(Set(bar.runs.compactMap(\.background)).count > 1, "sections in their own colours")
+            try await editor.input("i")
+            _ = try await bars.wait("insert") { shows("INSERT", $0) }
+            try await editor.input("<Esc>:vsplit<CR>")
+            _ = try await bars.wait("one for each split") { $0.count == 2 && $0.filter(\.current).count == 1 }
             return
         case .cmp, .blink:
             try await cmpBlinkScenario(editor, scenario)

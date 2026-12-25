@@ -49,9 +49,23 @@ package struct ModeStatus: Equatable, Sendable {
                 .joined(separator: "   "))
     }
 
-    /// What lualine's own mode component writes.
-    package static let lualineNames: Set<String> = [
-        "NORMAL", "O-PENDING", "VISUAL", "V-LINE", "V-BLOCK", "SELECT", "S-LINE", "S-BLOCK", "INSERT", "REPLACE",
-        "V-REPLACE", "COMMAND", "EX", "MORE", "CONFIRM", "SHELL", "TERMINAL",
+    /// What the status line plugins' own mode sections write.
+    private static let pluginNames: Set<String> = [
+        "NORMAL", "O-PENDING", "OP PENDING", "VISUAL", "V-LINE", "V-BLOCK", "SELECT", "S-LINE", "S-BLOCK", "INSERT",
+        "REPLACE", "V-REPLACE", "V REPLACE", "COMMAND", "EX", "MORE", "CONFIRM", "SHELL", "TERMINAL", "PROMPT",
     ]
+    /// And in a narrow window, where airline and mini.statusline shorten them.
+    private static let shortNames: Set<String> = [
+        "N", "I", "V", "V-L", "V-B", "S", "S-L", "S-B", "R", "C", "P", "T", "SH",
+    ]
+
+    /// Whether a status line with these pieces already says the mode, as
+    /// "NORMAL", "Normal", "INSERT | PASTE" or, leading the line, "N".
+    package static func isShown(in labels: [String]) -> Bool {
+        labels.enumerated().contains { index, label in
+            let name = label.components(separatedBy: " | ")[0]
+            guard name == name.uppercased() || name == name.capitalized else { return false }
+            return pluginNames.contains(name.uppercased()) || index == 0 && shortNames.contains(name.uppercased())
+        }
+    }
 }

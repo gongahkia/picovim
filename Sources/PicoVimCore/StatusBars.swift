@@ -1,4 +1,5 @@
-/// A window's status line as lualine drew it, for a native bar over it.
+/// A window's status line as lualine, airline, lightline or mini.statusline
+/// drew it, for a native bar over it.
 package struct StatusBar: Equatable, Sendable {
     /// One highlighted piece of the line, in order.
     package struct Run: Equatable, Sendable {
@@ -93,13 +94,13 @@ extension StatusBar {
 }
 
 extension NeovimSession {
-    /// Sends `picovim_statusbars` while `enabled` and lualine is loaded: each
-    /// visible status line as lualine last drew it (read back from the
-    /// window's 'statusline', which lualine fills in, so nothing is
-    /// recomputed), split into highlighted runs with their colours and cell
+    /// Sends `picovim_statusbars` while `enabled` and a known plugin draws the
+    /// status line: each visible one as that plugin drew it (read back from
+    /// the window's 'statusline', which lualine fills in and the others
+    /// compute as Neovim does), split into highlighted runs with their colours and cell
     /// places. One bar for a global status line ('laststatus' 3). Sent soon
-    /// after a redraw, and only when it differs. Without lualine an empty
-    /// list is sent and Neovim's own status line shows.
+    /// after a redraw, and only when it differs. Without such
+    /// a plugin an empty list is sent and Neovim's own status line shows.
     package func watchStatusBars(enabled: Bool) async throws {
         try await rpc.call(
             "nvim_exec_lua", [.string(Self.statusScript), .array([.int(capabilities.channel), .bool(enabled)])])
@@ -125,10 +126,15 @@ extension NeovimSession {
           return colors[name]
         end
 
+        local function known(line)
+          return package.loaded['lualine'] or line:find('airline#', 1, true) or line:find('lightline', 1, true)
+            or line:find('MiniStatusline', 1, true)
+        end
+
         local function bar(window, row, column, width, current)
           local line = vim.wo[window].statusline
           if line == '' then line = vim.o.statusline end
-          if line == '' then return nil end
+          if line == '' or not known(line) then return nil end
           local ok, result = pcall(api.nvim_eval_statusline, line,
             { winid = window, highlights = true, maxwidth = width, fillchar = ' ' })
           if not ok then return nil end
@@ -138,7 +144,8 @@ extension NeovimSession {
           for index, mark in ipairs(marks) do
             local finish = marks[index + 1] and marks[index + 1].start or #text
             local piece = text:sub(mark.start + 1, finish)
-            if piece ~= '' and not mark.group:match('^lualine_transitional') then
+            if piece ~= '' and not mark.group:match('^lualine_transitional')
+              and not mark.group:match('^airline_.*_to_') then
               local hl, fallback = color(mark.group), color(base)
               runs[#runs + 1] = {
                 text = piece,
@@ -156,7 +163,7 @@ extension NeovimSession {
         local function send()
           colors = {}
           local bars = {}
-          if package.loaded['lualine'] and vim.o.laststatus ~= 0 then
+          if vim.o.laststatus ~= 0 then
             local current = api.nvim_get_current_win()
             if vim.o.laststatus == 3 then
               bars[1] = bar(current, vim.o.lines - vim.o.cmdheight - 1, 0, vim.o.columns, true)
