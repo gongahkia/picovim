@@ -2,21 +2,22 @@ import AppKit
 import PicoVimCore
 import PicoVimPresentation
 
-/// ⌥⌘': the current buffer's marks, the global marks and every register
-/// that holds something. Return jumps to a mark or puts a register after the
+/// ⌥⌘': the current buffer's marks, the global marks, every register that
+/// holds something and the change list. Return jumps to a mark or change, or puts a register after the
 /// cursor, through Neovim; Delete removes a mark; ⌘C copies a register.
 @MainActor
 final class MarksPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate {
-    enum Section: Int { case marks, registers }
+    enum Section: Int { case marks, registers, changes }
 
     var load: () async -> MarksAndRegisters? = { nil }
     /// Runs a choice; an error to show, or nil.
     var jump: (String) async -> String? = { _ in nil }
+    var change: (String) async -> String? = { _ in nil }
     var put: (String) async -> String? = { _ in nil }
     var delete: (String) async -> String? = { _ in nil }
 
     private let sections = NSSegmentedControl(
-        labels: ["Marks", "Registers"], trackingMode: .selectOne, target: nil, action: nil)
+        labels: ["Marks", "Registers", "Changes"], trackingMode: .selectOne, target: nil, action: nil)
     private let note = NSTextField(labelWithString: "")
     private let table = KeyTable()
     private let scroll = NSScrollView()
@@ -28,7 +29,7 @@ final class MarksPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
         sections.selectedSegment = 0
         sections.target = self
         sections.action = #selector(sectionChanged)
-        sections.setAccessibilityLabel("Marks or registers")
+        sections.setAccessibilityLabel("Marks, registers or changes")
         note.font = .systemFont(ofSize: 11)
         note.textColor = .secondaryLabelColor
         note.lineBreakMode = .byTruncatingTail
@@ -44,7 +45,7 @@ final class MarksPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
         table.onEscape = { [weak self] in self?.close() }
         table.onReturn = { [weak self] in self?.choose() }
         table.onCopy = { [weak self] in self?.copyRegister() }
-        table.setAccessibilityLabel("Marks and registers")
+        table.setAccessibilityLabel("Marks, registers and changes")
         scroll.documentView = table
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
@@ -91,14 +92,18 @@ final class MarksPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
                 let title = "\"\(register.name)  \(count == 1 ? kind : "\(count) \(kind == "text" ? "lines" : kind)")"
                 return (title, register.lines.prefix(3).joined(separator: " ⏎ "))
             }
+        case .changes:
+            contents.changes.map { ("line \($0.line)", $0.text.isEmpty ? "Empty line" : $0.text) }
         }
     }
 
     private func updateNote() {
         note.stringValue =
-            section == .marks
-            ? "Return jumps · Delete removes · Escape closes"
-            : "Return puts after the cursor · ⌘C copies · Escape closes"
+            switch section {
+            case .marks: "Return jumps · Delete removes · Escape closes"
+            case .registers: "Return puts after the cursor · ⌘C copies · Escape closes"
+            case .changes: "Newest first · Return jumps · Escape closes"
+            }
     }
 
     @objc private func sectionChanged() {
@@ -112,12 +117,13 @@ final class MarksPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
         switch section {
         case .marks: return contents.marks.indices.contains(row) ? contents.marks[row].name : nil
         case .registers: return contents.registers.indices.contains(row) ? contents.registers[row].name : nil
+        case .changes: return contents.changes.indices.contains(row) ? String(contents.changes[row].index) : nil
         }
     }
 
     @objc private func choose() {
         guard let name = selectedName else { return }
-        let action = section == .marks ? jump : put
+        let action = section == .marks ? jump : section == .registers ? put : change
         close()
         Task { _ = await action(name) }
     }
@@ -150,9 +156,7 @@ final class MarksPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
         table.tableColumns.first?.width = scroll.contentSize.width
     }
 
-    func numberOfRows(in tableView: NSTableView) -> Int {
-        section == .marks ? contents.marks.count : contents.registers.count
-    }
+    func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let rows = rows

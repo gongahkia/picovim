@@ -13,6 +13,8 @@ final class ExternalScreenPresenter {
     /// Item 23: confirm prompts as sheets. Item 22's messages are on whenever
     /// Neovim sends them, which the session decides.
     var dialogs = false
+    /// Numbered lists as a chooser, and the swap-file question as a sheet.
+    var numbered = true
     var input: (String) -> Void = { _ in }
     /// Shows short messages as a toast; an empty list takes it away.
     var toast: ([ExternalMessage]) -> Void = { _ in }
@@ -26,6 +28,9 @@ final class ExternalScreenPresenter {
     private var modeText = ""
     private var panel: MessagesPanel?
     private var sheet: NSAlert?
+    private var chooser: ChoicePanel?
+    /// The chooser answered; Neovim's prompt goes away with the next frame.
+    private var chosen = false
     private var batch = MessageBatch()
     private var lastHistory = 0
     private var submitted: Date?
@@ -79,12 +84,28 @@ final class ExternalScreenPresenter {
                 submitted = Date()
             }
             sheet.map { container?.window?.endSheet($0.window) }
+            // Neovim's prompt went another way, such as a number typed ahead.
+            let open = chooser
+            chooser = nil
+            open?.close()
+            chosen = false
             return
         }
-        if dialogs, sheet == nil, !line.prompt.isEmpty, external.messages.last?.kind == "confirm",
+        let question = external.messages.last?.kind == "confirm" ? external.messages.last?.text ?? "" : ""
+        if numbered, chooser == nil, !chosen, line.text.isEmpty,
+            let list = NumberedChoices(message: question, prompt: line.prompt)
+        {
+            choose(list)
+        }
+        guard chooser == nil, !chosen else {
+            commandLine.removeFromSuperview()
+            return
+        }
+        let swap = numbered ? SwapQuestion(message: question) : nil
+        if dialogs || swap != nil, sheet == nil, !line.prompt.isEmpty, external.messages.last?.kind == "confirm",
             case let choices = PromptChoice.parse(line.prompt), !choices.isEmpty
         {
-            ask(external.messages.last?.text ?? "", choices)
+            ask(question, choices, swap: swap)
         }
         guard sheet == nil else {
             commandLine.removeFromSuperview()
@@ -99,7 +120,7 @@ final class ExternalScreenPresenter {
         notifyIfAway(messages)
         let lines = messages.reduce(0) { $0 + $1.text.split(separator: "\n", omittingEmptySubsequences: false).count }
         // A confirm question shows in its sheet.
-        if sheet != nil, messages.last?.kind == "confirm" { return }
+        if sheet != nil || chooser != nil, messages.last?.kind == "confirm" { return }
         if lines > Self.toastLines {
             toast([])
             openPanel("Output", messages)
@@ -121,16 +142,38 @@ final class ExternalScreenPresenter {
         }
     }
 
-    private func ask(_ question: String, _ choices: [PromptChoice]) {
+    private func choose(_ list: NumberedChoices) {
+        guard let container else { return }
+        let panel = ChoicePanel(SelectRequest(id: 0, prompt: list.title, items: list.items), numbers: list.numbers)
+        chooser = panel
+        toast([])
+        self.panel?.close()
+        panel.answered = { [weak self, weak panel] index in
+            guard let self, self.chooser === panel else { return }
+            self.chooser = nil
+            self.chosen = true
+            // An empty answer cancels.
+            self.input((index.map { String(list.numbers[$0 - 1]) } ?? "") + "<CR>")
+        }
+        panel.present(in: container) { [weak self] in self?.editorFocus() }
+    }
+
+    private func ask(_ question: String, _ choices: [PromptChoice], swap: SwapQuestion? = nil) {
         guard let window = container?.window else { return }
         let alert = NSAlert()
         let lines = question.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
         alert.messageText = lines.first ?? "Neovim"
         alert.informativeText = lines.dropFirst().joined(separator: "\n")
+        if let swap {
+            alert.alertStyle = .warning
+            alert.messageText = swap.title
+            alert.informativeText = swap.explanation
+        }
         let ordered = choices.filter(\.isDefault) + choices.filter { !$0.isDefault }
         for choice in ordered {
             let button = alert.addButton(withTitle: choice.title)
             button.keyEquivalent = choice.isDefault ? "\r" : choice.key.lowercased()
+            button.hasDestructiveAction = swap != nil && choice.key.lowercased() == "d"
         }
         // Escape cancels every confirm prompt, as it does in Neovim.
         let cancels = !ordered.contains { ["cancel", "abort"].contains($0.title.lowercased()) }

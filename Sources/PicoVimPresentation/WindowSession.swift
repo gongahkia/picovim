@@ -425,12 +425,25 @@ package final class WindowSession {
                 switch action {
                 case "jump": try await editor.jump(toMark: name)
                 case "put": try await editor.put(register: name)
+                case "change": try await editor.jump(toChange: Int(name) ?? 0)
                 default: try await editor.delete(mark: name)
                 }
             return error.isEmpty ? nil : error
         } catch {
             return "\(error)"
         }
+    }
+
+    package func helpTopics() async -> [HelpTopic] {
+        guard phase == .running, let editor else { return [] }
+        return (try? await editor.helpTopics()) ?? []
+    }
+
+    /// Opens a help topic; an error to show, or nil.
+    package func help(_ tag: String, beside: Bool) async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not ready" }
+        let error = (try? await editor.help(tag, beside: beside)) ?? "Neovim did not answer"
+        return error.isEmpty ? nil : error
     }
 
     package func spellingReport() async -> SpellingReport? {

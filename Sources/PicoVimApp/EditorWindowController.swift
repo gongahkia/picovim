@@ -77,6 +77,7 @@ struct WindowLook: Equatable {
     var commandLine = false
     var messages = false
     var dialogs = false
+    var numberedPrompts = true
 }
 
 @MainActor
@@ -473,6 +474,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         session.nativeCommandLine = look.commandLine
         session.nativeMessages = look.messages
         external?.dialogs = look.dialogs
+        external?.numbered = look.numberedPrompts
         updateOutlineWatch()
         if !look.breadcrumbs { editorView.showBreadcrumbs([], in: nil) }
         session.nativeScrollbars = look.scrollbars
@@ -1018,6 +1020,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         undoPanel?.close()
         pickerPanel?.close()
         marksPanel?.close()
+        helpPanel?.close()
         switcher?.close()
         spellingPanel?.close()
         harpoonPanel?.close()
@@ -1145,6 +1148,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     /// ⌥⌘Z: the current file's undo history.
     private var marksPanel: MarksPanel?
+    private var helpPanel: HelpPanel?
     private var switcher: SwitcherPanel?
     private var spellingPanel: SpellingPanel?
     private var harpoonPanel: HarpoonPanel?
@@ -1306,6 +1310,29 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    func toggleHelp() {
+        if let helpPanel {
+            helpPanel.close()
+            return
+        }
+        closePanels()
+        guard let container else { return }
+        let panel = HelpPanel()
+        helpPanel = panel
+        let session = session
+        panel.load = { await session.helpTopics() }
+        panel.choose = { [weak self] topic, beside in
+            Task {
+                if let error = await session.help(topic.tag, beside: beside) { self?.report(error) }
+            }
+        }
+        panel.dismissed = { [weak self] in self?.helpPanel = nil }
+        panel.present(in: container) { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self.editorView)
+        }
+    }
+
     func toggleMarks() {
         if let marksPanel {
             marksPanel.close()
@@ -1320,6 +1347,11 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         panel.jump = { [weak self] name in
             let error = await session.markAction("jump", name)
             if let error { self?.report("Could not jump to mark \(name): \(error)") }
+            return error
+        }
+        panel.change = { [weak self] name in
+            let error = await session.markAction("change", name)
+            if let error { self?.report("Could not go to that change: \(error)") }
             return error
         }
         panel.put = { [weak self] name in

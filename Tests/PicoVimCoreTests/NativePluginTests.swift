@@ -3,6 +3,7 @@ import IsolatedNeovim
 import Testing
 
 @testable import PicoVimCore
+@testable import PicoVimPresentation
 
 private let plugins =
     (ProcessInfo.processInfo.environment["PICOVIM_PLUGIN_ROOT"].map { URL(fileURLWithPath: $0) }
@@ -229,6 +230,36 @@ struct NeovimPopupTests {
         #expect(try menu(-1, from: 0).selected == nil)
         #expect(try menu(-1, from: 99).first == 18)
         #expect(try [menu(12, from: 0), menu(5, from: 3), menu(2, from: 3)].map(\.first) == [1, 3, 2])
+    }
+}
+
+struct NumberedPromptTests {
+    @Test(.timeLimit(.minutes(1))) func neovimsNumberedListsAreAnswered() async throws {
+        try await with("vim.o.spell = true vim.o.spelllang = 'en'") { editor in
+            guard editor.supportsExternalMessages else { return }
+            try await editor.setExternal(commandLine: true, messages: true)
+            func question() async throws -> NumberedChoices? {
+                let frame = try await nextMatch(in: editor.frames, "a numbered prompt") {
+                    $0.external.commandLine?.prompt.isEmpty == false && $0.external.messages.last?.kind == "confirm"
+                }
+                return NumberedChoices(
+                    message: frame.external.messages.last?.text ?? "", prompt: frame.external.commandLine?.prompt ?? "")
+            }
+            try await editor.input("ihelo<Esc>z=")
+            let words = try #require(try await question())
+            #expect(words.items.count > 3 && words.title.contains("helo"))
+            try await editor.input("2<CR>")
+            _ = try await nextMatch(in: editor.frames, "the answer") { $0.external.commandLine == nil }
+            let word = words.items[1].trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+            #expect(try await editor.run("return vim.api.nvim_get_current_line()") == .string(word))
+
+            try await editor.input(":let g:picked = inputlist(['Colour?', 'red', 'blue'])<CR>")
+            let colours = try #require(try await question())
+            #expect(colours.title == "Colour?" && colours.items == ["red", "blue"])
+            try await editor.input("<CR>")
+            _ = try await nextMatch(in: editor.frames, "cancelled") { $0.external.commandLine == nil }
+            #expect(try await editor.run("return vim.g.picked") == .int(0))
+        }
     }
 }
 

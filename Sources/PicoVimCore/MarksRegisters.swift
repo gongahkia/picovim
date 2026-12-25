@@ -40,12 +40,29 @@ package struct MarksAndRegisters: Sendable, Equatable {
         package var linewise: Bool { type == "V" }
     }
 
+    /// A place this buffer was changed, from the change list.
+    package struct Change: Sendable, Equatable {
+        /// Its place in the change list, from 1 at the oldest.
+        package let index: Int
+        package let line: Int
+        package let text: String
+
+        package init(index: Int, line: Int, text: String) {
+            self.index = index
+            self.line = line
+            self.text = text
+        }
+    }
+
     package let marks: [Mark]
     package let registers: [Register]
+    /// Newest first.
+    package let changes: [Change]
 
-    package init(marks: [Mark] = [], registers: [Register] = []) {
+    package init(marks: [Mark] = [], registers: [Register] = [], changes: [Change] = []) {
         self.marks = marks
         self.registers = registers
+        self.changes = changes
     }
 
     init(_ value: Value) throws {
@@ -76,7 +93,14 @@ package struct MarksAndRegisters: Sendable, Equatable {
                     Register(name: string(register, "name"), type: string(register, "type"), lines: lines))
             }
         }
-        self.init(marks: marks, registers: registers)
+        var changes: [Change] = []
+        if case .array(let list)? = info["changes"] {
+            for case .map(let change) in list {
+                changes.append(
+                    Change(index: int(change, "index"), line: int(change, "line"), text: string(change, "text")))
+            }
+        }
+        self.init(marks: marks, registers: registers, changes: changes)
     }
 }
 
@@ -129,7 +153,13 @@ extension NeovimSession {
                             registers[#registers + 1] = { name = name, type = fn.getregtype(name), lines = shown }
                           end
                         end
-                        return { marks = marks, registers = registers }
+                        local changes = {}
+                        local list = fn.getchangelist(buffer)[1] or {}
+                        for i = #list, 1, -1 do
+                          local line = math.min(list[i].lnum, api.nvim_buf_line_count(buffer))
+                          if line > 0 then changes[#changes + 1] = { index = i, line = line, text = text(buffer, line) } end
+                        end
+                        return { marks = marks, registers = registers, changes = changes }
                         """#),
                     .array([]),
                 ]))
@@ -149,6 +179,37 @@ extension NeovimSession {
     /// Deletes a mark with `:delmarks`. Neovim's error, or empty.
     package func delete(mark name: String) async throws -> String {
         try await markCall("delete", name)
+    }
+
+    /// Goes to an entry of the change list with `g;` or `g,`, so those keys
+    /// carry on from there. Neovim's error, or empty.
+    package func jump(toChange index: Int) async throws -> String {
+        let reply = try await rpc.call(
+            "nvim_exec_lua",
+            [
+                .string(
+                    """
+                    local index = ...
+                    local api = vim.api
+                    if api.nvim_win_get_config(0).relative ~= '' then vim.cmd('wincmd p') end
+                    local list, position = unpack(vim.fn.getchangelist(api.nvim_get_current_buf()))
+                    local entry = list[index]
+                    if not entry then return 'That change is no longer listed' end
+                    vim.cmd("normal! m'")
+                    -- position is 0-based, and #list before any g;
+                    local back = position - (index - 1)
+                    local ok, err = pcall(function()
+                      if back ~= 0 then vim.cmd('normal! ' .. math.abs(back) .. (back > 0 and 'g;' or 'g,')) end
+                      local line = math.min(entry.lnum, api.nvim_buf_line_count(0))
+                      api.nvim_win_set_cursor(0, { line, entry.col })
+                      vim.cmd('normal! zv')
+                    end)
+                    return ok and '' or (tostring(err):gsub('^.-:%d+: ', ''):gsub('^Vim%(%a+%):', ''))
+                    """),
+                .array([.int(index)]),
+            ])
+        if case .string(let error) = reply { return error }
+        return ""
     }
 
     private func markCall(_ action: String, _ name: String) async throws -> String {

@@ -482,7 +482,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
             fileStatus: preferences.nativeSurfaces.contains(.fileStatus),
             commandLine: preferences.nativeSurfaces.contains(.commandLine),
             messages: preferences.nativeSurfaces.contains(.messages),
-            dialogs: preferences.nativeSurfaces.contains(.dialogs))
+            dialogs: preferences.nativeSurfaces.contains(.dialogs),
+            numberedPrompts: preferences.nativeSurfaces.contains(.numberedPrompts))
     }
 
     @discardableResult
@@ -818,6 +819,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     @objc func showWorkspaceSymbols(_ sender: Any?) { keyEditor { $0.toggleSymbols(.workspace) } }
     @objc func showReferences(_ sender: Any?) { keyEditor { $0.toggleReferences() } }
     @objc func showUndoHistory(_ sender: Any?) { keyEditor { $0.toggleUndoHistory() } }
+    @objc func showHelpTopics(_ sender: Any?) { keyEditor { $0.toggleHelp() } }
     @objc func showMarks(_ sender: Any?) { keyEditor { $0.toggleMarks() } }
     @objc func showSwitcher(_ sender: Any?) { keyEditor { $0.showSwitcher() } }
     @objc func showHarpoon(_ sender: Any?) { keyEditor { $0.toggleHarpoon() } }
@@ -1171,6 +1173,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         window.addItem(
             withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
         NSApp.windowsMenu = window
+        let help = menu("Help")
+        if surfaces.contains(.help) {
+            item(help, "Search Neovim Help…", #selector(showHelpTopics(_:)), "/", [.command, .option], target: self)
+        }
+        NSApp.helpMenu = help
         // A new menu leaves out the windows already open until they are renamed.
         for open in NSApp.windows where open.isVisible && !open.isExcludedFromWindowsMenu {
             NSApp.addWindowsItem(open, title: open.title, filename: false)

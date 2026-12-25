@@ -52,6 +52,8 @@ package enum NativeSurface: String, CaseIterable, Sendable {
     case commandLine
     case messages
     case dialogs
+    case numberedPrompts
+    case help
 
     /// Surfaces that decorate the text or change how prompts are answered, so
     /// they start off.
@@ -111,6 +113,8 @@ package enum NativeSurface: String, CaseIterable, Sendable {
         case .commandLine: "Native command line"
         case .messages: "Native messages"
         case .dialogs: "Prompts as dialogs"
+        case .numberedPrompts: "Numbered lists and file recovery"
+        case .help: "Search Neovim Help"
         }
     }
 
@@ -202,12 +206,16 @@ package enum NativeSurface: String, CaseIterable, Sendable {
             "neotest's tests in a list (⌃⌘T), with each one's result: Return runs the selection, ⌘R runs them all, ⌘. stops, ⌘O shows a test's output, double-click goes to it. neotest finds and runs them. Off: ⌃⌘T goes to your mappings."
         case .harpoon:
             "Harpoon 2's pinned files in a list (⌥⌘P): 1–9 opens, drag reorders, Delete unpins, ⌘D pins this file. Harpoon keeps the list. Off: ⌥⌘P goes to your mappings."
+        case .numberedPrompts:
+            "Where Neovim asks for a number (z=, :tselect, g], inputlist() and :browse oldfiles) a list you can filter, click or still answer by number; and a dialog when a file has a swap file from another session. Needs the native command line and messages. Off: Neovim lists them as text."
+        case .help:
+            "Every :help topic, Neovim's and your plugins', found as you type (⌥⌘/). Return opens it, ⌘Return beside the file. Off: ⌥⌘/ goes to your mappings; use :help."
         case .spelling:
             "Every misspelling in the file with Neovim's suggestions (⌘;); change, learn or ignore each. Off: ⌘; goes to your mappings; use ]s and z=."
         case .switcher:
             "Hold Control and press Tab to step through recent files and the jump list; let go to open. Off, or with <C-Tab> mapped: the key goes to Neovim."
         case .marks:
-            "What each mark and register holds (⌥⌘'); jump to a mark or put a register. Off: ⌥⌘' goes to your mappings; use :marks and :registers."
+            "What each mark and register holds (⌥⌘'); and where the file was changed; jump to a mark or change, or put a register. Off: ⌥⌘' goes to your mappings; use :marks, :registers and :changes."
         case .pickers:
             "Telescope's and Snacks' results in a native list with their preview; the plugin's sources, actions and your mappings stay in charge. fzf-lua stays in the grid. Off: pickers draw in the grid."
         }

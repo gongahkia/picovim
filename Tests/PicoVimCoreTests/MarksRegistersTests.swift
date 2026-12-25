@@ -32,4 +32,36 @@ struct MarksRegistersTests {
             #expect(try await editor.jump(toMark: "q").contains("E20"))
         }
     }
+
+    @Test func changesAreListedAndGCommandsCarryOn() async throws {
+        try await withEditor { editor in
+            _ = try await editor.lua(
+                """
+                vim.api.nvim_buf_set_lines(0, 0, -1, false, vim.split(('x'):rep(300, '\\n'), '\\n'))
+                """)
+            // One call each, as edits in one undo step are one change.
+            for line in [10, 100, 200] { _ = try await editor.lua("vim.cmd('normal! \(line)GA\(line)')") }
+            let changes = try await editor.marksAndRegisters().changes
+            #expect(changes.prefix(3).map(\.line) == [200, 100, 10])
+            #expect(changes.first?.text == "x200")
+            for change in changes.prefix(3) + changes.prefix(1) {
+                #expect(try await editor.jump(toChange: change.index) == "")
+                #expect(try await editor.lua("return vim.api.nvim_win_get_cursor(0)[1]") == .int(change.line))
+            }
+            _ = try await editor.lua("vim.cmd('normal! g;')")
+            #expect(try await editor.lua("return vim.api.nvim_win_get_cursor(0)[1]") == .int(100))
+            #expect(try await !editor.jump(toChange: 99).isEmpty)
+        }
+    }
+
+    @Test func helpTopicsOpen() async throws {
+        try await withEditor { editor in
+            let topics = try await editor.helpTopics()
+            #expect(topics.count > 5000 && topics.contains(HelpTopic(tag: "quickfix", file: "quickfix.txt")))
+            #expect(try await editor.help("quickfix", beside: true) == "")
+            #expect(
+                try await editor.lua("return vim.fn.expand('%:t') .. vim.fn.winnr('$')") == .string("quickfix.txt2"))
+            #expect(try await editor.help("no-such-topic-here", beside: false).contains("E149"))
+        }
+    }
 }

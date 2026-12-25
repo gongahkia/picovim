@@ -217,6 +217,8 @@ final class ChoicePanel: OverlayPanel, NSTextFieldDelegate, NSTableViewDataSourc
     var answered: (Int?) -> Void = { _ in }
 
     private let request: SelectRequest
+    /// Neovim's number for each item, shown and accepted as typed text.
+    private let numbers: [Int]
     private let field = NSTextField()
     private let table = KeyTable()
     private let scroll = NSScrollView()
@@ -224,8 +226,9 @@ final class ChoicePanel: OverlayPanel, NSTextFieldDelegate, NSTableViewDataSourc
     private var shown: [Int] = []
     private var answer: Int?
 
-    init(_ request: SelectRequest) {
+    init(_ request: SelectRequest, numbers: [Int] = []) {
         self.request = request
+        self.numbers = numbers
         matcher = FileMatcher(paths: request.items)
         super.init()
         field.placeholderString = request.prompt.isEmpty ? "Choose" : request.prompt
@@ -270,9 +273,13 @@ final class ChoicePanel: OverlayPanel, NSTextFieldDelegate, NSTableViewDataSourc
     }
 
     func controlTextDidChange(_ notification: Notification) {
+        let typed = Int(field.stringValue)
         shown =
             field.stringValue.isEmpty
-            ? Array(request.items.indices) : matcher.bestIndices(field.stringValue, limit: request.items.count)
+            ? Array(request.items.indices)
+            : typed != nil && !numbers.isEmpty
+                ? numbers.indices.filter { numbers[$0] == typed }
+                : matcher.bestIndices(field.stringValue, limit: request.items.count)
         table.reloadData()
         if !shown.isEmpty { table.selectRowIndexes([0], byExtendingSelection: false) }
     }
@@ -306,7 +313,17 @@ final class ChoicePanel: OverlayPanel, NSTextFieldDelegate, NSTableViewDataSourc
         label.lineBreakMode = .byTruncatingTail
         let cell = NSTableCellView()
         cell.addSubview(label)
-        label.frame = CGRect(x: 10, y: 4, width: tableView.bounds.width - 20, height: 18)
+        var left: CGFloat = 10
+        if !numbers.isEmpty {
+            let number = NSTextField(labelWithString: String(numbers[shown[row]]))
+            number.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+            number.textColor = .secondaryLabelColor
+            number.alignment = .right
+            number.frame = CGRect(x: 6, y: 5, width: 28, height: 16)
+            cell.addSubview(number)
+            left = 42
+        }
+        label.frame = CGRect(x: left, y: 4, width: tableView.bounds.width - left - 10, height: 18)
         label.autoresizingMask = [.width]
         return cell
     }
