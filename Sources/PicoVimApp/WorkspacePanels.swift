@@ -397,6 +397,7 @@ final class FindInFilesPanel: OverlayPanel, NSSearchFieldDelegate, NSTableViewDa
             addSubview(view)
         }
         showReplace(false)
+        quickfix.isHidden = true
     }
 
     /// The Visual selection, unless something was typed while Neovim answered.
@@ -502,6 +503,7 @@ final class FindInFilesPanel: OverlayPanel, NSSearchFieldDelegate, NSTableViewDa
 
     private func show(_ next: WorkspaceSearch, searching: Bool) {
         result = next
+        quickfix.isHidden = next.matches.isEmpty
         rows = []
         var index = 0
         let matches = next.matches

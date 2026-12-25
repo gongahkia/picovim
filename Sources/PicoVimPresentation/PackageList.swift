@@ -150,7 +150,8 @@ package struct PackageList: Equatable {
 
     private static func shortSource(_ source: String) -> String {
         guard let range = source.range(of: "github.com/") else { return "" }
-        return String(source[range.upperBound...])
+        let name = source[range.upperBound...]
+        return String(name.hasSuffix(".git") ? name.dropLast(4) : name)
     }
 
     private static func count(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }

@@ -125,6 +125,8 @@ final class SymbolPanel: OverlayPanel, NSTextFieldDelegate, NSTableViewDataSourc
             let count = "\(shown.count)\(truncated ? "+" : "") symbol\(shown.count == 1 ? "" : "s")"
             status.stringValue = count + "   ↩ go · esc close"
         }
+        // The whole outline is known here; a project search would make the field jump as you type.
+        if scope == .document { fit(scroll) }
     }
 
     private func move(_ step: Int) {
