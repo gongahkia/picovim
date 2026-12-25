@@ -74,6 +74,7 @@ package enum MarkdownRenderer {
                 out.append(line(text, style))
             case .quote:
                 let box = NSTextBlock()
+                box.setContentWidth(100, type: .percentageValueType)  // else it can shrink to one letter
                 box.setWidth(3, type: .absoluteValueType, for: .border, edge: .minX)
                 box.setBorderColor(NSColor.tertiaryLabelColor, for: .minX)
                 box.setWidth(12, type: .absoluteValueType, for: .padding, edge: .minX)
@@ -89,6 +90,7 @@ package enum MarkdownRenderer {
                 }
             case .code:
                 let box = NSTextBlock()
+                box.setContentWidth(100, type: .percentageValueType)  // else it can shrink to one letter
                 box.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06)
                 box.setWidth(10, type: .absoluteValueType, for: .padding)
                 box.setWidth(10, type: .absoluteValueType, for: .margin, edge: .maxY)
@@ -107,6 +109,7 @@ package enum MarkdownRenderer {
                             ]), style))
             case .rule:
                 let box = NSTextBlock()
+                box.setContentWidth(100, type: .percentageValueType)  // else it can shrink to one letter
                 box.setWidth(1, type: .absoluteValueType, for: .border, edge: .maxY)
                 box.setBorderColor(NSColor.separatorColor, for: .maxY)
                 box.setWidth(12, type: .absoluteValueType, for: .margin, edge: .maxY)

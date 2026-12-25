@@ -14,6 +14,19 @@ struct MarkdownPreviewTests {
         return url
     }
 
+    @Test(arguments: ["```lua\nfunction vim.api.x()\n```", "> quoted words on one line"])
+    @MainActor func aLoneBoxFillsTheWidth(_ source: String) throws {
+        let text = NSTextView(usingTextLayoutManager: false)
+        let container = try #require(text.textContainer)
+        let layout = try #require(text.layoutManager)
+        container.widthTracksTextView = false
+        container.size = CGSize(width: 400, height: 10_000)
+        text.textStorage?.setAttributedString(
+            MarkdownRenderer.render(MarkdownDocument(source), base: nil, width: 380).text)
+        layout.ensureLayout(for: container)
+        #expect(layout.usedRect(for: container).height < 80)  // one letter per line would be over 300
+    }
+
     @Test func blocksRenderWithTheirStylesLinksAndOnlyLocalImages() throws {
         let base = try folder()
         defer { try? FileManager.default.removeItem(at: base) }
