@@ -161,7 +161,7 @@ The pinned gitsigns scenario finds the changed hunk through the popover's query 
 
 ## Plugin compatibility
 
-The ordinary suite stays offline. Run `./Scripts/verify-plugins` with Git, Python 3, Swift and network access to fetch 71 [locked commits](../Tests/Fixtures/plugins.lock) into a disposable directory and exercise the debug scenarios. On Mac, `PICOVIM_VERIFY_PLUGINS=1 ./Scripts/verify-macos` adds both UI modes in debug and release. CI uses this path. Without `PICOVIM_PLUGIN_ROOT`, [PinnedPluginTests](../Tests/PicoVimCoreTests/PinnedPluginTests.swift) reports a skip even if the summary counts the parameterized test. An invalid configured cache is an error.
+The ordinary suite stays offline. Run `./Scripts/verify-plugins` with Git, Python 3, Swift and network access to fetch 90 [locked commits](../Tests/Fixtures/plugins.lock) into a disposable directory and exercise the debug scenarios. On Mac, `PICOVIM_VERIFY_PLUGINS=1 ./Scripts/verify-macos` adds both UI modes in debug and release. CI uses this path. Without `PICOVIM_PLUGIN_ROOT`, [PinnedPluginTests](../Tests/PicoVimCoreTests/PinnedPluginTests.swift) reports a skip even if the summary counts the parameterized test. An invalid configured cache is an error.
 
 For local repeats, create a fresh directory with `./Scripts/verify-plugins --prepare-only "$PWD/.toolchain/plugins"`. Export `PICOVIM_PLUGIN_ROOT="$PWD/.toolchain/plugins"` and run `swift test --filter PinnedPluginTests`. Repeat with `PICOVIM_PLUGIN_UI=composed`. Use only a trusted cache. Each [scenario](../Tests/Fixtures/plugins.lua) has its own home, working files and runtime path. Native mode exercises the session's tabline negotiation and workspace events. A custom tabline stays in Neovim.
 

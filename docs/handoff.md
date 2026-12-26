@@ -345,6 +345,14 @@ The owner reported slow launches and a slow Settings window, and asked for searc
 
 The owner chose the "p" with a block cursor as the app icon and asked for colour sets with light and dark versions to choose in Settings. Eight are built (`AppIcon`, `IconPicker`); the Dock change has not been seen in the running app.
 
+## Plugin screens timed, black text fixed · 27 December 2026
+
+- Every native plugin screen now has a timing ([performance](performance.md#every-plugins-screen--27-december-2026)); moving in folder lists and pickers is several times cheaper. Launch did not change.
+- Native text that ignored the colour scheme is fixed, and Telescope's preview shows in small windows. Any new `NSTextView` or attributed string needs an explicit label colour: AppKit's default is fixed black.
+- Newly tested: a failed Mason install, lazy.nvim's Clean, which-key's scroll keys, CodeCompanion and CopilotChat.
+- Checks: 436 tests with and without separate windows, 74 pinned-plugin scenarios with native UI, strict lint. Nothing was tried in a focused window. The memory soak was not repeated.
+- Next: the owner's [manual checks](manual-checks.md); then Snacks' picker, the slowest one in Neovim.
+
 ## Left to do · 23 December 2026
 
 Built: to-do items 3 to 41 of the [running to-do](native-ui.md#running-to-do-17-december-2026). Item 12 covers Telescope and Snacks; fzf-lua keeps its results inside the fzf process, so it stays terminal-drawn.

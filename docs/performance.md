@@ -332,6 +332,50 @@ A temporary benchmark drove `WindowSession` and `EditorHost` in a window that wa
 - Typing with 1,000 files open costs what it does with 10 (3.2 and 3.1 ms median). Switching files took 43–48 ms instead of 16–19, of which 6–8 on the main thread instead of 3–4.
 - Not measured: language servers, since none is installed for the owner's configuration, and separate windows (multigrid).
 
+## Every plugin's screen · 27 December 2026
+
+`Scripts/measure-screens` times the screens keys open: each plugin's native view, with the pinned plugins in a throwaway profile and a folder of 300 files, in a window that is never shown. It switches those surfaces on itself and saves nothing. A mapped key opens each screen, so typing its command is not counted.
+
+One run at load 11–13, five openings each. *Later* columns are the best of the last four; work is in millions of instructions, *PicoVim* until drawn and *Neovim*, plugins included, until filled. Times on this busy Mac are high; the work repeats better, within roughly 30%.
+
+| Screen | First drawn, ms | Later drawn, ms | Later filled, ms | PicoVim | Neovim |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Command line | 12 | 5 | 5 | 8 | 1 |
+| Built-in completion | 59 | 17 | 17 | 30 | 21 |
+| telescope.nvim files | 287 | 70 | 208 | 149 | 538 |
+| – moving | 73 | 65 | 65 | 109 | 280 |
+| – typing | 146 | 117 | 117 | 282 | 203 |
+| telescope.nvim grep | 104 | 84 | 456 | 163 | 923 |
+| telescope.nvim help | 268 | 175 | 219 | 260 | 533 |
+| snacks.nvim files | 567 | 262 | 262 | 403 | 1164 |
+| mini.pick files | 155 | 68 | 133 | 102 | 182 |
+| oil.nvim | 157 | 77 | 77 | 266 | 16 |
+| – moving | 45 | 7 | 7 | 13 | 2 |
+| nvim-tree.lua | 251 | 85 | 92 | 193 | 140 |
+| neo-tree.nvim | 374 | 94 | 130 | 167 | 525 |
+| NERDTree | 804 | 720 | 720 | 573 | 4127 |
+| – moving | 40 | 6 | 6 | 11 | 2 |
+| fugitive blame | 206 | 139 | 139 | 214 | 344 |
+| fugitive status | 128 | 53 | 96 | 94 | 1 |
+| undotree | 14 | 7 | 14 | 15 | 1 |
+| which-key.nvim | 30 | 16 | 16 | 26 | 20 |
+| nvim-cmp | 216 | 78 | 78 | 46 | 28 |
+| blink.cmp | 61 | 23 | 23 | 22 | 54 |
+| codecompanion.nvim | 235 | 84 | 84 | 181 | 151 |
+
+**Lists.** A move in Oil's folder or a tree redrew every row and scaled every icon again. It now redraws the old and new rows, with icons kept at the size drawn. Two alternating runs of release builds, later openings:
+
+| Moving in | Drawn, ms | PicoVim's work |
+| --- | ---: | ---: |
+| Oil, three columns | 15–22 → 4–7 | 75 → 12–13 |
+| NERDTree | 11–14 → 5–7 | 40 → 11–13 |
+
+**Pickers.** Every key rebuilt all rows and the preview, and a new selection waited 40 ms. Rows and preview now change only when they differ, and the wait is 10 ms. Alternating debug builds: rebuilding less took a move from 299–547 to 165–200 million instructions; the shorter wait then took a move from about 81 to 48 ms and a typed letter from 107–125 to 74–75 ms.
+
+**Launch.** Six alternating launches each of the 24 December version and this one, with the owner's configuration and no window shown: 689 and 670 ms median to the first drawn screen with this README, 531 and 523 without a file, and the same work (about 935 and 907 million instructions). The surfaces added since cost launch nothing measurable. The 249 ms of 24 December came from a quieter Mac or another file; it was not reproduced. Neovim alone needs about 300 ms with that configuration and the README.
+
+**Left as they are.** Opening Problems (265) and Settings (500) is mostly macOS laying out its own controls. NERDTree needs about 300 ms by itself in a folder of 300 files. nvim-cmp's 60 ms are its own debounce. Not looked into: Snacks' picker (1,160 in Neovim) and why Packages fills late without working.
+
 ## Apple silicon soak · 17 December 2026
 
 An Apple silicon MacBook with 16 GB, macOS 26.5.2, Swift 6.3.3 release bundle, Neovim 0.13.0. `Scripts/soak-macos` drives the bundled app through its editing cycle (open, scroll, insert and undo, write, split, a 5,000-line file in a new tab, search, close) about 12 times a minute. Test suites ran alongside at times, so treat CPU as an upper bound.

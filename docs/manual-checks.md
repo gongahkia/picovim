@@ -145,6 +145,8 @@ Each panel can be switched off in Settings ▸ Native UI. Try each one on, then 
 
 Add one line per problem, newest first.
 
+- 27 December 2026, the owner's configuration, off-screen pictures with macOS in light mode. Fixed: text that stayed black on dark schemes in the picker preview, commit message, commit subjects, blame pop-up and server names. Seen right in a dark and a light scheme: commit message and subjects. Not seen: the preview with text in it, the blame pop-up and Language Servers.
+- 27 December 2026. Fixed: Telescope's preview was empty below 120 columns, where Telescope leaves it out. The panel now always asks for it.
 - 24 December 2026, a test copy with the owner's settings and configuration. **Pending accent not seen**: press Option-E in Insert mode in the focused window; a `´` should show at the cursor until the next letter. It did not show in an unfocused window, where `é` was still typed correctly.
 - 24 December 2026, same copy. Looked at and right: smooth scrolling mid-slide in one window and in splits, and both fixes below.
 - 24 December 2026, same copy. Fixed: beside stacked splits, a tall see-through split was drawn twice, so its background was too dark and faint copies of its text showed under the real text.
@@ -158,6 +160,6 @@ Add one line per problem, newest first.
 - 22 December 2026, test profile. Fixed: the Tests panel opened blank, with Stop enabled, before any test had run; cursor particles stayed on screen after a jump; diagnostic callouts stayed on the old line after an edit above them; the terminal drawer's shells appeared in the file strips and `:bnext`; the scope header covered the frame-time overlay.
 - 19 December 2026, test profile. **Banners refused for unsigned builds.** macOS refuses notifications to the ad-hoc signed bundle ("Notifications are not allowed for this application"), so a command finishing in the background now bounces the Dock icon instead. A signed build should show the banner; check it then.
 - 19 December 2026, test profile. **Pickers needing two Escapes.** In the native Snacks and Telescope pickers the first Escape leaves the prompt's Insert mode and the second closes, as in the plugins' own windows. Faithful, but a Mac user may expect one.
-- 19 December 2026, test profile. **Telescope preview empty in a narrow window.** Telescope hides its preview below 120 columns (`preview_cutoff`), so the native panel's preview is empty in a 106-column window. Telescope's choice; widen the window or lower the cutoff.
+- 19 December 2026, test profile. **Telescope preview empty in a narrow window.** Telescope hides its preview below 120 columns. Fixed on 27 December.
 - 19 December 2026, test profile. Fixed: Telescope's and Snacks' own windows showed around the native picker; panels covered the debug toolbar's buttons; Source Control cut off its hint with a message typed; Option-click on a fold left inner folds alone.
 - 22 December 2026, the owner's configuration (transparent Normal, 90% opacity). Fixed: plain text and empty cells were solid black, because highlight 0 kept the black Neovim reports when Normal has no background. The Settings background now applies there too.
