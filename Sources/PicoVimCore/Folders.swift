@@ -71,6 +71,13 @@ package struct FolderWindow: Equatable, Sendable {
         self.chat = chat
     }
 
+    /// The same with the cursor on another line.
+    package func moved(to cursor: Int) -> FolderWindow {
+        FolderWindow(
+            window: window, row: row, column: column, width: width, height: height, path: path, loading: loading,
+            top: top, cursor: cursor, current: current, entries: entries, chat: chat)
+    }
+
     init?(_ value: Value) {
         guard case .map(let fields) = value else { return nil }
         func number(_ key: String) -> Int? {

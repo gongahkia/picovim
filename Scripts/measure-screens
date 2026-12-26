@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Time every plugin's screen in PicoVim, with the pinned plugins in a throwaway
+Neovim profile and folder, in a window that is never shown.
+
+  Scripts/bundle-macos
+  Scripts/verify-plugins --prepare-only .toolchain/plugins   # once
+  Scripts/measure-screens [--app build/PicoVim.app] [--only oil,telescope]
+
+The columns are those of PICOVIM_MEASURE_PAGES (docs/performance.md). The app's
+own settings are read, but native plugin screens are always on.
+"""
+
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+FILES = 300
+# plugin folders, Lua, then screens: name, view, setup keys, opening keys, closing
+# keys (empty for a PicoVim panel, which closes itself). A screen the setup keys
+# already opened is timed for what the opening keys change in it.
+SCREENS = {
+    "builtin": ([], "", [
+        ("Command line", "CommandLineView", "", ":", "<Esc>"),
+        ("Built-in completion", "CompletionView", "ggOlo", "<C-n>", "<Esc>u"),
+    ]),
+    "telescope": (["plenary.nvim", "telescope.nvim"], "require('telescope').setup({})", [
+        ("telescope.nvim files", "PickerPanel", "", ":Telescope find_files<CR>", "<Esc><Esc>"),
+        ("  moving", "PickerPanel", ":Telescope find_files<CR>", "<C-n>", "<Esc><Esc>"),
+        ("  typing", "PickerPanel", ":Telescope find_files<CR>", "1", "<Esc><Esc>"),
+        ("telescope.nvim grep", "PickerPanel", "", ":Telescope grep_string search=value<CR>", "<Esc><Esc>"),
+        ("telescope.nvim help", "PickerPanel", "", ":Telescope help_tags<CR>", "<Esc><Esc>"),
+    ]),
+    "snacks": (["snacks.nvim"], "require('snacks').setup({picker={enabled=true}})", [
+        ("snacks.nvim files", "PickerPanel", "", ":lua Snacks.picker.files()<CR>", "<Esc><Esc>"),
+    ]),
+    "minipick": (["mini.nvim"], "require('mini.pick').setup({})", [
+        ("mini.pick files", "PickerPanel", "", ":Pick files<CR>", "<Esc>"),
+    ]),
+    "oil": (["oil.nvim"], "require('oil').setup({columns={'permissions','size','mtime'}})", [
+        ("oil.nvim", "FolderListView", "", ":Oil<CR>", ":edit f000.lua<CR>"),
+        ("  moving", "FolderListView", ":edit f000.lua<CR>:Oil<CR>", "j", ""),
+    ]),
+    "nvimtree": (["nvim-tree.lua"], "require('nvim-tree').setup({})", [
+        ("nvim-tree.lua", "FolderListView", "", ":NvimTreeOpen<CR>", ":NvimTreeClose<CR>"),
+    ]),
+    "neotree": (["plenary.nvim", "nui.nvim", "neo-tree.nvim"], "require('neo-tree').setup({})", [
+        ("neo-tree.nvim", "FolderListView", "", ":Neotree show<CR>", ":Neotree close<CR>"),
+    ]),
+    "nerdtree": (["nerdtree"], "", [
+        ("NERDTree", "FolderListView", "", ":NERDTree<CR>", ":NERDTreeClose<CR>"),
+        ("  moving", "FolderListView", ":NERDTreeFocus<CR>", "j", ""),
+    ]),
+    "fugitive": (["vim-fugitive"], "", [
+        ("fugitive blame", "FolderListView", "", ":Git blame<CR>", "gq"),
+        ("fugitive status", "SourceControlPanel", "", ":Git<CR>", ""),
+    ]),
+    "undotree": (["undotree"], "", [
+        ("undotree", "UndoHistoryPanel", "", ":UndotreeToggle<CR>", ""),
+    ]),
+    "whichkey": (["which-key.nvim"], "require('which-key').setup({delay=0,icons={mappings=false}})\n"
+                 "for i = 97, 116 do vim.keymap.set('n','<leader>'..string.char(i),'<Nop>',{desc='Item '..i}) end", [
+        ("which-key.nvim", "KeyHintsView", "", "<Space>", "<Esc>"),
+    ]),
+    "cmp": (["nvim-cmp", "cmp-buffer"], "local c=require('cmp') c.setup({sources={{name='buffer'}},"
+            "completion={keyword_length=2}})", [
+        ("nvim-cmp", "CompletionView", "ggOl", "o", "<Esc>u"),  # it ignores keys that arrive together
+    ]),
+    "blink": (["blink.cmp"], "require('blink.cmp').setup({fuzzy={implementation='lua'},sources={default={'buffer'}}})", [
+        ("blink.cmp", "CompletionView", "ggO", "lo", "<Esc>u"),
+    ]),
+    "chat": (["plenary.nvim", "codecompanion.nvim"], "require('codecompanion').setup({})", [
+        ("codecompanion.nvim", "ChatView", "", ":CodeCompanionChat<CR><C-w>p", ":CodeCompanionChat Toggle<CR>"),
+    ]),
+}
+
+
+def workspace(folder):
+    for number in range(FILES):
+        lines = [f"local value{line} = lookup({line}, 'item') -- line {line}" for line in range(40)]
+        (folder / f"f{number:03}.lua").write_text("\n".join(lines) + "\n")
+    git = ["git", "-c", "user.email=fixture@example.invalid", "-c", "user.name=Fixture"]
+    for arguments in (["init", "-q"], ["add", "."], ["commit", "-qm", "Fixture"]):
+        subprocess.run(git + arguments, cwd=folder, check=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--app", type=Path, default=ROOT / "build/PicoVim.app")
+    parser.add_argument("--plugins", type=Path, default=ROOT / ".toolchain/plugins")
+    parser.add_argument("--only", help="comma-separated: " + ", ".join(SCREENS))
+    options = parser.parse_args()
+    chosen = options.only.split(",") if options.only else list(SCREENS)
+    unknown = [name for name in chosen if name not in SCREENS]
+    if unknown:
+        sys.exit(f"Unknown: {', '.join(unknown)}")
+    binary = options.app.resolve() / "Contents/MacOS/PicoVim"
+    failed = False
+    with tempfile.TemporaryDirectory(prefix="picovim-screens-") as temporary:
+        root = Path(temporary)
+        files = root / "work"
+        files.mkdir()
+        workspace(files)
+        for index, name in enumerate(chosen):
+            plugins, lua, screens = SCREENS[name]
+            profile = root / name
+            (profile / "config/nvim").mkdir(parents=True)
+            paths = "".join(f"vim.opt.rtp:prepend([[{folder}]]) vim.opt.rtp:append([[{folder}/after]])\n"
+                            for folder in (options.plugins.resolve() / plugin for plugin in plugins))
+            (profile / "config/nvim/init.lua").write_text(
+                f"vim.g.mapleader=' '\nvim.o.swapfile=false\nvim.o.hidden=true\n{paths}{lua}\n")
+            # A key, so that typing the command is not timed with its screen.
+            mapped = []
+            with open(profile / "config/nvim/init.lua", "a") as configuration:
+                for number, (title, view, setup, opening, closing) in enumerate(screens, 2):
+                    if opening.startswith(":") and opening.count("<CR>") == 1 and opening.endswith("<CR>"):
+                        configuration.write(f"vim.keymap.set('n','<F{number}>',[[<Cmd>{opening[1:]}]])\n")
+                        opening = f"<F{number}>"
+                    mapped.append((title, view, setup, opening, closing))
+            listing = profile / "screens.tsv"
+            listing.write_text("".join("\t".join(screen) + "\n" for screen in mapped))
+            environment = dict(
+                os.environ, PICOVIM_MEASURE_PAGES="1", PICOVIM_MEASURE_SCREENS=str(listing),
+                **{f"XDG_{kind}_HOME": str(profile / kind.lower()) for kind in ("CONFIG", "DATA", "STATE", "CACHE")})
+            result = subprocess.run(
+                [binary, "--cwd", files, files / "f000.lua"], env=environment, capture_output=True, text=True, timeout=180)
+            rows = [line for line in result.stdout.splitlines() if line.strip()]
+            print("\n".join(rows if index == 0 else rows[1:]), flush=True)
+            failed = failed or result.returncode != 0 or "not measured" in result.stdout
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

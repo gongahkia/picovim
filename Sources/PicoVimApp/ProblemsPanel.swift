@@ -415,7 +415,12 @@ final class ProblemsPanel: NSView, NSSearchFieldDelegate, NSTableViewDataSource,
         needsLayout = true
     }
 
+    /// The one the footer was made for.
+    private var footerSection: ProblemList.Section?
+
     private func rebuildFooter() {
+        guard footerSection != section else { return }
+        footerSection = section
         for view in footer.arrangedSubviews { view.removeFromSuperview() }
         func link(_ title: String, _ action: Selector) {
             let button = NSButton(title: title, target: self, action: action)

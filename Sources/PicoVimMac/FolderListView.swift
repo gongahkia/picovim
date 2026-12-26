@@ -15,6 +15,8 @@ final class FolderListView: NSView, WindowContentView {
     private var rows: [CGRect] = []
     private var covered: [CGRect] = []
     private var focused = false
+    /// Measured once for the entries that show.
+    private var columnWidths: [CGFloat]?
 
     private let spinner = NSProgressIndicator()
     private let label = NSTextField(labelWithString: "")
@@ -42,10 +44,23 @@ final class FolderListView: NSView, WindowContentView {
         guard state != self.state || rows != self.rows || covered != self.covered || focused != self.focused else {
             return
         }
+        let before = self.state
+        let same =
+            before?.moved(to: state.cursor) == state && before?.loading == false && rows == self.rows
+            && covered == self.covered && focused == self.focused
+        if before?.entries != state.entries || rows != self.rows { columnWidths = nil }
         self.state = state
         self.rows = rows
         self.covered = covered
         self.focused = focused
+        if same, let before {
+            // Only the cursor moved: its old and new rows.
+            for line in [before.cursor, state.cursor] where rows.indices.contains(line - state.top) {
+                setNeedsDisplay(rows[line - state.top])
+            }
+            setAccessibilityValue(selected?.name)
+            return
+        }
         let name = (state.path as NSString).lastPathComponent
         // Hidden under a float, which would otherwise show the label over it.
         let message =
@@ -88,13 +103,29 @@ final class FolderListView: NSView, WindowContentView {
     private static var icons: [String: NSImage] = [:]
 
     /// By type alone: looking at the file itself could be slow, or ask for
-    /// permission.
-    private static func icon(_ entry: FolderWindow.Entry) -> NSImage {
+    /// permission. Kept at the size it is drawn: scaling one down for every
+    /// row was most of the cost of a list.
+    private static func icon(_ entry: FolderWindow.Entry, side: CGFloat, scale: CGFloat) -> NSImage {
         let folder = entry.type == "directory" || entry.type == "up"
-        let key = folder ? "/" : (entry.name as NSString).pathExtension.lowercased()
+        let suffix = folder ? "/" : (entry.name as NSString).pathExtension.lowercased()
+        let key = "\(suffix) \(side) \(scale)"
         if let known = icons[key] { return known }
-        let type: UTType = folder ? .folder : key.isEmpty ? .data : UTType(filenameExtension: key) ?? .data
-        let image = NSWorkspace.shared.icon(for: type)
+        let type: UTType =
+            folder ? .folder : suffix.isEmpty ? .data : UTType(filenameExtension: suffix) ?? .data
+        var image = NSWorkspace.shared.icon(for: type)
+        var pixels = CGRect(x: 0, y: 0, width: side * scale, height: side * scale)
+        if let whole = image.cgImage(forProposedRect: &pixels, context: nil, hints: nil),
+            let context = CGContext(
+                data: nil, width: Int(pixels.width.rounded(.up)), height: Int(pixels.height.rounded(.up)),
+                bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        {
+            context.interpolationQuality = .high
+            context.draw(whole, in: CGRect(x: 0, y: 0, width: context.width, height: context.height))
+            if let small = context.makeImage() {
+                image = NSImage(cgImage: small, size: CGSize(width: side, height: side))
+            }
+        }
         icons[key] = image
         return image
     }
@@ -111,11 +142,14 @@ final class FolderListView: NSView, WindowContentView {
         let size = min(max(9, (height * 0.72).rounded()), 18)
         let nameFont = NSFont.systemFont(ofSize: size)
         let detailFont = NSFont.monospacedDigitSystemFont(ofSize: max(9, size - 1), weight: .regular)
-        let columns = widths(state, font: detailFont)
+        let columns = columnWidths ?? widths(state, font: detailFont)
+        columnWidths = columns
         let side = min(height - 1, size + 5)
+        let scale = window?.backingScaleFactor ?? 2
         let tree = state.entries.contains { $0.expanded != nil || $0.type == "root" }
         for (index, entry) in state.entries.enumerated() where rows.indices.contains(index) {
             let rect = rows[index]
+            guard needsToDraw(rect) else { continue }
             let chosen = state.current && state.top + index == state.cursor
             let bright = chosen && focused
             if chosen {
@@ -149,7 +183,7 @@ final class FolderListView: NSView, WindowContentView {
                         fraction: 1, respectFlipped: true, hints: nil)
                 }
             }
-            Self.icon(entry).draw(
+            Self.icon(entry, side: side, scale: scale).draw(
                 in: CGRect(x: start, y: rect.midY - side / 2, width: side, height: side), from: .zero,
                 operation: .sourceOver, fraction: quiet ? 0.55 : 1, respectFlipped: true, hints: nil)
 
