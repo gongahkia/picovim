@@ -145,7 +145,7 @@ Each panel can be switched off in Settings ▸ Native UI. Try each one on, then 
 
 Add one line per problem, newest first.
 
-- 27 December 2026, the owner's configuration, off-screen pictures with macOS in light mode. Fixed: text that stayed black on dark schemes in the picker preview, commit message, commit subjects, blame pop-up and server names. Seen right in a dark and a light scheme: commit message and subjects. Not seen: the preview with text in it, the blame pop-up and Language Servers.
+- 27 December 2026, the owner's configuration, off-screen pictures with macOS in light mode. Fixed: text that stayed black on dark schemes in the picker preview, commit message, commit subjects, blame pop-up and server names. Seen right in a dark and a light scheme: picker preview, commit message and subjects. Not seen: the blame pop-up and Language Servers.
 - 27 December 2026. Fixed: Telescope's preview was empty below 120 columns, where Telescope leaves it out. The panel now always asks for it.
 - 24 December 2026, a test copy with the owner's settings and configuration. **Pending accent not seen**: press Option-E in Insert mode in the focused window; a `´` should show at the cursor until the next letter. It did not show in an unfocused window, where `é` was still typed correctly.
 - 24 December 2026, same copy. Looked at and right: smooth scrolling mid-slide in one window and in splits, and both fixes below.
