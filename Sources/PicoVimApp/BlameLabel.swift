@@ -62,6 +62,7 @@ final class BlameLabel: NSView {
         let view = NSTextView(frame: CGRect(x: 0, y: 0, width: 520, height: 10))
         view.isEditable = false
         view.drawsBackground = false
+        view.textColor = .labelColor  // a text view starts with fixed black
         view.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         view.string = text.trimmingCharacters(in: .whitespacesAndNewlines)
         view.textContainerInset = NSSize(width: 10, height: 10)

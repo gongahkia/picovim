@@ -79,6 +79,8 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
         message.autoresizingMask = [.width]
         message.textContainer?.widthTracksTextView = true
         message.drawsBackground = false
+        message.textColor = .labelColor  // a text view starts with fixed black
+        message.insertionPointColor = .labelColor
         message.delegate = self
         message.setAccessibilityLabel("Commit message")
         message.toolTip = "⌘↩ commits what is staged; Return starts a new line"
@@ -517,7 +519,10 @@ private final class CommitRow: NSTableCellView {
                 .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .regular),
                 .foregroundColor: NSColor.secondaryLabelColor,
             ])
-        line.append(NSAttributedString(string: commit.subject, attributes: [.font: NSFont.systemFont(ofSize: 13)]))
+        line.append(
+            NSAttributedString(
+                string: commit.subject,
+                attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor]))
         title.attributedStringValue = line
         let detail = NSTextField(
             labelWithString: [commit.author, commit.date, commit.refs].filter { !$0.isEmpty }.joined(separator: " · "))
@@ -585,7 +590,7 @@ private final class ChangeRow: NSTableCellView {
             case "A", "U": .systemGreen
             case "D": .systemRed
             case "!": .systemOrange
-            default: .systemYellow
+            default: .systemOrange
             }
         setAccessibilityLabel("\(entry.path), \(letter)")
     }

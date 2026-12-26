@@ -147,7 +147,8 @@ final class LanguageServersPanel: OverlayPanel, NSTableViewDataSource, NSTableVi
         let client = list.clients[row]
         let cell = NSTableCellView()
         let title = NSMutableAttributedString(
-            string: client.name, attributes: [.font: NSFont.boldSystemFont(ofSize: 13)])
+            string: client.name,
+            attributes: [.font: NSFont.boldSystemFont(ofSize: 13), .foregroundColor: NSColor.labelColor])
         let state = [client.status, client.version.isEmpty ? "" : client.version, client.current ? "this file" : ""]
             .filter { !$0.isEmpty }.joined(separator: " · ")
         let color: NSColor = client.stopped ? .systemRed : client.initialized ? .systemGreen : .systemOrange

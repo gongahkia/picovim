@@ -61,11 +61,15 @@ final class PickerPanel: OverlayPanel, NSSearchFieldDelegate, NSTableViewDataSou
         preview.isEditable = false
         preview.isSelectable = true
         preview.drawsBackground = false
+        preview.textColor = .labelColor  // a text view starts with fixed black
         preview.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         preview.textContainerInset = NSSize(width: 6, height: 6)
         preview.textContainer?.widthTracksTextView = false
         preview.textContainer?.containerSize = NSSize(width: 10_000, height: CGFloat.greatestFiniteMagnitude)
         preview.isHorizontallyResizable = true
+        preview.isVerticallyResizable = true
+        // Made with no frame, it could otherwise never grow to show anything.
+        preview.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         preview.setAccessibilityLabel("Preview")
         previewScroll.documentView = preview
         previewScroll.drawsBackground = false
@@ -102,8 +106,13 @@ final class PickerPanel: OverlayPanel, NSSearchFieldDelegate, NSTableViewDataSou
         if !snapshot.closed { abandon() }
     }
 
+    /// Whether `show` ran at least once.
+    private var filled = false
+
     /// Takes a new snapshot of the same picker.
     func show(_ snapshot: PickerSnapshot) {
+        // Moving the selection changes neither the rows nor, at first, the preview.
+        let old = self.snapshot
         self.snapshot = snapshot
         guard !snapshot.closed else { return }
         header.stringValue = snapshot.title.isEmpty ? snapshot.source.capitalized : snapshot.title
@@ -119,15 +128,18 @@ final class PickerPanel: OverlayPanel, NSSearchFieldDelegate, NSTableViewDataSou
             typed = nil
             if field.stringValue != snapshot.prompt { field.stringValue = snapshot.prompt }
         }
-        table.reloadData()
+        if !filled || old.entries != snapshot.entries || old.prompt != snapshot.prompt { table.reloadData() }
         if let selected = snapshot.selected {
             table.selectRowIndexes([selected], byExtendingSelection: false)
             table.scrollRowToVisible(selected)
         } else {
             table.deselectAll(nil)
         }
-        preview.string = snapshot.preview.joined(separator: "\n")
-        preview.scrollToBeginningOfDocument(nil)
+        if !filled || old.preview != snapshot.preview {
+            preview.string = snapshot.preview.joined(separator: "\n")
+            preview.scrollToBeginningOfDocument(nil)
+        }
+        filled = true
     }
 
     var rows: [String] { snapshot.entries.map(\.text) }

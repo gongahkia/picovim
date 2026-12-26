@@ -230,6 +230,18 @@ extension NeovimSession {
               picker.sorting_strategy = 'ascending'
               picker.scroller = require('telescope.pickers.scroller').create(picker.scroll_strategy, 'ascending')
             end
+            -- Telescope leaves the preview out of a small terminal, whose
+            -- size says nothing about the panel's. A copy, for this picker.
+            if picker and type(picker.layout_config) == 'table' then
+              local layout = vim.deepcopy(picker.layout_config)
+              if layout.preview_cutoff then layout.preview_cutoff = 1 end
+              for _, name in ipairs({ 'horizontal', 'vertical', 'center', 'cursor', 'bottom_pane' }) do
+                if type(layout[name] or {}) == 'table' then
+                  layout[name] = vim.tbl_extend('force', layout[name] or {}, { preview_cutoff = 1 })
+                end
+              end
+              picker.layout_config = layout
+            end
             return picker
           end
           pickers.new = best_first
@@ -333,7 +345,7 @@ extension NeovimSession {
           local set_selection = picker.set_selection
           picker.set_selection = function(self, row)
             set_selection(self, row)
-            soon(40)
+            soon(10)
             vim.defer_fn(send, 220)
           end
           api.nvim_create_autocmd({ 'BufWipeout', 'BufUnload' }, {

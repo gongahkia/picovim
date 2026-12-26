@@ -1732,6 +1732,8 @@ struct PinnedPluginTests {
     /// Kept out of `exercise`, whose size slows the compiler.
     private func nativePicker(_ editor: NeovimSession, source: String) async throws {
         // The native picker mirrors Telescope or Snacks; typing, selecting and Return go through it.
+        // Narrower than Telescope's own limit for a preview, which the panel still shows.
+        if source == "telescope" { try await editor.rpc.call("nvim_ui_try_resize", [.int(90), .int(24)]) }
         try await editor.watchPickers(enabled: true)
         try await editor.input("<C-p>")
         let opened = try #require(
