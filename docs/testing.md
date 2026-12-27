@@ -95,6 +95,8 @@ The pinned `whichkey` scenario turns on `watchKeyHints` before which-key has loa
 
 ## Debug variables and call stack
 
+Off-screen pictures made with `cacheDisplay` or `CALayer.render(in:)` paint an AppKit label twice (macOS 26: once for the field, once for the label inside it), so grey text looks nearly white: 55% opacity came out as 80%. The screen is right. To judge text colours, composite the window's layer with `CARenderer`.
+
 [`dap-peer.py`](../Tests/Fixtures/dap-peer.py) is a minimal Debug Adapter Protocol peer: it stops once at a breakpoint in the launched file and answers threads, a two-frame stack, scopes and nested variables. The pinned `dapinspect` scenario starts a real nvim-dap session against it and checks the thread name, both frames with the current one marked, the Locals scope's variables and types, a nested variable's children, that choosing the outer frame makes it current and moves the cursor, that an unknown frame is refused, and that the session ends on continue. `MenuKeysTests` checks ⇧⌘Y. It also refuses one breakpoint and answers `evaluate`, so the scenario covers listing, conditions and removal of breakpoints in a live session, watches, changing values (by container and by expression, and a refused one) and the console.
 
 ## Harpoon

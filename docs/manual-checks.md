@@ -96,7 +96,7 @@ Each panel can be switched off in Settings ▸ Native UI. Try each one on, then 
 - [ ] **Part of a file.** With two changes in one file, ↓ into its diff and Space: only the highlighted change is staged and the next is selected. Then with the mouse (not tried yet): click one line, drag over several, ⇧-click, click left of the text for a whole change, right-click for the menu.
 - [ ] **File order.** With code, a test and a lock file changed, code is first and the other two are grey. Right-click ▸ Important Files First turns it off.
 - [ ] **Not pushed.** Commit without pushing: History lists it under **Not Pushed**. Push, reopen: it moves.
-- [ ] **Debugger lists (needs nvim-dap, which your configuration does not have).** ⇧⌘Y: add a watch, give a breakpoint a condition, type in the console; step and see the watch change. `e` on a variable changes its value.
+- [ ] **Debugger lists.** In a Python file, `<leader>db` sets a breakpoint and `<leader>dc` starts. ⇧⌘Y: add a watch, give a breakpoint a condition, type in the console; step and see the watch change. `e` on a variable changes its value.
 - [ ] **Source Control (⌃⌘G).** Stage with Space, open a diff with Return, write a message and commit with ⌘Return. With gitsigns set up, the hunk buttons stage, reset and preview hunks.
 - [ ] **Debug toolbar.** Start a real nvim-dap session. The bar appears, Continue and the step buttons work, and it disappears when the session ends. Your function-key mappings still work.
 - [ ] **Box drawing.** With your own borders, tree guides (neo-tree, nvim-tree, indent guides) and a Powerline-style statusline, lines join with no gaps or overlaps, also with `:set linespace=4`.
