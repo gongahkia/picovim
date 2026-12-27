@@ -67,7 +67,7 @@ while True:
     command = message["command"]
     arguments = message.get("arguments") or {}
     if command == "initialize":
-        respond(message, {"supportsConfigurationDoneRequest": True})
+        respond(message, {"supportsConfigurationDoneRequest": True, "supportsConditionalBreakpoints": True})
     elif command == "launch":
         program = arguments.get("program", "")
         respond(message)
@@ -84,6 +84,20 @@ while True:
         respond(message, {"scopes": [{"name": "Locals", "variablesReference": reference, "expensive": False}]})
     elif command == "variables":
         respond(message, {"variables": VARIABLES.get(arguments.get("variablesReference"), [])})
+    elif command == "setBreakpoints":
+        # Line 2 is refused, so a rejected breakpoint can be seen.
+        points = [{"verified": p["line"] != 2, "line": p["line"], "message": "no code here"}
+                  for p in arguments.get("breakpoints", [])]
+        respond(message, {"breakpoints": points})
+    elif command == "evaluate":
+        expression = arguments.get("expression")
+        if expression == "missing":
+            send({"type": "response", "request_seq": message["seq"], "command": command, "success": False,
+                  "message": "missing is not defined"})
+        elif expression == "point":
+            respond(message, {"result": "{x=1, y=2}", "type": "table", "variablesReference": 2})
+        else:
+            respond(message, {"result": f"{expression} is {arguments.get('context')}", "variablesReference": 0})
     elif command == "continue":
         respond(message, {"allThreadsContinued": True})
         event("terminated")

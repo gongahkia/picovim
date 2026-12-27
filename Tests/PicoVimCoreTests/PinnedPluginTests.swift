@@ -1617,9 +1617,22 @@ struct PinnedPluginTests {
                 "nvim_exec_lua", [.string("return vim.uv.fs_stat(...) == nil"), .array([stray])]) == .bool(true))
     }
 
-    /// The Variables and Call Stack panel reads nvim-dap's own session.
+    /// The Debugger panel reads nvim-dap's own session.
     private func debugInspection(_ editor: NeovimSession) async throws {
         #expect(try await editor.debugInspection() == DebugInspection())
+        // Breakpoints are listed before any session.
+        #expect(try await editor.debugBreakpoints().isEmpty)
+        _ = try await editor.lua(
+            """
+            for _, line in ipairs({ 1, 2 }) do
+              vim.api.nvim_win_set_cursor(0, { line, 0 })
+              require('dap').toggle_breakpoint()
+            end
+            """)
+        var points = try await editor.debugBreakpoints()
+        #expect(points.map(\.line) == [1, 2] && points.allSatisfy { $0.path.hasSuffix("alpha.lua") && !$0.rejected })
+        #expect(points[0].text.contains("PicoCandidate"))
+        #expect(try await editor.debugWatch(["count"]).map(\.error) == ["not paused"])
         _ = try await editor.lua("require('dap').continue()")
         let stopped = try await editor.lua(
             """
@@ -1643,6 +1656,25 @@ struct PinnedPluginTests {
         let point = locals.variables[1]
         #expect(point.reference > 0)
         #expect(try await editor.debugVariables(point.reference).map { "\($0.name)=\($0.value)" } == ["x=1", "y=2"])
+        // The adapter refused line 2; a condition reaches the live session.
+        points = try await editor.debugBreakpoints()
+        #expect(points.map(\.rejected) == [false, true] && points[1].message == "no code here")
+        #expect(try await editor.debugBreakpoint(.condition(points[0], "x > 1")) == "")
+        #expect(try await editor.debugBreakpoints().first?.condition == "x > 1")
+        #expect(try await editor.debugBreakpoint(.remove(points[1])) == "")
+        #expect(try await editor.debugBreakpoint(.remove(points[1])) == "That breakpoint is gone")
+        #expect(try await editor.debugBreakpoints().map(\.line) == [1])
+        #expect(try await editor.debugBreakpoint(.clear) == "")
+        #expect(try await editor.debugBreakpoints().isEmpty)
+        let watches = try await editor.debugWatch(["count", "point", "missing"])
+        #expect(watches.map(\.value) == ["count is watch", "{x=1, y=2}", ""])
+        #expect(watches[1].reference == 2 && watches[2].error.contains("missing is not defined"))
+        let before = try #require(try await editor.debugConsole())
+        #expect(try await editor.debugExecute("answer") == "")
+        _ = try await editor.lua("vim.wait(200)")
+        let console = try #require(try await editor.debugConsole(since: before.tick))
+        #expect(console.lines.contains { $0.contains("answer is repl") })
+        #expect(try await editor.debugConsole(since: console.tick) == nil)
         // Choosing a frame makes it current, as nvim-dap's frames widget does.
         #expect(try await editor.selectDebugFrame(inspection.frames[1].id) == "")
         _ = try await editor.lua(

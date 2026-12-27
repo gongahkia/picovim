@@ -390,6 +390,35 @@ package final class WindowSession {
         return error.isEmpty ? nil : error
     }
 
+    package func debugBreakpoints() async -> [DebugBreakpoint] {
+        guard phase == .running, let editor else { return [] }
+        return (try? await editor.debugBreakpoints()) ?? []
+    }
+
+    /// Changes a breakpoint; an error to show, or nil.
+    package func debugBreakpoint(_ change: DebugBreakpoint.Change) async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not ready" }
+        let error = (try? await editor.debugBreakpoint(change)) ?? "Neovim did not answer"
+        return error.isEmpty ? nil : error
+    }
+
+    package func debugWatch(_ expressions: [String]) async -> [DebugWatch] {
+        guard phase == .running, let editor else { return [] }
+        return (try? await editor.debugWatch(expressions)) ?? []
+    }
+
+    package func debugConsole(since tick: Int) async -> (tick: Int, lines: [String])? {
+        guard phase == .running, let editor else { return nil }
+        return (try? await editor.debugConsole(since: tick)) ?? nil
+    }
+
+    /// Runs a line in nvim-dap's console; an error to show, or nil.
+    package func debugExecute(_ text: String) async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not ready" }
+        let error = (try? await editor.debugExecute(text)) ?? "Neovim did not answer"
+        return error.isEmpty ? nil : error
+    }
+
     package func harpoonList() async -> HarpoonList? {
         guard phase == .running, let editor else { return nil }
         return try? await editor.harpoonList()
@@ -880,6 +909,12 @@ package final class WindowSession {
         guard phase == .running, let editor else { return "Neovim is not ready" }
         let error = (try? await editor.diff(path, root: root, staged: staged)) ?? ""
         return error.isEmpty ? nil : error
+    }
+
+    /// Neovim's colours for rows of a text, by its file name.
+    package func syntaxColors(path: String, text: String, rows: [Int]) async -> [Int: [FileDiff.Span]] {
+        guard phase == .running, let editor else { return [:] }
+        return (try? await editor.syntaxColors(path: path, text: text, rows: rows)) ?? [:]
     }
 
     package func hunkPlugin() async -> String? {

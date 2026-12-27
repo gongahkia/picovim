@@ -1,11 +1,12 @@
 import AppKit
 import PicoVimCore
+import PicoVimMac
 import PicoVimPresentation
 
-/// ⌃⌘G: the repository's changes by section, with staging, a commit
-/// message editor (amend included), diffs in Neovim, the history with each
-/// commit shown in Neovim and, with gitsigns.nvim, hunk commands for the
-/// current buffer. Every action is git or Neovim's own; nothing is discarded.
+/// ⌃⌘G: the repository's changes by section, each opening into its diff in
+/// place, with staging, discarding, a commit message editor (amend included),
+/// the history with what is not pushed yet first and, with gitsigns.nvim,
+/// hunk commands for the current buffer. Every action is git or Neovim's own.
 @MainActor
 final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate, NSTextViewDelegate {
     /// The repository root and status, or nil outside a repository.
@@ -14,7 +15,9 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
     /// Path, root, and whether to compare the staged version with HEAD.
     var diff: (String, URL, Bool) -> Void = { _, _, _ in }
     var hunk: (HunkAction) -> Void = { _ in }
-    /// Called after git changed the index or HEAD.
+    /// Neovim's colours for rows of a text, by its file name.
+    var colors: (String, String, [Int]) async -> [Int: [FileDiff.Span]] = { _, _, _ in [:] }
+    /// Called after git changed the index, HEAD or a file.
     var changed: () -> Void = {}
     /// Shows a commit, by hash, in Neovim.
     var showCommit: (String, URL) -> Void = { _, _ in }
@@ -34,7 +37,16 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
     private let scroll = NSScrollView()
     private var root: URL?
     private var rows: [Row] = []
+    private var changes = GitStatus()
+    private var counts: [Section: [String: (added: Int, removed: Int)]] = [:]
     private var history: [GitCommit] = []
+    private var unpushed: [String]?
+    /// Diffs by the row they belong to; empty while git is asked.
+    private var diffs: [String: [FileDiff]] = [:]
+    private var open: Set<String> = []
+    private var openedFirst = false
+    /// Goes up as the changes are read again, so late diffs are dropped.
+    private var generation = 0
     private var showingHistory = false
     private var stagedCount = 0
     /// The message amend filled in, so unticking can take it back out.
@@ -45,11 +57,28 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
     private enum Row {
         case header(String, Int)
         case entry(GitStatus.Entry, section: Section)
+        case commit(GitCommit)
+        case file(FileDiff)
+        case hunk(String)
+        case line(FileDiff.Line)
+        case note(String)
+
+        /// What its diff is kept under; nil for a row without one.
+        var key: String? {
+            switch self {
+            case .entry(let entry, let section): "\(section) \(entry.path)"
+            case .commit(let commit): commit.hash
+            default: nil
+            }
+        }
     }
 
     private enum Section {
         case conflicts, staged, changes, untracked
     }
+
+    /// The most lines of one diff listed here; Neovim shows the rest.
+    private static let lineLimit = 2000
 
     var hunkPlugin: String? {
         didSet {
@@ -113,6 +142,7 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
         table.addTableColumn(NSTableColumn(identifier: NSUserInterfaceItemIdentifier("change")))
         table.headerView = nil
         table.intercellSpacing = .zero
+        table.floatsGroupRows = false  // a heading has no background to float on
         table.backgroundColor = .clear
         table.style = .plain
         table.dataSource = self
@@ -120,10 +150,9 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
         table.target = self
         table.doubleAction = #selector(openClicked)
         table.onEscape = { [weak self] in self?.close() }
-        table.onReturn = { [weak self] in
-            guard let self else { return }
-            if self.showingHistory { self.showSelectedCommit() } else { self.diffSelected() }
-        }
+        table.action = #selector(rowClicked)
+        table.onReturn = { [weak self] in self?.toggle() }
+        table.onKey = { [weak self] event in self?.handle(event) ?? false }
         // Space stages or unstages the selected file, as in many Git tools.
         table.onSpace = { [weak self] in
             guard let self, !self.showingHistory, let section = self.selectedSection else { return }
@@ -131,7 +160,8 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
         }
         table.onCopy = { [weak self] in self?.copySelectedHash() }
         table.setAccessibilityLabel("Changes")
-        changesMenu.addItem(withTitle: "Open Diff", action: #selector(diffClicked), keyEquivalent: "")
+        changesMenu.addItem(withTitle: "Show Diff", action: #selector(toggleClicked), keyEquivalent: "")
+        changesMenu.addItem(withTitle: "Compare in Neovim", action: #selector(diffClicked), keyEquivalent: "")
         changesMenu.addItem(withTitle: "Open File", action: #selector(openClicked), keyEquivalent: "")
         changesMenu.addItem(.separator())
         changesMenu.addItem(withTitle: "Stage", action: #selector(stageClicked), keyEquivalent: "")
@@ -139,6 +169,8 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
         changesMenu.addItem(.separator())
         changesMenu.addItem(withTitle: "Stage All", action: #selector(stageAllClicked), keyEquivalent: "")
         changesMenu.addItem(withTitle: "Unstage All", action: #selector(unstageAllClicked), keyEquivalent: "")
+        changesMenu.addItem(.separator())
+        changesMenu.addItem(withTitle: "Discard Changes…", action: #selector(discardClicked), keyEquivalent: "")
         for item in changesMenu.items { item.target = self }
         table.menu = changesMenu
         scroll.documentView = table
@@ -178,21 +210,24 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
     }
 
     func present(in host: NSView, editorFocus: @escaping () -> Void) {
-        present(in: host, width: 580, height: 560, focus: table, editorFocus: editorFocus)
+        present(in: host, width: 820, height: 680, focus: table, editorFocus: editorFocus)
         branch.stringValue = "Source Control"
         status.stringValue = "Reading git status…"
         reload()
     }
 
-    func reload() {
+    func reload(note: String = "") {
         Task { @MainActor [weak self] in
             guard let self, let loaded = await self.load() else {
                 self?.root = nil
                 self?.show(GitStatus(), note: "Not in a Git repository")
                 return
             }
+            async let staged = Git.counts(staged: true, in: loaded.root)
+            async let unstaged = Git.counts(staged: false, in: loaded.root)
+            self.counts = await [.staged: staged, .changes: unstaged]
             self.root = loaded.root
-            self.show(loaded.status, note: "")
+            self.show(loaded.status, note: note)
             if self.showingHistory { self.loadHistory() }
         }
     }
@@ -200,15 +235,230 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
     private func loadHistory() {
         guard let root else { return }
         Task { @MainActor [weak self] in
-            let log = await Git.log(root)
+            async let log = Git.log(root)
+            async let waiting = Git.unpushed(root)
+            let (commits, unpushed) = await (log, waiting)
             guard let self, self.showingHistory else { return }
-            let selected = self.selectedCommit?.hash
-            self.history = log
-            self.table.reloadData()
-            let index = log.firstIndex { $0.hash == selected } ?? (log.isEmpty ? nil : 0)
-            if let index { self.table.selectRowIndexes([index], byExtendingSelection: false) }
+            self.history = commits
+            self.unpushed = unpushed
+            self.rebuild()
             self.status.stringValue =
-                log.isEmpty ? "No commits yet" : "↩ shows the commit in Neovim · ⌘C copies its hash"
+                commits.isEmpty
+                ? "No commits yet"
+                : (unpushed == nil ? "No remote to push to · " : unpushed == [] ? "Everything is pushed · " : "")
+                    + "↩ diff · ⌘↩ opens in Neovim · ⌘C copies the hash"
+        }
+    }
+
+    // MARK: Rows
+
+    /// Lists the current mode's rows with every open diff under its own.
+    private func rebuild() {
+        let selected = rows.indices.contains(table.selectedRow) ? rows[table.selectedRow].key : nil
+        rows = []
+        if showingHistory {
+            let waiting = Set(unpushed ?? [])
+            let first = history.filter { waiting.contains($0.hash) }
+            if !first.isEmpty {
+                rows.append(.header("Not Pushed", waiting.count))
+                for commit in first { add(.commit(commit)) }
+            }
+            let rest = history.filter { !waiting.contains($0.hash) }
+            if !first.isEmpty, !rest.isEmpty { rows.append(.header("Pushed", 0)) }
+            for commit in rest { add(.commit(commit)) }
+        } else {
+            let sections: [(String, [GitStatus.Entry], Section)] = [
+                ("Merge Conflicts", changes.conflicts, .conflicts), ("Staged Changes", changes.staged, .staged),
+                ("Changes", changes.changes, .changes), ("Untracked", changes.untracked, .untracked),
+            ]
+            for (title, entries, section) in sections where !entries.isEmpty {
+                rows.append(.header(title, entries.count))
+                for entry in entries { add(.entry(entry, section: section)) }
+            }
+        }
+        table.reloadData()
+        let index = rows.firstIndex { $0.key != nil && $0.key == selected } ?? rows.firstIndex { $0.key != nil }
+        if let index { table.selectRowIndexes([index], byExtendingSelection: false) }
+        fit(scroll)
+    }
+
+    private func add(_ row: Row) {
+        rows.append(row)
+        guard let key = row.key, open.contains(key), let files = diffs[key] else { return }
+        if files.isEmpty { rows.append(.note("No changes to show")) }
+        var left = Self.lineLimit
+        for file in files {
+            if case .commit = row { rows.append(.file(file)) }
+            if file.binary {
+                rows.append(.note("Binary file"))
+            } else if file.hunks.isEmpty {
+                rows.append(.note("No lines changed"))
+            }
+            for (index, hunk) in file.hunks.enumerated() where left > 0 {
+                if index > 0 || !hunk.title.isEmpty { rows.append(.hunk(hunk.title)) }
+                rows += hunk.lines.prefix(left).map { .line($0) }
+                left -= hunk.lines.count
+            }
+            if left <= 0 {
+                rows.append(.note("The rest is too long to list here · ⌘↩ opens it in Neovim"))
+                break
+            }
+        }
+    }
+
+    /// Opens the selected row's diff under it, or folds it away.
+    private func toggle(_ row: Int? = nil, open wanted: Bool? = nil) {
+        let index = row ?? table.selectedRow
+        guard rows.indices.contains(index), let key = rows[index].key, let root else { return NSSound.beep() }
+        if case .entry(let entry, _) = rows[index], entry.conflicted { return diffSelected() }
+        let show = wanted ?? !open.contains(key)
+        guard show != open.contains(key) else { return }
+        if show {
+            open.insert(key)
+            if diffs[key] == nil { read(rows[index], key: key, root: root) } else { rebuild() }
+        } else {
+            open.remove(key)
+            rebuild()
+        }
+    }
+
+    /// Reads a diff and lists it, then colours it when Neovim answers.
+    private func read(_ row: Row, key: String, root: URL) {
+        let generation = generation
+        Task { @MainActor [weak self] in
+            var files: [FileDiff] = []
+            var names: (FileDiff) -> (old: String, new: String?) = { _ in ("", nil) }
+            switch row {
+            case .entry(let entry, let section):
+                files = await Git.diff(entry, staged: section == .staged, in: root).map { [$0] } ?? []
+                let from = entry.from.isEmpty ? entry.path : entry.from
+                if section == .staged {
+                    names = { _ in ("HEAD:" + from, ":" + entry.path) }
+                } else {
+                    names = { _ in (":" + entry.path, nil) }
+                }
+            case .commit(let commit):
+                files = await Git.diff(commit: commit.hash, in: root)
+                names = { file in
+                    let from = file.from.isEmpty ? file.path : file.from
+                    return ("\(commit.hash)^:\(from)", "\(commit.hash):\(file.path)")
+                }
+            default: return
+            }
+            guard let self, self.current(row, root, generation) else { return }
+            self.diffs[key] = files
+            self.rebuild()
+            var left = Self.lineLimit
+            for index in files.indices where left > 0 && !files[index].binary {
+                left -= files[index].hunks.reduce(0) { $0 + $1.lines.count }
+                guard self.superview != nil, self.open.contains(key) else { return }
+                files[index] = await self.colored(files[index], names: names(files[index]), root: root)
+            }
+            guard self.current(row, root, generation) else { return }
+            self.diffs[key] = files
+            self.rebuild()
+        }
+    }
+
+    /// Whether a diff read for `row` still describes it; a commit never changes.
+    private func current(_ row: Row, _ root: URL, _ generation: Int) -> Bool {
+        if case .commit = row { return self.root == root }
+        return self.root == root && self.generation == generation
+    }
+
+    private func colored(_ file: FileDiff, names: (old: String, new: String?), root: URL) async -> FileDiff {
+        var file = file
+        for old in [true, false] {
+            let rows = file.hunks.flatMap(\.lines).filter { ($0.kind == .removed) == old }.map { old ? $0.old : $0.new }
+            guard !rows.isEmpty else { continue }
+            let data: Data?
+            if old {
+                data = await Git.contents(names.old, in: root)
+            } else if let new = names.new {
+                data = await Git.contents(new, in: root)
+            } else {
+                data = try? Data(contentsOf: root.appendingPathComponent(file.path))
+            }
+            guard let data, data.count < 500_000 else { continue }
+            let texts = FileDiff.lines(data)
+            let path = old && !file.from.isEmpty ? file.from : file.path
+            let found = await colors(path, texts.joined(separator: "\n"), Array(rows.prefix(Self.lineLimit)))
+            for h in file.hunks.indices {
+                for l in file.hunks[h].lines.indices where (file.hunks[h].lines[l].kind == .removed) == old {
+                    let line = file.hunks[h].lines[l]
+                    let row = old ? line.old : line.new
+                    // The file may have been written since git read it.
+                    guard texts.indices.contains(row - 1), texts[row - 1] == line.text else { continue }
+                    file.hunks[h].lines[l].colors = found[row] ?? []
+                }
+            }
+        }
+        return file
+    }
+
+    /// A click on a row's triangle opens or folds its diff.
+    @objc private func rowClicked() {
+        let row = table.clickedRow
+        guard rows.indices.contains(row), rows[row].key != nil, let event = NSApp.currentEvent,
+            table.convert(event.locationInWindow, from: nil).x < 26
+        else { return }
+        toggle(row)
+    }
+
+    @objc private func toggleClicked() { toggle(table.clickedRow) }
+
+    /// → and ← open and fold a diff, ⌘↩ goes to Neovim, ⌘⌫ discards.
+    private func handle(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        switch (event.keyCode, flags) {
+        case (124, []): toggle(open: true)
+        case (123, []): toggle(open: false)
+        case (36, .command), (76, .command):
+            if showingHistory { showSelectedCommit() } else { diffSelected() }
+        case (51, .command) where !showingHistory: discard()
+        default: return false
+        }
+        return true
+    }
+
+    // MARK: Discarding
+
+    @objc private func discardClicked() { discard() }
+
+    /// Asks, then takes the file back to its staged version. A copy of what
+    /// goes is in the Trash.
+    private func discard() {
+        guard let entry = targetEntry, let section = selectedSection, let root, !busy, let window else {
+            return NSSound.beep()
+        }
+        guard section == .changes || section == .untracked else {
+            status.stringValue = section == .staged ? "Unstage it first, then discard" : "Resolve the conflict first"
+            return
+        }
+        let name = (entry.path as NSString).lastPathComponent
+        let alert = NSAlert()
+        alert.messageText = section == .untracked ? "Move “\(name)” to the Trash?" : "Discard the changes to “\(name)”?"
+        alert.informativeText =
+            section == .untracked
+            ? "Git does not track this file, so the Trash holds the only copy."
+            : entry.worktree == "D"
+                ? "The deleted file comes back."
+                : "The file goes back to its last staged or committed version. A copy with your changes goes to the Trash."
+        alert.addButton(withTitle: section == .untracked ? "Move to Trash" : "Discard Changes").hasDestructiveAction =
+            true
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { [weak self] answer in
+            guard answer == .alertFirstButtonReturn, let self, !self.busy else { return }
+            self.busy = true
+            Task { @MainActor [weak self] in
+                let error = await Git.discard(entry, in: root) { url in
+                    try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+                }
+                guard let self else { return }
+                self.busy = false
+                self.changed()
+                self.reload(note: error ?? "\(name) is in the Trash as it was")
+            }
         }
     }
 
@@ -217,6 +467,7 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
         table.menu = showingHistory ? nil : changesMenu
         table.setAccessibilityLabel(showingHistory ? "History" : "Changes")
         history = []
+        rows = []
         table.reloadData()
         for view in [messageScroll, placeholder, amend, subjectHint, commitButton] as [NSView] {
             view.isHidden = showingHistory
@@ -264,21 +515,35 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
     }
 
     private func show(_ git: GitStatus, note: String) {
-        let selected = selectedEntry?.path
-        rows = []
-        let sections: [(String, [GitStatus.Entry], Section)] = [
-            ("Merge Conflicts", git.conflicts, .conflicts), ("Staged Changes", git.staged, .staged),
-            ("Changes", git.changes, .changes), ("Untracked", git.untracked, .untracked),
-        ]
-        for (title, entries, section) in sections where !entries.isEmpty {
-            rows.append(.header(title, entries.count))
-            rows += entries.map { .entry($0, section: section) }
+        guard !showingHistory else { return }
+        // A file keeps its diff open as it moves between sections.
+        let before = rows.compactMap { row -> String? in
+            guard case .entry(let entry, _) = row, let key = row.key, open.contains(key) else { return nil }
+            return entry.path
         }
-        table.reloadData()
-        let index =
-            rows.firstIndex { if case .entry(let entry, _) = $0 { entry.path == selected } else { false } }
-            ?? rows.firstIndex { if case .entry = $0 { true } else { false } }
-        if let index { table.selectRowIndexes([index], byExtendingSelection: false) }
+        let selected = selectedEntry?.path
+        changes = git
+        generation += 1
+        let hashes = open.filter { !$0.contains(" ") }
+        open = hashes
+        diffs = diffs.filter { hashes.contains($0.key) }
+        rebuild()
+        if let index = rows.firstIndex(where: {
+            if case .entry(let entry, _) = $0 { entry.path == selected } else { false }
+        }) {
+            table.selectRowIndexes([index], byExtendingSelection: false)
+        }
+        // The first file's diff shows at once.
+        let wanted = openedFirst ? Set(before) : Set([selectedEntry?.path].compactMap { $0 })
+        openedFirst = true
+        if let root {
+            for case .entry(let entry, let section) in rows where wanted.contains(entry.path) && !entry.conflicted {
+                let row = Row.entry(entry, section: section)
+                guard let key = row.key else { continue }
+                open.insert(key)
+                read(row, key: key, root: root)
+            }
+        }
         branch.stringValue =
             root == nil ? "Source Control" : "⎇ \(git.branch)" + (git.tracking.isEmpty ? "" : "  (\(git.tracking))")
         if !note.isEmpty {
@@ -286,12 +551,12 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
         } else if git.entries.isEmpty {
             status.stringValue = "No changes"
         } else {
-            status.stringValue = "↩ diff · space stages · right-click for more · unsaved buffers are not included"
+            status.stringValue =
+                "↩ diff · ⌘↩ compares in Neovim · space stages · ⌘⌫ discards · unsaved buffers are not included"
         }
         stagedCount = git.staged.count
         message.isEditable = root != nil
         updateComposer()
-        fit(scroll)
     }
 
     /// The commit button, the placeholder and the summary line's length:
@@ -441,7 +706,8 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
 
     private var selectedCommit: GitCommit? {
         let row = table.selectedRow
-        return showingHistory && history.indices.contains(row) ? history[row] : nil
+        guard rows.indices.contains(row), case .commit(let commit) = rows[row] else { return nil }
+        return commit
     }
 
     private func showSelectedCommit() {
@@ -467,29 +733,39 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
         }
     }
 
-    func numberOfRows(in tableView: NSTableView) -> Int { showingHistory ? history.count : rows.count }
+    func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
 
     func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool {
-        guard !showingHistory, rows.indices.contains(row) else { return false }
-        if case .header = rows[row] { return true }
+        if rows.indices.contains(row), case .header = rows[row] { return true }
         return false
     }
 
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
-        if showingHistory { return true }
-        guard rows.indices.contains(row) else { return false }
-        if case .entry = rows[row] { return true }
-        return false
+        rows.indices.contains(row) && rows[row].key != nil
     }
 
-    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { showingHistory ? 38 : 24 }
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        guard rows.indices.contains(row) else { return 24 }
+        return switch rows[row] {
+        case .commit: 38
+        case .line(let line): DiffLineView.height(line, width: tableView.bounds.width)
+        default: 24
+        }
+    }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        if showingHistory {
-            guard history.indices.contains(row) else { return nil }
-            return CommitRow(history[row], width: tableView.bounds.width)
-        }
         guard rows.indices.contains(row) else { return nil }
+        let isOpen = rows[row].key.map(open.contains) ?? false
+        if case .commit(let commit) = rows[row] {
+            return CommitRow(commit, open: isOpen, width: tableView.bounds.width)
+        }
+        if case .line(let line) = rows[row] {
+            let view =
+                tableView.makeView(withIdentifier: DiffLineView.identifier, owner: nil) as? DiffLineView
+                ?? DiffLineView()
+            view.show(line)
+            return view
+        }
         let view = tableView.makeView(withIdentifier: ChangeRow.identifier, owner: nil) as? ChangeRow ?? ChangeRow()
         switch rows[row] {
         case .header(let title, let count): view.showHeader(title, count)
@@ -501,7 +777,13 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
                 case .untracked: "U"
                 case .conflicts: "!"
                 }
-            view.show(entry, letter: letter)
+            view.show(
+                path: entry.path, from: entry.from, letter: letter, open: entry.conflicted ? nil : isOpen,
+                counts: counts[section]?[entry.path])
+        case .file(let file): view.show(path: file.path, from: file.from, counts: (file.added, file.removed))
+        case .hunk(let title): view.showNote(title, code: true)
+        case .note(let text): view.showNote(text)
+        case .commit, .line: break
         }
         return view
     }
@@ -510,7 +792,7 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
 /// One commit: short hash and summary, then author, date and refs.
 @MainActor
 private final class CommitRow: NSTableCellView {
-    init(_ commit: GitCommit, width: CGFloat) {
+    init(_ commit: GitCommit, open: Bool, width: CGFloat) {
         super.init(frame: CGRect(x: 0, y: 0, width: width, height: 38))
         let title = NSTextField(labelWithString: "")
         let line = NSMutableAttributedString(
@@ -530,10 +812,13 @@ private final class CommitRow: NSTableCellView {
         detail.textColor = .secondaryLabelColor
         for (label, y) in [(title, 19.0), (detail, 3.0)] {
             label.lineBreakMode = .byTruncatingTail
-            label.frame = CGRect(x: 12, y: y, width: width - 24, height: 16)
+            label.frame = CGRect(x: 26, y: y, width: width - 38, height: 16)
             label.autoresizingMask = [.width]
             addSubview(label)
         }
+        let triangle = disclosureTriangle(open)
+        triangle.frame = CGRect(x: 8, y: 19, width: 14, height: 16)
+        addSubview(triangle)
         setAccessibilityLabel("\(commit.subject), \(commit.author), \(commit.date)")
     }
 
@@ -542,10 +827,31 @@ private final class CommitRow: NSTableCellView {
 }
 
 @MainActor
+private func disclosureTriangle(_ open: Bool) -> NSImageView {
+    let view = NSImageView()
+    setTriangle(view, open)
+    return view
+}
+
+@MainActor
+private func setTriangle(_ view: NSImageView, _ open: Bool) {
+    view.image = NSImage(
+        systemSymbolName: open ? "chevron.down" : "chevron.right",
+        accessibilityDescription: open ? "Diff shown" : "Diff hidden")
+    view.symbolConfiguration = .init(pointSize: 9, weight: .semibold)
+    view.contentTintColor = .secondaryLabelColor
+}
+
+/// A section's title, a changed file, or a word between parts of a diff.
+@MainActor
 private final class ChangeRow: NSTableCellView {
     static let identifier = NSUserInterfaceItemIdentifier("ChangeRow")
     private let label = NSTextField(labelWithString: "")
     private let badge = NSTextField(labelWithString: "")
+    private let counts = NSTextField(labelWithString: "")
+    private let triangle = disclosureTriangle(false)
+    private var indent: CGFloat = 12
+    private var tinted = false
     override var isFlipped: Bool { true }
 
     init() {
@@ -554,29 +860,65 @@ private final class ChangeRow: NSTableCellView {
         label.lineBreakMode = .byTruncatingHead
         badge.font = .monospacedSystemFont(ofSize: 11, weight: .bold)
         badge.alignment = .center
-        addSubview(label)
-        addSubview(badge)
+        counts.alignment = .right
+        for view in [label, badge, counts, triangle] as [NSView] { addSubview(view) }
+    }
+
+    private func reset(indent: CGFloat, open: Bool? = nil, tinted: Bool = false) {
+        badge.stringValue = ""
+        counts.stringValue = ""
+        triangle.isHidden = open == nil
+        if let open { setTriangle(triangle, open) }
+        label.lineBreakMode = .byTruncatingHead
+        self.indent = indent
+        self.tinted = tinted
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    /// A gap in a diff, with the function git names, or a remark.
+    func showNote(_ text: String, code: Bool = false) {
+        reset(indent: code ? 62 : 26, tinted: code)
+        label.lineBreakMode = .byTruncatingTail
+        label.attributedStringValue = NSAttributedString(
+            string: code && text.isEmpty ? "⋯" : text,
+            attributes: [
+                .font: code ? DiffLineView.font : .systemFont(ofSize: 12),
+                .foregroundColor: NSColor.secondaryLabelColor,
+            ])
+        setAccessibilityLabel(text.isEmpty ? "Lines left out" : text)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard tinted else { return }
+        NSColor.labelColor.withAlphaComponent(0.04).setFill()
+        bounds.fill(using: .sourceOver)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { return nil }
 
     func showHeader(_ title: String, _ count: Int) {
+        reset(indent: 12)
         label.attributedStringValue = NSAttributedString(
-            string: "\(title)  \(count)",
+            string: count > 0 ? "\(title)  \(count)" : title,
             attributes: [
                 .font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.secondaryLabelColor,
             ])
-        badge.stringValue = ""
-        setAccessibilityLabel("\(title), \(count)")
+        setAccessibilityLabel(count > 0 ? "\(title), \(count)" : title)
     }
 
-    func show(_ entry: GitStatus.Entry, letter: Character) {
-        let name = (entry.path as NSString).lastPathComponent
-        let folder = (entry.path as NSString).deletingLastPathComponent
+    /// `open` is nil for a row that does not open.
+    func show(
+        path: String, from: String, letter: Character? = nil, open: Bool? = nil,
+        counts lines: (added: Int, removed: Int)? = nil
+    ) {
+        reset(indent: 26, open: open)
+        let name = (path as NSString).lastPathComponent
+        let folder = (path as NSString).deletingLastPathComponent
         let text = NSMutableAttributedString(
             string: name, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor])
-        let detail = entry.from.isEmpty ? folder : "← " + entry.from
+        let detail = from.isEmpty ? folder : "← " + from
         if !detail.isEmpty {
             text.append(
                 NSAttributedString(
@@ -584,6 +926,20 @@ private final class ChangeRow: NSTableCellView {
                     attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]))
         }
         label.attributedStringValue = text
+        let numbers = NSMutableAttributedString()
+        for (count, sign, color) in [
+            (lines?.added ?? 0, "+", NSColor.systemGreen), (lines?.removed ?? 0, "−", NSColor.systemRed),
+        ] where count > 0 {
+            numbers.append(
+                NSAttributedString(
+                    string: "  \(sign)\(count)",
+                    attributes: [
+                        .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular), .foregroundColor: color,
+                    ]))
+        }
+        counts.attributedStringValue = numbers
+        let added = lines.map { ", \($0.added) added, \($0.removed) removed" } ?? ""
+        guard let letter else { return setAccessibilityLabel(path + added) }
         badge.stringValue = String(letter)
         badge.textColor =
             switch letter {
@@ -592,12 +948,16 @@ private final class ChangeRow: NSTableCellView {
             case "!": .systemOrange
             default: .systemOrange
             }
-        setAccessibilityLabel("\(entry.path), \(letter)")
+        setAccessibilityLabel("\(path), \(letter)\(added)")
     }
 
     override func layout() {
         super.layout()
-        label.frame = CGRect(x: 12, y: (bounds.height - 17) / 2, width: bounds.width - 44, height: 17)
+        let room = counts.stringValue.isEmpty ? 0 : ceil(counts.attributedStringValue.size().width) + 6
+        triangle.frame = CGRect(x: 8, y: (bounds.height - 16) / 2, width: 14, height: 16)
+        counts.frame = CGRect(x: bounds.width - 32 - room, y: (bounds.height - 15) / 2, width: room, height: 15)
+        label.frame = CGRect(
+            x: indent, y: (bounds.height - 17) / 2, width: max(0, bounds.width - 32 - room - indent), height: 17)
         badge.frame = CGRect(x: bounds.width - 26, y: (bounds.height - 15) / 2, width: 16, height: 15)
     }
 }

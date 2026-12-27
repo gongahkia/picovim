@@ -353,6 +353,13 @@ The owner chose the "p" with a block cursor as the app icon and asked for colour
 - Checks: 436 tests with and without separate windows, 74 pinned-plugin scenarios with native UI, strict lint. Nothing was tried in a focused window. The memory soak was not repeated.
 - Next: the owner's [manual checks](manual-checks.md); then Snacks' picker, the slowest one in Neovim.
 
+## Diffs in place, discarding, debugger lists · 27 December 2026
+
+- Source Control shows each diff under its file or commit, discards through the Trash and lists commits not pushed ([product](product.md#source-control-and-debugging)). The debugger panel gained Watches, Breakpoints and Console. Reasons are in [decisions](decisions.md).
+- Checks: 444 tests with and without separate windows, 74 pinned-plugin scenarios with native UI, strict lint; pictures of every list in a dark and a light scheme.
+- Not seen: the question before discarding, and anything in a focused window. The owner's configuration has no nvim-dap, so the debugger was tried only against the test adapter.
+- Left: staging or discarding one hunk from the diff, commits still to pull, editing a variable.
+
 ## Left to do · 23 December 2026
 
 Built: to-do items 3 to 41 of the [running to-do](native-ui.md#running-to-do-17-december-2026). Item 12 covers Telescope and Snacks; fzf-lua keeps its results inside the fzf process, so it stays terminal-drawn.

@@ -2,18 +2,28 @@ import AppKit
 import PicoVimCore
 import PicoVimPresentation
 
-/// ⇧⌘Y: a paused nvim-dap session's variables and call stack, read from
-/// nvim-dap's own session. Return or → expands a variable, ← folds it;
-/// in Call Stack, Return makes a frame current as nvim-dap's frames list
-/// does, and the variables follow. ⌘C copies a value.
+/// ⇧⌘Y: nvim-dap's session in five lists, all read from nvim-dap itself.
+/// Variables and Watches expand with Return or →; Breakpoints lists every
+/// one, session or not, to open, remove or make conditional; Call Stack
+/// makes a frame current as nvim-dap's own list does; Console mirrors
+/// nvim-dap's and runs what is typed there.
 @MainActor
-final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate {
-    enum Section: Int { case variables, stack }
+final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
+    enum Section: Int { case variables, watches, breakpoints, stack, console }
 
     var load: () async -> DebugInspection? = { nil }
     var children: (Int) async -> [DebugInspection.Variable] = { _ in [] }
     /// Makes a frame current; an error to show, or nil.
     var selectFrame: (Int) async -> String? = { _ in nil }
+    var breakpoints: () async -> [DebugBreakpoint] = { [] }
+    var change: (DebugBreakpoint.Change) async -> String? = { _ in nil }
+    var evaluate: ([String]) async -> [DebugWatch] = { _ in [] }
+    /// The console's lines if they changed since a tick.
+    var console: (Int) async -> (tick: Int, lines: [String])? = { _ in nil }
+    var execute: (String) async -> String? = { _ in nil }
+    var openFile: (String, Int) -> Void = { _, _ in }
+    var expressions: [String] = []
+    var expressionsChanged: ([String]) -> Void = { _ in }
 
     private struct Row {
         var title: String
@@ -23,23 +33,37 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
         var expanded = false
         var header = false
         var value = ""
+        var warning = false
     }
 
     private let sections = NSSegmentedControl(
-        labels: ["Variables", "Call Stack"], trackingMode: .selectOne, target: nil, action: nil)
+        labels: ["Variables", "Watches", "Breakpoints", "Call Stack", "Console"], trackingMode: .selectOne, target: nil,
+        action: nil)
     private let note = NSTextField(labelWithString: "")
     private let table = KeyTable()
     private let scroll = NSScrollView()
     private(set) var inspection = DebugInspection()
     private(set) var section = Section.variables
     private var rows: [Row] = []
+    /// Adds a watch, sets a breakpoint's condition or runs a console line.
+    private let field = NSTextField()
+    private let output = NSTextView()
+    private let outputScroll = NSScrollView()
+    private var points: [DebugBreakpoint] = []
+    private var watches: [DebugWatch] = []
+    private var tick = -1
+    private var following: Task<Void, Never>?
+    /// Console lines typed here, newest last, for ↑ and ↓.
+    private var typed: [String] = []
+    private var recalled = 0
+    private var chosen = false
 
     override init() {
         super.init()
         sections.selectedSegment = 0
         sections.target = self
         sections.action = #selector(sectionChanged)
-        sections.setAccessibilityLabel("Variables or call stack")
+        sections.setAccessibilityLabel("Debugger list")
         note.font = .systemFont(ofSize: 11)
         note.textColor = .secondaryLabelColor
         note.lineBreakMode = .byTruncatingTail
@@ -60,11 +84,29 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
         scroll.documentView = table
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
-        for view in [sections, note, scroll] { addSubview(view) }
+        field.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        field.bezelStyle = .roundedBezel
+        field.delegate = self
+        output.isEditable = false
+        output.isRichText = false
+        output.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        output.textColor = .labelColor  // a text view starts with fixed black
+        output.drawsBackground = false
+        output.isVerticallyResizable = true
+        output.autoresizingMask = [.width]
+        output.textContainer?.widthTracksTextView = true
+        output.setAccessibilityLabel("Debug console")
+        outputScroll.documentView = output
+        outputScroll.drawsBackground = false
+        outputScroll.hasVerticalScroller = true
+        for view in [sections, note, scroll, field, outputScroll] { addSubview(view) }
+        updateControls()
     }
 
+    override func willClose() { following?.cancel() }
+
     func present(in host: NSView, editorFocus: @escaping () -> Void) {
-        present(in: host, width: 600, height: 460, focus: table, editorFocus: editorFocus)
+        present(in: host, width: 660, height: 400, focus: table, editorFocus: editorFocus)
         reload()
     }
 
@@ -73,6 +115,11 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
     func reload() {
         Task { [weak self] in
             guard let self, let inspection = await self.load() else { return }
+            self.points = await self.breakpoints()
+            self.watches = await self.evaluate(self.expressions)
+            // Nothing is running: the breakpoints are what there is to see.
+            if !self.chosen, !inspection.active, !self.points.isEmpty { self.go(to: .breakpoints) }
+            self.chosen = true
             self.show(inspection)
         }
     }
@@ -84,7 +131,30 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
     }
 
     private func rebuild() {
+        let before = table.selectedRow
         switch section {
+        case .watches:
+            rows = watches.map { watch in
+                Row(
+                    title: watch.expression,
+                    detail: watch.error.isEmpty
+                        ? watch.value + (watch.type.isEmpty ? "" : "  \(watch.type)") : watch.error,
+                    depth: 1, reference: watch.reference, value: watch.value, warning: !watch.error.isEmpty)
+            }
+        case .breakpoints:
+            rows = points.map { point in
+                let file = (point.path as NSString).lastPathComponent
+                let limits = [
+                    point.rejected ? (point.message.isEmpty ? "not set by the debugger" : point.message) : "",
+                    point.condition.isEmpty ? "" : "if \(point.condition)",
+                    point.hits.isEmpty ? "" : "hits \(point.hits)", point.log.isEmpty ? "" : "logs \(point.log)",
+                ].filter { !$0.isEmpty }
+                return Row(
+                    title: "\(point.rejected ? "○" : "●") \(file):\(point.line)",
+                    detail: (limits + [point.text]).joined(separator: "  ·  "), depth: 1, reference: 0,
+                    warning: point.rejected)
+            }
+        case .console: rows = []
         case .variables:
             rows = []
             for scope in inspection.scopes {
@@ -101,11 +171,14 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
         }
         table.reloadData()
         let selected =
-            section == .stack
-            ? inspection.frames.firstIndex(where: \.current) ?? 0 : rows.firstIndex { !$0.header } ?? 0
+            switch section {
+            case .stack: inspection.frames.firstIndex(where: \.current) ?? 0
+            case .variables: rows.firstIndex { !$0.header } ?? 0
+            default: max(0, min(before, rows.count - 1))
+            }
         if rows.indices.contains(selected) { table.selectRowIndexes([selected], byExtendingSelection: false) }
         updateNote()
-        fit(scroll)
+        showCondition()
     }
 
     private static func row(_ variable: DebugInspection.Variable, depth: Int) -> Row {
@@ -116,7 +189,19 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
     }
 
     private func updateNote() {
-        if !inspection.active {
+        if section == .breakpoints {
+            note.stringValue =
+                points.isEmpty
+                ? "No breakpoints. Set one with your nvim-dap mapping or :DapToggleBreakpoint."
+                : "Return opens · ⌫ removes · ⌥⌫ removes all · Tab edits the condition"
+        } else if section == .console {
+            note.stringValue =
+                inspection.active ? "Return runs · ↑ ↓ recall · .help lists nvim-dap's commands" : "No debug session."
+        } else if section == .watches, !inspection.active || inspection.stopped {
+            note.stringValue =
+                expressions.isEmpty
+                ? "Type an expression to see its value at every stop" : "→ expands · ← folds · ⌫ removes · ⌘C copies"
+        } else if !inspection.active {
             note.stringValue = "No debug session. Start one with your nvim-dap mapping or :DapContinue."
         } else if inspection.dapUI {
             note.stringValue = "nvim-dap-ui's panels are open and show the same."
@@ -131,17 +216,147 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
     }
 
     @objc private func sectionChanged() {
-        section = Section(rawValue: sections.selectedSegment) ?? .variables
-        table.setAccessibilityLabel(section == .variables ? "Debug variables" : "Call stack")
+        chosen = true
+        go(to: Section(rawValue: sections.selectedSegment) ?? .variables)
         rebuild()
-        window?.makeFirstResponder(table)
+        let typing = section == .console || section == .watches && expressions.isEmpty
+        window?.makeFirstResponder(typing ? field : table)
+        showCondition()  // the field may have had the keyboard until now
+    }
+
+    /// Switches lists; for tests and pictures too.
+    func go(to section: Section) {
+        self.section = section
+        sections.selectedSegment = section.rawValue
+        rows = []
+        table.reloadData()
+        updateControls()
+        following?.cancel()
+        guard section == .console else { return }
+        // nvim-dap says nothing when its console changes.
+        following = Task { [weak self] in
+            while !Task.isCancelled, let self, self.superview != nil {
+                if let console = await self.console(self.tick) { self.showConsole(console.tick, console.lines) }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
+    }
+
+    private func updateControls() {
+        let names = ["Debug variables", "Watched expressions", "Breakpoints", "Call stack", "Debug console"]
+        table.setAccessibilityLabel(names[section.rawValue])
+        scroll.isHidden = section == .console
+        outputScroll.isHidden = section != .console
+        field.isHidden = section == .variables || section == .stack
+        field.stringValue = ""
+        field.placeholderString =
+            switch section {
+            case .watches: "Watch an expression"
+            case .breakpoints: "Stop only when… (a condition for the selected breakpoint)"
+            default: "Evaluate an expression"
+            }
+        field.setAccessibilityLabel(field.placeholderString)
+        needsLayout = true
+    }
+
+    private func showConsole(_ tick: Int, _ lines: [String]) {
+        self.tick = tick
+        let atEnd = outputScroll.documentVisibleRect.maxY >= output.bounds.height - 20
+        output.string = lines.joined(separator: "\n")
+        if atEnd { output.scrollToEndOfDocument(nil) }
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) { showCondition() }
+
+    /// The field holds the selected breakpoint's condition, unless in use.
+    private func showCondition() {
+        guard section == .breakpoints, field.currentEditor() == nil else { return }
+        field.stringValue = points.indices.contains(table.selectedRow) ? points[table.selectedRow].condition : ""
+    }
+
+    /// Return in the field.
+    private func submit() {
+        let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch section {
+        case .watches:
+            guard !text.isEmpty else { return }
+            field.stringValue = ""
+            if !expressions.contains(text) { expressions.append(text) }
+            expressionsChanged(expressions)
+            reload()
+        case .breakpoints:
+            guard points.indices.contains(table.selectedRow) else { return NSSound.beep() }
+            apply(.condition(points[table.selectedRow], text))
+            window?.makeFirstResponder(table)
+        case .console:
+            guard !text.isEmpty else { return }
+            field.stringValue = ""
+            if typed.last != text { typed.append(text) }
+            recalled = typed.count
+            Task { [weak self] in
+                guard let self else { return }
+                if let error = await self.execute(text) { self.note.stringValue = error }
+            }
+        default: break
+        }
+    }
+
+    private func apply(_ change: DebugBreakpoint.Change) {
+        Task { [weak self] in
+            guard let self else { return }
+            let error = await self.change(change)
+            self.points = await self.breakpoints()
+            if self.section == .breakpoints { self.rebuild() }
+            if let error { self.note.stringValue = error }
+        }
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)): submit()
+        case #selector(NSResponder.cancelOperation(_:)): close()
+        case #selector(NSResponder.insertTab(_:)) where section != .console: window?.makeFirstResponder(table)
+        case #selector(NSResponder.moveUp(_:)) where section == .console: recall(-1)
+        case #selector(NSResponder.moveDown(_:)) where section == .console: recall(1)
+        default: return false
+        }
+        return true
+    }
+
+    private func recall(_ step: Int) {
+        recalled = max(0, min(typed.count, recalled + step))
+        field.stringValue = typed.indices.contains(recalled) ? typed[recalled] : ""
+    }
+
+    /// ⌫ takes away the selected watch or breakpoint; ⌥⌫ every breakpoint.
+    private func remove(all: Bool) {
+        let index = table.selectedRow
+        switch section {
+        case .breakpoints where all: apply(.clear)
+        case .breakpoints where points.indices.contains(index): apply(.remove(points[index]))
+        case .watches where rows.indices.contains(index):
+            // A row inside an expanded value belongs to the watch above it.
+            let watch = rows[...index].filter { $0.depth == 1 }.count - 1
+            guard expressions.indices.contains(watch) else { return }
+            expressions.remove(at: watch)
+            watches.remove(at: watch)
+            expressionsChanged(expressions)
+            rebuild()
+        default: NSSound.beep()
+        }
     }
 
     @objc private func choose() {
         let index = table.selectedRow
         guard rows.indices.contains(index) else { return }
         switch section {
-        case .variables: toggle(index)
+        case .variables, .watches: toggle(index)
+        case .breakpoints:
+            guard points.indices.contains(index) else { return }
+            let point = points[index]
+            let open = openFile
+            close { open(point.path, point.line) }
+        case .console: break
         case .stack:
             let id = rows[index].reference
             Task { [weak self] in
@@ -151,9 +366,11 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
         }
     }
 
+    private var expands: Bool { section == .variables || section == .watches }
+
     /// Expands a variable with children, or folds it.
     private func toggle(_ index: Int, open: Bool? = nil) {
-        guard section == .variables, rows.indices.contains(index), !rows[index].header, rows[index].reference > 0
+        guard expands, rows.indices.contains(index), !rows[index].header, rows[index].reference > 0
         else { return }
         let row = rows[index]
         if row.expanded {
@@ -184,7 +401,17 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
     /// → and ← open and fold variables.
     private func handle(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
-        guard section == .variables, flags.isEmpty else { return false }
+        if event.keyCode == 51 || event.keyCode == 117, section == .watches || section == .breakpoints,
+            flags.isEmpty || flags == .option
+        {
+            remove(all: flags == .option)
+            return true
+        }
+        if event.keyCode == 48, flags.isEmpty, !field.isHidden {
+            window?.makeFirstResponder(field)
+            return true
+        }
+        guard expands, flags.isEmpty else { return false }
         switch event.keyCode {
         case 124: toggle(table.selectedRow, open: true)
         case 123: toggle(table.selectedRow, open: false)
@@ -197,14 +424,17 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
         guard rows.indices.contains(table.selectedRow) else { return }
         let row = rows[table.selectedRow]
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(section == .variables ? row.value : row.detail, forType: .string)
+        NSPasteboard.general.setString(expands ? row.value : row.detail, forType: .string)
     }
 
     override func layout() {
         super.layout()
         sections.frame = CGRect(x: 16, y: 12, width: sections.fittingSize.width, height: 24)
         layoutNote(note)
-        scroll.frame = CGRect(x: 6, y: 44, width: bounds.width - 12, height: bounds.height - 44 - 30)
+        let room: CGFloat = field.isHidden ? 0 : 32
+        field.frame = CGRect(x: 14, y: bounds.height - 30 - 28, width: bounds.width - 28, height: 24)
+        scroll.frame = CGRect(x: 6, y: 44, width: bounds.width - 12, height: bounds.height - 44 - 30 - room)
+        outputScroll.frame = scroll.frame.insetBy(dx: 8, dy: 0)
         table.tableColumns.first?.width = scroll.contentSize.width
     }
 
@@ -225,8 +455,8 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
         let item = rows[row]
         let cell = NSTableCellView()
         let indent = CGFloat(max(0, item.depth - 1)) * 16 + 12
-        let disclosure = item.reference > 0 && !item.header && section == .variables
-        let marker = disclosure ? (item.expanded ? "▾ " : "▸ ") : (section == .variables && !item.header ? "   " : "")
+        let disclosure = item.reference > 0 && !item.header && expands
+        let marker = disclosure ? (item.expanded ? "▾ " : "▸ ") : (expands && !item.header ? "   " : "")
         let title = NSTextField(labelWithString: marker + item.title)
         title.font =
             item.header
@@ -240,7 +470,7 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
         if !item.detail.isEmpty {
             let detail = NSTextField(labelWithString: item.detail)
             detail.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-            detail.textColor = .secondaryLabelColor
+            detail.textColor = item.warning ? .systemOrange : .secondaryLabelColor
             detail.lineBreakMode = .byTruncatingTail
             detail.frame = CGRect(
                 x: indent + titleWidth + 8, y: 3, width: max(40, tableView.bounds.width - indent - titleWidth - 20),

@@ -118,6 +118,50 @@ extension NeovimSession {
         """#
 }
 
+/// One of nvim-dap's breakpoints.
+package struct DebugBreakpoint: Equatable, Sendable {
+    package enum Change: Sendable {
+        case remove(DebugBreakpoint)
+        /// Stops only when the expression holds; empty for always.
+        case condition(DebugBreakpoint, String)
+        case clear
+    }
+
+    package var path = ""
+    package var line = 0
+    /// The line it is on.
+    package var text = ""
+    package var condition = ""
+    package var hits = ""
+    package var log = ""
+    /// The debugger could not set it, and perhaps why.
+    package var rejected = false
+    package var message = ""
+
+    init?(_ value: Value) {
+        guard case .map(let map) = value, case .string(let path)? = map["path"], case .int(let line)? = map["line"]
+        else { return nil }
+        func text(_ key: String) -> String { if case .string(let text)? = map[key] { text } else { "" } }
+        self.path = path
+        self.line = line
+        self.text = text("text")
+        condition = text("condition")
+        hits = text("hits")
+        log = text("log")
+        rejected = map["rejected"] == .bool(true)
+        message = text("message")
+    }
+}
+
+/// A watched expression's value in the current frame, or why it has none.
+package struct DebugWatch: Equatable, Sendable {
+    package var expression: String
+    package var value = ""
+    package var type = ""
+    package var reference = 0
+    package var error = ""
+}
+
 /// What a paused nvim-dap session shows: the stopped thread's frames and
 /// the current frame's scopes, read from nvim-dap's own session.
 package struct DebugInspection: Equatable, Sendable {
@@ -270,6 +314,175 @@ extension NeovimSession {
         if case .string(let error) = reply { return error }
         return ""
     }
+
+    /// nvim-dap's breakpoints, with or without a session.
+    package func debugBreakpoints() async throws -> [DebugBreakpoint] {
+        let reply = try await rpc.call("nvim_exec_lua", [.string(Self.breakpointsScript), .array([])])
+        guard case .array(let list) = reply else { return [] }
+        return list.compactMap(DebugBreakpoint.init)
+    }
+
+    /// Changes a breakpoint and tells every running session, as nvim-dap's
+    /// own toggle does. Neovim's error, or empty.
+    package func debugBreakpoint(_ change: DebugBreakpoint.Change) async throws -> String {
+        let arguments: [Value] =
+            switch change {
+            case .remove(let point): [.string("remove"), .string(point.path), .int(point.line)]
+            case .condition(let point, let text):
+                [.string("condition"), .string(point.path), .int(point.line), .string(text)]
+            case .clear: [.string("clear")]
+            }
+        let reply = try await rpc.call("nvim_exec_lua", [.string(Self.changeBreakpointScript), .array(arguments)])
+        if case .string(let error) = reply { return error }
+        return ""
+    }
+
+    /// Evaluates expressions in the current frame, in order.
+    package func debugWatch(_ expressions: [String]) async throws -> [DebugWatch] {
+        guard !expressions.isEmpty else { return [] }
+        let reply = try await rpc.call(
+            "nvim_exec_lua", [.string(Self.watchesScript), .array([.array(expressions.map { .string($0) })])])
+        guard case .array(let list) = reply else { return [] }
+        return zip(expressions, list).map { expression, item in
+            var error = ""
+            if case .map(let map) = item, case .string(let text)? = map["error"] { error = text }
+            let value = DebugInspection.variables(.array([item])).first
+            return DebugWatch(
+                expression: expression, value: value?.value ?? "", type: value?.type ?? "",
+                reference: value?.reference ?? 0, error: error)
+        }
+    }
+
+    /// The last lines of nvim-dap's console, and a number that changes with
+    /// them; nil when they have not changed since `tick`.
+    package func debugConsole(since tick: Int = -1) async throws -> (tick: Int, lines: [String])? {
+        let reply = try await rpc.call("nvim_exec_lua", [.string(Self.consoleScript), .array([.int(tick)])])
+        guard case .array(let items) = reply, items.count == 2, case .int(let tick) = items[0],
+            case .array(let lines) = items[1]
+        else { return nil }
+        return (tick, lines.compactMap { if case .string(let text) = $0 { text } else { nil } })
+    }
+
+    /// Runs a line as typed at nvim-dap's console: an expression, or one of
+    /// its own commands such as `.help`. Neovim's error, or empty.
+    package func debugExecute(_ text: String) async throws -> String {
+        let reply = try await rpc.call(
+            "nvim_exec_lua",
+            [
+                .string(
+                    """
+                    local text = ...
+                    if not package.loaded.dap then return 'nvim-dap is not loaded' end
+                    local ok, err = pcall(function() require('dap.repl').execute(text) end)
+                    return ok and '' or (tostring(err):gsub('^.-:%d+: ', ''))
+                    """), .array([.string(text)]),
+            ])
+        if case .string(let error) = reply { return error }
+        return ""
+    }
+
+    private static let breakpointsScript = #"""
+        if not package.loaded.dap then return {} end
+        local out = {}
+        for buffer, list in pairs(require('dap.breakpoints').get()) do
+          local path = vim.api.nvim_buf_get_name(buffer)
+          for _, point in ipairs(list) do
+            local text = vim.api.nvim_buf_get_lines(buffer, point.line - 1, point.line, false)[1] or ''
+            local state = point.state or {}
+            out[#out + 1] = {
+              path = path, line = point.line, text = vim.trim(text):sub(1, 300),
+              condition = tostring(point.condition or ''), hits = tostring(point.hitCondition or ''),
+              log = tostring(point.logMessage or ''), rejected = state.verified == false,
+              message = type(state.message) == 'string' and state.message or '',
+            }
+          end
+        end
+        table.sort(out, function(a, b)
+          if a.path ~= b.path then return a.path < b.path end
+          return a.line < b.line
+        end)
+        return out
+        """#
+
+    private static let changeBreakpointScript = #"""
+        local action, path, line, text = ...
+        local dap = package.loaded.dap
+        if not dap then return 'nvim-dap is not loaded' end
+        local ok, err = pcall(function()
+          if action == 'clear' then return dap.clear_breakpoints() end
+          local breakpoints = require('dap.breakpoints')
+          for buffer, list in pairs(breakpoints.get()) do
+            if vim.api.nvim_buf_get_name(buffer) == path then
+              for _, point in ipairs(list) do
+                if point.line == line then
+                  if action == 'remove' then
+                    breakpoints.remove(buffer, line)
+                  else
+                    breakpoints.set({
+                      condition = text ~= '' and text or nil, hit_condition = point.hitCondition,
+                      log_message = point.logMessage,
+                    }, buffer, line)
+                  end
+                  local now = breakpoints.get(buffer)
+                  local function tell(sessions)
+                    for _, session in pairs(sessions) do
+                      session:set_breakpoints(now)
+                      tell(session.children or {})
+                    end
+                  end
+                  return tell(dap.sessions())
+                end
+              end
+            end
+          end
+          error('That breakpoint is gone', 0)
+        end)
+        return ok and '' or (tostring(err):gsub('^.-:%d+: ', ''))
+        """#
+
+    private static let watchesScript =
+        variableFields + "\n"
+            + #"""
+            local expressions = ...
+            local dap = package.loaded.dap
+            local session = dap and dap.session()
+            local out, left = {}, 0
+            for index, expression in ipairs(expressions) do
+              out[index] = { name = expression, error = 'not paused' }
+              if session and session.stopped_thread_id and session.current_frame then
+                out[index].error, left = 'no answer', left + 1
+                session:evaluate({ expression = expression, context = 'watch' }, function(err, response)
+                  left = left - 1
+                  if err then
+                    local ok, text = pcall(function() return require('dap.utils').fmt_error(err) end)
+                    out[index] = { name = expression, error = tostring(ok and text or err.message or err) }
+                  elseif response then
+                    out[index] = variable({
+                      name = expression, value = response.result, type = response.type,
+                      variablesReference = response.variablesReference,
+                    })
+                  end
+                end)
+              end
+            end
+            vim.wait(2000, function() return left == 0 end, 10)
+            return out
+            """#
+
+    private static let consoleScript = #"""
+        local tick = ...
+        if not package.loaded.dap then return { 0, {} } end
+        for _, buffer in ipairs(vim.api.nvim_list_bufs()) do
+          if vim.api.nvim_buf_is_loaded(buffer) and vim.bo[buffer].filetype == 'dap-repl' then
+            local now = vim.api.nvim_buf_get_changedtick(buffer)
+            if now == tick then return vim.NIL end
+            local lines = vim.api.nvim_buf_get_lines(buffer, -2001, -1, false)
+            for index, line in ipairs(lines) do lines[index] = line:sub(1, 2000) end
+            return { now, lines }
+          end
+        end
+        return { 0, {} }
+        """#
 
     private static let variableFields = #"""
         local function variable(v)

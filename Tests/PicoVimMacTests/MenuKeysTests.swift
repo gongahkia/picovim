@@ -152,14 +152,14 @@ struct MenuKeysTests {
         #expect(!MenuKeys.claims(try key("p", [.command, .option]), in: bar))
     }
 
-    /// ⇧⌘Y for Variables and Call Stack, as in Xcode's debug area.
+    /// ⇧⌘Y for Debugger, as in Xcode's debug area.
     @Test func theDebugPanelKeyIsClaimedOnlyWhileItsItemExists() throws {
         let bar = NSMenu()
         let view = NSMenu(title: "View")
         let top = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
         top.submenu = view
         bar.addItem(top)
-        let debug = view.addItem(withTitle: "Variables and Call Stack…", action: nil, keyEquivalent: "y")
+        let debug = view.addItem(withTitle: "Debugger…", action: nil, keyEquivalent: "y")
         debug.keyEquivalentModifierMask = [.command, .shift]
         #expect(MenuKeys.claims(try key("Y", [.command, .shift]), in: bar))
         #expect(!MenuKeys.claims(try key("y", .command), in: bar))

@@ -1143,7 +1143,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
         }
         if surfaces.contains(.debugPanels) {
             item(
-                view, "Variables and Call Stack…", #selector(showDebugPanel(_:)), "y", [.command, .shift], target: self)
+                view, "Debugger…", #selector(showDebugPanel(_:)), "y", [.command, .shift], target: self)
         }
         if surfaces.contains(.problems) {
             item(view, "Problems…", #selector(showProblems(_:)), "m", [.command, .shift], target: self)

@@ -19,7 +19,7 @@ These keep working as usual; PicoVim adds a native view of the same state, and e
 | todo-comments.nvim | Tested | Its keywords and colours in **Problems ▸ TODOs** | Without it, TODOs uses the common keywords |
 | gitsigns.nvim, vim-gitgutter, mini.diff | Tested | **Source Control** diffs through gitsigns; change marks on the **scrollbar** with Stage and Reset | Line blame steps aside when gitsigns' `current_line_blame` is on |
 | vim-fugitive, diffview.nvim, lazygit.nvim | Tested | **Source Control** (⌃⌘G) next to them: changed files, stage, unstage, a commit composer with Amend, history | They keep their own commands, and fugitive's `:Git blame` shows as native rows; bare `:Git` can open Source Control instead |
-| nvim-dap, nvim-dap-ui | Tested | A **debug toolbar** while a session runs, and **Variables and Call Stack** (⇧⌘Y) | dap-ui's panels still open in the grid |
+| nvim-dap, nvim-dap-ui | Tested | A **debug toolbar** while a session runs, and **Debugger** (⇧⌘Y) | dap-ui's panels still open in the grid |
 | neotest | Tested | **Tests** (⌃⌘T): every test with its result; run, stop, output and go to a test | neotest finds and runs the tests; a test shows its result once its file is open |
 | conform.nvim | Tested | **Format Document** (⌥⇧⌘F) calls conform's `format()` | Without conform, the language server formats |
 | lualine.nvim, vim-airline, lightline, mini.statusline | Tested | Its status line drawn as a **native status bar**, with menus for encoding, line endings and language | The plugin still decides what each section says |

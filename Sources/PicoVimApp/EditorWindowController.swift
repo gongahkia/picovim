@@ -1157,6 +1157,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private var harpoonPanel: HarpoonPanel?
     private var testsPanel: TestsPanel?
     private var debugPanel: DebugPanel?
+    /// Expressions the debugger panel watches, kept while the window is open.
+    private var debugWatches: [String] = []
     private var languageServersPanel: LanguageServersPanel?
 
     /// ⌃⌘L: Neovim's language servers, with restart and stop.
@@ -1193,6 +1195,19 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         panel.load = { await session.debugInspection() }
         panel.children = { reference in await session.debugVariables(reference) }
         panel.selectFrame = { id in await session.selectDebugFrame(id) }
+        panel.breakpoints = { await session.debugBreakpoints() }
+        panel.change = { change in await session.debugBreakpoint(change) }
+        panel.evaluate = { expressions in await session.debugWatch(expressions) }
+        panel.console = { tick in await session.debugConsole(since: tick) }
+        panel.execute = { text in await session.debugExecute(text) }
+        panel.expressions = debugWatches
+        panel.expressionsChanged = { [weak self] in self?.debugWatches = $0 }
+        panel.openFile = { [weak self] path, line in
+            Task { @MainActor in
+                guard let error = await session.open(path, line: line, column: 1) else { return }
+                self?.report("Could not open \(path): \(error)")
+            }
+        }
         panel.dismissed = { [weak self] in self?.debugPanel = nil }
         panel.present(in: container) { [weak self] in
             guard let self else { return }
@@ -1574,6 +1589,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
                 self?.report("Could not \(action.rawValue) the hunk: \(error)")
             }
         }
+        panel.colors = { path, text, rows in await session.syntaxColors(path: path, text: text, rows: rows) }
         panel.changed = { session.gitChanged() }
         panel.dismissed = { [weak self] in self?.sourceControl = nil }
         panel.present(in: container) { [weak self] in
