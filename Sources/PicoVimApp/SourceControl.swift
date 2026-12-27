@@ -8,7 +8,9 @@ import PicoVimPresentation
 /// the history with what is not pushed yet first and, with gitsigns.nvim,
 /// hunk commands for the current buffer. Every action is git or Neovim's own.
 @MainActor
-final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate, NSTextViewDelegate {
+final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate, NSTextViewDelegate,
+    NSMenuDelegate
+{
     /// The repository root and status, or nil outside a repository.
     var load: () async -> (root: URL, status: GitStatus)? = { nil }
     var openFile: (URL) -> Void = { _ in }
@@ -48,11 +50,27 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
     /// Goes up as the changes are read again, so late diffs are dropped.
     private var generation = 0
     private var showingHistory = false
+    /// Where to go once a diff is read again: its row's key and which change.
+    private var resume: (key: String, change: Int)?
+    /// The ends of a selection ⇧↑ and ⇧↓ are growing.
+    private var stretch: (anchor: Int, lead: Int)?
+    /// Sizes as first seen, so files keep their places while parts of them
+    /// are staged.
+    private var sizes: [String: Int] = [:]
+    private static let byNameKey = "SourceControlSortsByName"
+    private var byName: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.byNameKey) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.byNameKey) }
+    }
     private var stagedCount = 0
     /// The message amend filled in, so unticking can take it back out.
     private var amendedMessage: String?
     private let changesMenu = NSMenu()
     private var busy = false
+
+    private static let fileHint =
+        "↩ diff · space stages · ⌘⌫ discards · ↓ into a diff picks a change · unsaved buffers are not included"
+    private static let partHint = "Selected lines: space stages or unstages · ⌘⌫ discards · ⇧↑ ⇧↓ picks more or fewer"
 
     private enum Row {
         case header(String, Int)
@@ -62,6 +80,11 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
         case hunk(String)
         case line(FileDiff.Line)
         case note(String)
+
+        /// A removed or added line.
+        var isChange: Bool {
+            if case .line(let line) = self { line.kind != .context } else { false }
+        }
 
         /// What its diff is kept under; nil for a row without one.
         var key: String? {
@@ -145,6 +168,7 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
         table.floatsGroupRows = false  // a heading has no background to float on
         table.backgroundColor = .clear
         table.style = .plain
+        table.allowsMultipleSelection = true
         table.dataSource = self
         table.delegate = self
         table.target = self
@@ -153,10 +177,10 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
         table.action = #selector(rowClicked)
         table.onReturn = { [weak self] in self?.toggle() }
         table.onKey = { [weak self] event in self?.handle(event) ?? false }
-        // Space stages or unstages the selected file, as in many Git tools.
+        // Space stages or unstages what is selected, as in many Git tools.
         table.onSpace = { [weak self] in
             guard let self, !self.showingHistory, let section = self.selectedSection else { return }
-            self.stage(section != .staged)
+            self.stageSelected(section != .staged)
         }
         table.onCopy = { [weak self] in self?.copySelectedHash() }
         table.setAccessibilityLabel("Changes")
@@ -171,7 +195,10 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
         changesMenu.addItem(withTitle: "Unstage All", action: #selector(unstageAllClicked), keyEquivalent: "")
         changesMenu.addItem(.separator())
         changesMenu.addItem(withTitle: "Discard Changes…", action: #selector(discardClicked), keyEquivalent: "")
+        changesMenu.addItem(.separator())
+        changesMenu.addItem(withTitle: "Important Files First", action: #selector(orderClicked), keyEquivalent: "")
         for item in changesMenu.items { item.target = self }
+        changesMenu.delegate = self
         table.menu = changesMenu
         scroll.documentView = table
         scroll.drawsBackground = false
@@ -254,7 +281,10 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
 
     /// Lists the current mode's rows with every open diff under its own.
     private func rebuild() {
-        let selected = rows.indices.contains(table.selectedRow) ? rows[table.selectedRow].key : nil
+        let place = owner(table.selectedRow)
+        let selected = place.flatMap { rows[$0].key }
+        let lines =
+            place.map { place in table.selectedRowIndexes.filter { rows[$0].isChange }.map { $0 - place } } ?? []
         rows = []
         if showingHistory {
             let waiting = Set(unpushed ?? [])
@@ -273,13 +303,113 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
             ]
             for (title, entries, section) in sections where !entries.isEmpty {
                 rows.append(.header(title, entries.count))
-                for entry in entries { add(.entry(entry, section: section)) }
+                for (path, lines) in counts[section] ?? [:] where sizes[path] == nil {
+                    sizes[path] = lines.added + lines.removed
+                }
+                let ordered =
+                    byName
+                    ? entries : FileImportance.sorted(entries, path: \.path, size: { sizes[$0.path] ?? 0 })
+                for entry in ordered { add(.entry(entry, section: section)) }
             }
         }
         table.reloadData()
         let index = rows.firstIndex { $0.key != nil && $0.key == selected } ?? rows.firstIndex { $0.key != nil }
-        if let index { table.selectRowIndexes([index], byExtendingSelection: false) }
+        if let index {
+            // Lines stay selected only while the same diff is listed.
+            let kept = IndexSet(lines.map { $0 + index })
+            let holds = !kept.isEmpty && rows[index].key == selected && kept.allSatisfy { isChange($0, of: index) }
+            table.selectRowIndexes(holds ? kept : [index], byExtendingSelection: false)
+        }
         fit(scroll)
+        goOn()
+    }
+
+    private func isChange(_ row: Int, of owner: Int? = nil) -> Bool {
+        rows.indices.contains(row) && rows[row].isChange && (owner == nil || self.owner(row) == owner)
+    }
+
+    /// The change around a changed line, as one run of rows.
+    private func change(at row: Int) -> Range<Int> {
+        var (start, end) = (row, row + 1)
+        while isChange(start - 1) { start -= 1 }
+        while isChange(end) { end += 1 }
+        return start..<end
+    }
+
+    private func changes(of owner: Int) -> [Range<Int>] {
+        var result: [Range<Int>] = []
+        var row = owner + 1
+        while row < rows.count, self.owner(row) == owner {
+            if isChange(row) {
+                result.append(change(at: row))
+                row = result[result.count - 1].upperBound
+            } else {
+                row += 1
+            }
+        }
+        return result
+    }
+
+    /// After a part is staged or discarded, on to the next change.
+    private func goOn() {
+        guard let resume, let place = rows.firstIndex(where: { $0.key == resume.key }), diffs[resume.key] != nil
+        else { return }
+        self.resume = nil
+        let changes = changes(of: place)
+        guard !changes.isEmpty else { return }
+        select(changes[min(resume.change, changes.count - 1)])
+    }
+
+    private func select(_ lines: Range<Int>) {
+        table.selectRowIndexes(IndexSet(integersIn: lines), byExtendingSelection: false)
+        table.scrollRowToVisible(lines.upperBound - 1)
+        table.scrollRowToVisible(lines.lowerBound)
+    }
+
+    /// ↑ and ↓ go from file to file and through the changes of open diffs.
+    private func move(_ step: Int) {
+        guard let end = step > 0 ? table.selectedRowIndexes.last : table.selectedRowIndexes.first else { return }
+        var row = end + step
+        while rows.indices.contains(row) {
+            if rows[row].key != nil {
+                table.selectRowIndexes([row], byExtendingSelection: false)
+                return table.scrollRowToVisible(row)
+            }
+            if isChange(row), !showingHistory { return select(change(at: row)) }
+            row += step
+        }
+    }
+
+    /// ⇧↑ and ⇧↓ move one end of the selected lines, within their file.
+    private func extend(_ step: Int) {
+        let selected = table.selectedRowIndexes
+        guard let first = selected.first, let last = selected.last, isChange(first), let place = owner(first) else {
+            return NSSound.beep()
+        }
+        var ends = stretch ?? (step > 0 ? (first, last) : (last, first))
+        var row = ends.lead + step
+        while rows.indices.contains(row), owner(row) == place, !isChange(row) { row += step }
+        guard isChange(row, of: place) else { return }
+        ends.lead = row
+        let range = min(ends.anchor, row)...max(ends.anchor, row)
+        table.selectRowIndexes(IndexSet(range.filter { isChange($0) }), byExtendingSelection: false)
+        stretch = ends
+        table.scrollRowToVisible(row)
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        stretch = nil
+        guard [Self.fileHint, Self.partHint].contains(status.stringValue) else { return }
+        status.stringValue = selectedPart == nil ? Self.fileHint : Self.partHint
+    }
+
+    /// The selected lines of a changed file's diff; nil when a file is.
+    private var selectedPart: DiffPart? {
+        guard !showingHistory else { return nil }
+        let lines = table.selectedRowIndexes.compactMap { row -> FileDiff.Line? in
+            if isChange(row), case .line(let line) = rows[row] { line } else { nil }
+        }
+        return lines.isEmpty ? nil : DiffPart(lines)
     }
 
     private func add(_ row: Row) {
@@ -287,7 +417,9 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
         guard let key = row.key, open.contains(key), let files = diffs[key] else { return }
         if files.isEmpty { rows.append(.note("No changes to show")) }
         var left = Self.lineLimit
-        for file in files {
+        let ordered =
+            byName ? files : FileImportance.sorted(files, path: \.path, size: { $0.added + $0.removed })
+        for file in ordered {
             if case .commit = row { rows.append(.file(file)) }
             if file.binary {
                 rows.append(.note("Binary file"))
@@ -308,8 +440,9 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
 
     /// Opens the selected row's diff under it, or folds it away.
     private func toggle(_ row: Int? = nil, open wanted: Bool? = nil) {
-        let index = row ?? table.selectedRow
-        guard rows.indices.contains(index), let key = rows[index].key, let root else { return NSSound.beep() }
+        guard let index = owner(row ?? table.selectedRow), let key = rows[index].key, let root else {
+            return NSSound.beep()
+        }
         if case .entry(let entry, _) = rows[index], entry.conflicted { return diffSelected() }
         let show = wanted ?? !open.contains(key)
         guard show != open.contains(key) else { return }
@@ -318,6 +451,7 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
             if diffs[key] == nil { read(rows[index], key: key, root: root) } else { rebuild() }
         } else {
             open.remove(key)
+            table.selectRowIndexes([index], byExtendingSelection: false)
             rebuild()
         }
     }
@@ -405,12 +539,54 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
         toggle(row)
     }
 
-    @objc private func toggleClicked() { toggle(table.clickedRow) }
+    @objc private func toggleClicked() { toggle() }
+
+    @objc private func orderClicked() {
+        byName.toggle()
+        rebuild()
+    }
+
+    /// The menu acts on what is highlighted, so a click elsewhere moves it.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        let row = table.clickedRow
+        if rows.indices.contains(row), !table.selectedRowIndexes.contains(row) {
+            if isChange(row) {
+                table.selectRowIndexes(IndexSet(integersIn: change(at: row)), byExtendingSelection: false)
+            } else if let owner = owner(row) {
+                table.selectRowIndexes([owner], byExtendingSelection: false)
+            }
+        }
+        let part = selectedPart != nil
+        let section = selectedSection
+        for item in menu.items {
+            switch item.action {
+            case #selector(stageClicked):
+                item.title = part ? "Stage Selected Lines" : "Stage"
+                item.isHidden = section == .staged
+            case #selector(unstageClicked):
+                item.title = part ? "Unstage Selected Lines" : "Unstage"
+                item.isHidden = section != .staged
+            case #selector(discardClicked):
+                item.title = part ? "Discard Selected Lines…" : "Discard Changes…"
+                item.isHidden = section == .staged || section == .conflicts
+            case #selector(toggleClicked):
+                item.title =
+                    owner(table.selectedRow).flatMap { rows[$0].key }.map(open.contains) == true
+                    ? "Hide Diff" : "Show Diff"
+            case #selector(orderClicked): item.state = byName ? .off : .on
+            default: break
+            }
+        }
+    }
 
     /// → and ← open and fold a diff, ⌘↩ goes to Neovim, ⌘⌫ discards.
     private func handle(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
         switch (event.keyCode, flags) {
+        case (125, []): move(1)
+        case (126, []): move(-1)
+        case (125, .shift): extend(1)
+        case (126, .shift): extend(-1)
         case (124, []): toggle(open: true)
         case (123, []): toggle(open: false)
         case (36, .command), (76, .command):
@@ -436,6 +612,7 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
             return
         }
         let name = (entry.path as NSString).lastPathComponent
+        if let part = selectedPart { return discard(part, name: name, window: window) }
         let alert = NSAlert()
         alert.messageText = section == .untracked ? "Move “\(name)” to the Trash?" : "Discard the changes to “\(name)”?"
         alert.informativeText =
@@ -459,6 +636,43 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
                 self.changed()
                 self.reload(note: error ?? "\(name) is in the Trash as it was")
             }
+        }
+    }
+
+    private func discard(_ part: DiffPart, name: String, window: NSWindow) {
+        let count = table.selectedRowIndexes.count
+        let alert = NSAlert()
+        alert.messageText = "Discard \(count == 1 ? "the selected line" : "\(count) selected lines") of “\(name)”?"
+        alert.informativeText =
+            "Added lines go and removed ones come back. A copy of the file as it is now goes to the Trash."
+        alert.addButton(withTitle: "Discard Lines").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { [weak self] answer in
+            guard answer == .alertFirstButtonReturn else { return }
+            self?.apply(.discard, part, note: "\(name) is in the Trash as it was")
+        }
+    }
+
+    /// Stages, unstages or discards the selected lines, then selects the
+    /// next change.
+    private func apply(_ action: DiffPart.Action, _ part: DiffPart, note: String = "") {
+        guard let place = owner(table.selectedRow), case .entry(let entry, let section) = rows[place],
+            let key = rows[place].key, let shown = diffs[key]?.first, let root, !busy
+        else { return NSSound.beep() }
+        busy = true
+        let first = table.selectedRowIndexes.first ?? place
+        let change = changes(of: place).firstIndex { $0.contains(first) } ?? 0
+        Task { @MainActor [weak self] in
+            let error = await Git.apply(action, part, of: entry, shown: shown, in: root) { url in
+                try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+            }
+            guard let self else { return }
+            self.busy = false
+            // Staging part of a new file moves the rest to Changes.
+            let next = section == .untracked && action == .stage ? Section.changes : section
+            if let key = Row.entry(entry, section: next).key, error == nil { self.resume = (key, change) }
+            self.changed()
+            self.reload(note: error ?? note)
         }
     }
 
@@ -517,29 +731,38 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
     private func show(_ git: GitStatus, note: String) {
         guard !showingHistory else { return }
         // A file keeps its diff open as it moves between sections.
-        let before = rows.compactMap { row -> String? in
-            guard case .entry(let entry, _) = row, let key = row.key, open.contains(key) else { return nil }
-            return entry.path
+        var before: [String: Set<String>] = [:]
+        for row in rows {
+            guard case .entry(let entry, _) = row, let key = row.key, open.contains(key) else { continue }
+            before[entry.path, default: []].insert(key)
         }
-        let selected = selectedEntry?.path
+        let selected = target
         changes = git
         generation += 1
         let hashes = open.filter { !$0.contains(" ") }
         open = hashes
         diffs = diffs.filter { hashes.contains($0.key) }
         rebuild()
-        if let index = rows.firstIndex(where: {
-            if case .entry(let entry, _) = $0 { entry.path == selected } else { false }
-        }) {
-            table.selectRowIndexes([index], byExtendingSelection: false)
+        if let resume, !rows.contains(where: { $0.key == resume.key }) { self.resume = nil }
+        let places = rows.indices.filter {
+            if case .entry(let entry, _) = rows[$0] { entry.path == selected?.entry.path } else { false }
         }
+        let same = places.first {
+            if case .entry(_, let section) = rows[$0] { section == selected?.section } else { false }
+        }
+        if let index = same ?? places.first { table.selectRowIndexes([index], byExtendingSelection: false) }
         // The first file's diff shows at once.
-        let wanted = openedFirst ? Set(before) : Set([selectedEntry?.path].compactMap { $0 })
+        if !openedFirst, let place = owner(table.selectedRow), let key = rows[place].key, let entry = selectedEntry {
+            before[entry.path] = [key]
+        }
         openedFirst = true
         if let root {
-            for case .entry(let entry, let section) in rows where wanted.contains(entry.path) && !entry.conflicted {
+            let listed = Set(rows.compactMap(\.key))
+            for case .entry(let entry, let section) in rows where !entry.conflicted {
                 let row = Row.entry(entry, section: section)
-                guard let key = row.key else { continue }
+                guard let key = row.key, let keys = before[entry.path],
+                    keys.contains(key) || keys.isDisjoint(with: listed)
+                else { continue }
                 open.insert(key)
                 read(row, key: key, root: root)
             }
@@ -551,8 +774,7 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
         } else if git.entries.isEmpty {
             status.stringValue = "No changes"
         } else {
-            status.stringValue =
-                "↩ diff · ⌘↩ compares in Neovim · space stages · ⌘⌫ discards · unsaved buffers are not included"
+            status.stringValue = Self.fileHint
         }
         stagedCount = git.staged.count
         message.isEditable = root != nil
@@ -601,23 +823,25 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
         }
     }
 
-    private var selectedEntry: GitStatus.Entry? {
-        let row = table.selectedRow
-        guard row >= 0, row < rows.count, case .entry(let entry, _) = rows[row] else { return nil }
-        return entry
+    /// The file or commit a row belongs to.
+    private func owner(_ row: Int) -> Int? {
+        guard rows.indices.contains(row) else { return nil }
+        var row = row
+        while row > 0, rows[row].key == nil {
+            if case .header = rows[row] { return nil }
+            row -= 1
+        }
+        return rows[row].key == nil ? nil : row
     }
 
-    private var selectedSection: Section? {
-        let row = table.clickedRow >= 0 ? table.clickedRow : table.selectedRow
-        guard row >= 0, row < rows.count, case .entry(_, let section) = rows[row] else { return nil }
-        return section
+    private var target: (entry: GitStatus.Entry, section: Section)? {
+        guard let row = owner(table.selectedRow), case .entry(let entry, let section) = rows[row] else { return nil }
+        return (entry, section)
     }
 
-    private var targetEntry: GitStatus.Entry? {
-        let row = table.clickedRow >= 0 ? table.clickedRow : table.selectedRow
-        guard row >= 0, row < rows.count, case .entry(let entry, _) = rows[row] else { return nil }
-        return entry
-    }
+    private var selectedEntry: GitStatus.Entry? { target?.entry }
+    private var targetEntry: GitStatus.Entry? { target?.entry }
+    private var selectedSection: Section? { target?.section }
 
     @objc private func openClicked() {
         if showingHistory { return showSelectedCommit() }
@@ -635,8 +859,13 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
         close { diff(entry.path, root, staged) }
     }
 
-    @objc private func stageClicked() { stage(true) }
-    @objc private func unstageClicked() { stage(false) }
+    @objc private func stageClicked() { stageSelected(true) }
+    @objc private func unstageClicked() { stageSelected(false) }
+
+    private func stageSelected(_ add: Bool) {
+        if let part = selectedPart { return apply(add ? .stage : .unstage, part) }
+        stage(add, paths: targetEntry.map { [$0.path] } ?? [])
+    }
 
     /// Conflicts are left out: staging one marks it resolved.
     @objc private func stageAllClicked() { stage(true, paths: paths(in: [.changes, .untracked])) }
@@ -647,8 +876,6 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
             if case .entry(let entry, let section) = $0, sections.contains(section) { entry.path } else { nil }
         }
     }
-
-    private func stage(_ add: Bool) { stage(add, paths: targetEntry.map { [$0.path] } ?? []) }
 
     private func stage(_ add: Bool, paths: [String]) {
         guard !paths.isEmpty, let root, !busy else { return NSSound.beep() }
@@ -740,8 +967,26 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
         return false
     }
 
-    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
-        rows.indices.contains(row) && rows[row].key != nil
+    /// One file or commit, or any changed lines of one file. A click left of
+    /// a line's text takes its whole change.
+    func tableView(
+        _ tableView: NSTableView, selectionIndexesForProposedSelection proposed: IndexSet
+    ) -> IndexSet {
+        let current = tableView.selectedRowIndexes
+        let event = NSApp.currentEvent
+        let clicked = event.map { tableView.row(at: tableView.convert($0.locationInWindow, from: nil)) } ?? -1
+        let row = proposed.contains(clicked) ? clicked : proposed.subtracting(current).first ?? proposed.first ?? -1
+        guard rows.indices.contains(row) else { return current }
+        if rows[row].key != nil { return [row] }
+        guard !showingHistory, let place = owner(row) else { return current }
+        let lines = proposed.filteredIndexSet { isChange($0, of: place) }
+        guard !lines.isEmpty else { return current }
+        if proposed.count == 1, let event, event.type == .leftMouseDown,
+            tableView.convert(event.locationInWindow, from: nil).x < 58
+        {
+            return IndexSet(integersIn: change(at: row))
+        }
+        return lines
     }
 
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
@@ -916,8 +1161,9 @@ private final class ChangeRow: NSTableCellView {
         reset(indent: 26, open: open)
         let name = (path as NSString).lastPathComponent
         let folder = (path as NSString).deletingLastPathComponent
+        let color: NSColor = FileImportance(path: path).minor ? .secondaryLabelColor : .labelColor
         let text = NSMutableAttributedString(
-            string: name, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor])
+            string: name, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: color])
         let detail = from.isEmpty ? folder : "← " + from
         if !detail.isEmpty {
             text.append(

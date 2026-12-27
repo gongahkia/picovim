@@ -187,8 +187,11 @@ package struct DebugInspection: Equatable, Sendable {
         package let type: String
         /// Non-zero when it has children, fetched with `debugVariables`.
         package let reference: Int
+        /// How the debugger would write it as an expression, if it can.
+        package let expression: String
 
-        package init(name: String, value: String, type: String = "", reference: Int = 0) {
+        package init(name: String, value: String, type: String = "", reference: Int = 0, expression: String = "") {
+            self.expression = expression
             self.name = name
             self.value = value
             self.type = type
@@ -241,7 +244,9 @@ package struct DebugInspection: Equatable, Sendable {
             if case .string(let text)? = v["value"] { value = text }
             if case .string(let text)? = v["type"] { type = text }
             if case .int(let number)? = v["reference"] { reference = number }
-            return Variable(name: name, value: value, type: type, reference: reference)
+            var expression = ""
+            if case .string(let text)? = v["expression"] { expression = text }
+            return Variable(name: name, value: value, type: type, reference: reference, expression: expression)
         }
     }
 
@@ -336,6 +341,63 @@ extension NeovimSession {
         if case .string(let error) = reply { return error }
         return ""
     }
+
+    /// Gives a variable a new value, as nvim-dap's own "Set" does: by its
+    /// expression where the debugger can, else by the scope or variable
+    /// holding it. Waits for the frame's variables to be read again. The
+    /// debugger's error, or empty.
+    package func debugSet(name: String, container: Int, expression: String, value: String) async throws -> String {
+        let reply = try await rpc.call(
+            "nvim_exec_lua",
+            [
+                .string(Self.setScript),
+                .array([.string(name), .int(container), .string(expression), .string(value)]),
+            ])
+        if case .string(let error) = reply { return error }
+        return ""
+    }
+
+    private static let setScript = #"""
+        local name, container, expression, value = ...
+        local dap = package.loaded.dap
+        local session = dap and dap.session()
+        local frame = session and session.current_frame
+        if not frame or not session.stopped_thread_id then return 'The program is not paused' end
+        for _, scope in ipairs(container == 0 and frame.scopes or {}) do
+          for _, v in ipairs(scope.variables or {}) do
+            if container == 0 and v.name == name then container = scope.variablesReference end
+          end
+        end
+        local can = session.capabilities or {}
+        local command, params
+        if expression ~= '' and can.supportsSetExpression then
+          command, params = 'setExpression', { expression = expression, value = value, frameId = frame.id }
+        elseif container > 0 and can.supportsSetVariable then
+          command, params = 'setVariable', { variablesReference = container, name = name, value = value }
+        else
+          return 'This debugger cannot change ' .. name
+        end
+        local done, failure = false, nil
+        session:request(command, params, function(err)
+          if err then
+            local ok, text = pcall(function() return require('dap.utils').fmt_error(err) end)
+            failure = tostring(ok and text or err.message or err)
+          end
+          done = true
+        end)
+        if not vim.wait(3000, function() return done end, 10) then return 'The debugger did not answer' end
+        if failure then return failure end
+        local before = frame.scopes
+        session:_request_scopes(frame)
+        vim.wait(1000, function()
+          if not frame.scopes or frame.scopes == before then return false end
+          for _, scope in ipairs(frame.scopes) do
+            if not scope.expensive and scope.variables == nil then return false end
+          end
+          return true
+        end, 10)
+        return ''
+        """#
 
     /// Evaluates expressions in the current frame, in order.
     package func debugWatch(_ expressions: [String]) async throws -> [DebugWatch] {
@@ -489,6 +551,7 @@ extension NeovimSession {
           return {
             name = tostring(v.name or ''), value = tostring(v.value or ''):gsub('\n', ' '):sub(1, 500),
             type = tostring(v.type or ''), reference = tonumber(v.variablesReference) or 0,
+            expression = type(v.evaluateName) == 'string' and v.evaluateName or '',
           }
         end
         """#

@@ -57,6 +57,13 @@ package struct FileDiff: Sendable, Equatable {
 
     package init(path: String) { self.path = path }
 
+    /// Without Neovim's colours, as read from git.
+    package var plain: FileDiff {
+        var result = self
+        for h in hunks.indices { for l in hunks[h].lines.indices { result.hunks[h].lines[l].colors = [] } }
+        return result
+    }
+
     /// A new file git does not track yet: every line added.
     package init(path: String, contents: Data) {
         self.path = path
@@ -141,7 +148,7 @@ package struct FileDiff: Sendable, Equatable {
         return files.map { $0.marked() }
     }
 
-    private static func hunkHeader(_ line: String) -> (
+    static func hunkHeader(_ line: String) -> (
         old: Int, oldCount: Int, new: Int, newCount: Int, title: String
     )? {
         let parts = line.split(separator: " ", maxSplits: 4, omittingEmptySubsequences: false)
@@ -413,11 +420,15 @@ extension Git {
                 return FileDiff(path: entry.path, contents: data)
             }.value
         }
-        let paths = staged && !entry.from.isEmpty ? [entry.from, entry.path] : [entry.path]
-        let result = await run(
-            ["--literal-pathspecs", "diff"] + diffOptions + (staged ? ["--cached"] : []) + ["--"] + paths, in: root)
+        let result = await rawDiff(entry, staged: staged, in: root)
         guard result.succeeded else { return nil }
         return await Task.detached { FileDiff.parse(result.output) }.value.first ?? FileDiff(path: entry.path)
+    }
+
+    static func rawDiff(_ entry: GitStatus.Entry, staged: Bool, in root: URL) async -> Output {
+        let paths = staged && !entry.from.isEmpty ? [entry.from, entry.path] : [entry.path]
+        return await run(
+            ["--literal-pathspecs", "diff"] + diffOptions + (staged ? ["--cached"] : []) + ["--"] + paths, in: root)
     }
 
     /// A commit's files; a merge against its first parent.
@@ -487,14 +498,7 @@ extension Git {
                 try trash(url)
                 return nil
             }
-            if type != nil {
-                let folder = files.temporaryDirectory.appendingPathComponent("picovim-discard-\(UUID().uuidString)")
-                try files.createDirectory(at: folder, withIntermediateDirectories: true)
-                defer { try? files.removeItem(at: folder) }
-                let copy = folder.appendingPathComponent(url.lastPathComponent)
-                try files.copyItem(at: url, to: copy)
-                try trash(copy)
-            }
+            if type != nil { try keep(url, trash: trash) }
         } catch { return "Nothing was discarded: \(error.localizedDescription)" }
         let result = await run(["--literal-pathspecs", "restore", "--worktree", "--", entry.path], in: root)
         return result.succeeded ? nil : result.error

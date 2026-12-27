@@ -133,16 +133,16 @@ package enum Git {
 
     /// Stages paths; returns git's error, or nil.
     package static func stage(_ paths: [String], in root: URL) async -> String? {
-        let result = await run(["add", "--"] + paths, in: root)
+        let result = await run(["--literal-pathspecs", "add", "--"] + paths, in: root)
         return result.succeeded ? nil : result.error
     }
 
     /// Unstages paths, keeping their changes in the working tree.
     package static func unstage(_ paths: [String], in root: URL) async -> String? {
-        var result = await run(["restore", "--staged", "--"] + paths, in: root)
+        var result = await run(["--literal-pathspecs", "restore", "--staged", "--"] + paths, in: root)
         if !result.succeeded {
             // Before the first commit there is no HEAD to restore from.
-            result = await run(["rm", "--cached", "-q", "--"] + paths, in: root)
+            result = await run(["--literal-pathspecs", "rm", "--cached", "-q", "--"] + paths, in: root)
         }
         return result.succeeded ? nil : result.error
     }

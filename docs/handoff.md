@@ -358,7 +358,8 @@ The owner chose the "p" with a block cursor as the app icon and asked for colour
 - Source Control shows each diff under its file or commit, discards through the Trash and lists commits not pushed ([product](product.md#source-control-and-debugging)). The debugger panel gained Watches, Breakpoints and Console. Reasons are in [decisions](decisions.md).
 - Checks: 444 tests with and without separate windows, 74 pinned-plugin scenarios with native UI, strict lint; pictures of every list in a dark and a light scheme.
 - Not seen: the question before discarding, and anything in a focused window. The owner's configuration has no nvim-dap, so the debugger was tried only against the test adapter.
-- Left: staging or discarding one hunk from the diff, commits still to pull, editing a variable.
+- Same day, at the owner's request: staging, unstaging and discarding single changes or lines, files by importance, and changing a variable's value. 449 tests both ways and the 74 plugin scenarios pass. Not tried with a mouse, and the grey file names did not show in off-screen pictures.
+- Left: commits still to pull.
 
 ## Left to do · 23 December 2026
 

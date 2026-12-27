@@ -67,7 +67,8 @@ while True:
     command = message["command"]
     arguments = message.get("arguments") or {}
     if command == "initialize":
-        respond(message, {"supportsConfigurationDoneRequest": True, "supportsConditionalBreakpoints": True})
+        respond(message, {"supportsConfigurationDoneRequest": True, "supportsConditionalBreakpoints": True,
+                          "supportsSetVariable": True})
     elif command == "launch":
         program = arguments.get("program", "")
         respond(message)
@@ -84,6 +85,17 @@ while True:
         respond(message, {"scopes": [{"name": "Locals", "variablesReference": reference, "expensive": False}]})
     elif command == "variables":
         respond(message, {"variables": VARIABLES.get(arguments.get("variablesReference"), [])})
+    elif command in ("setVariable", "setExpression"):
+        # An expression names x or y; a variable is found in what holds it.
+        name = arguments.get("name") or arguments.get("expression", "").split(".")[-1]
+        holder = VARIABLES.get(arguments.get("variablesReference", 2), [])
+        found = [v for v in holder if v["name"] == name]
+        if found and arguments.get("value") != "bad":
+            found[0]["value"] = arguments["value"]
+            respond(message, {"value": arguments["value"]})
+        else:
+            send({"type": "response", "request_seq": message["seq"], "command": command, "success": False,
+                  "message": "not a value"})
     elif command == "setBreakpoints":
         # Line 2 is refused, so a rejected breakpoint can be seen.
         points = [{"verified": p["line"] != 2, "line": p["line"], "message": "no code here"}

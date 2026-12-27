@@ -1198,6 +1198,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         panel.breakpoints = { await session.debugBreakpoints() }
         panel.change = { change in await session.debugBreakpoint(change) }
         panel.evaluate = { expressions in await session.debugWatch(expressions) }
+        panel.setValue = { name, container, expression, value in
+            await session.debugSet(name: name, container: container, expression: expression, value: value)
+        }
         panel.console = { tick in await session.debugConsole(since: tick) }
         panel.execute = { text in await session.debugExecute(text) }
         panel.expressions = debugWatches

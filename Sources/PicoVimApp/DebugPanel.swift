@@ -18,6 +18,8 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
     var breakpoints: () async -> [DebugBreakpoint] = { [] }
     var change: (DebugBreakpoint.Change) async -> String? = { _ in nil }
     var evaluate: ([String]) async -> [DebugWatch] = { _ in [] }
+    /// Name, what holds it, its expression and the new value.
+    var setValue: (String, Int, String, String) async -> String? = { _, _, _, _ in nil }
     /// The console's lines if they changed since a tick.
     var console: (Int) async -> (tick: Int, lines: [String])? = { _ in nil }
     var execute: (String) async -> String? = { _ in nil }
@@ -34,6 +36,9 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
         var header = false
         var value = ""
         var warning = false
+        /// The scope or variable holding it, and how to write it.
+        var container = 0
+        var expression = ""
     }
 
     private let sections = NSSegmentedControl(
@@ -57,6 +62,8 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
     private var typed: [String] = []
     private var recalled = 0
     private var chosen = false
+    /// The variable whose new value the field holds.
+    private var editing: Row?
 
     override init() {
         super.init()
@@ -120,8 +127,35 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
             // Nothing is running: the breakpoints are what there is to see.
             if !self.chosen, !inspection.active, !self.points.isEmpty { self.go(to: .breakpoints) }
             self.chosen = true
+            let open = self.rows.indices.filter { self.rows[$0].expanded }.map(self.path)
+            let selected = self.rows.indices.contains(self.table.selectedRow) ? self.path(self.table.selectedRow) : []
             self.show(inspection)
+            await self.reopen(open, selected: selected)
         }
+    }
+
+    /// A row's titles from the outermost in.
+    private func path(_ index: Int) -> [String] {
+        var titles = [rows[index].title]
+        var depth = rows[index].depth
+        for row in rows[..<index].reversed() where row.depth < depth {
+            titles.insert(row.title, at: 0)
+            depth = row.depth
+        }
+        return titles
+    }
+
+    /// Opens again what was open before a step or an edit, where it still is.
+    private func reopen(_ open: [[String]], selected: [String]) async {
+        guard expands else { return }
+        let shown = section
+        for path in open {
+            guard section == shown, let index = rows.indices.first(where: { self.path($0) == path }) else { continue }
+            await expand(index)
+        }
+        guard section == shown, let index = rows.indices.first(where: { self.path($0) == selected }) else { return }
+        table.selectRowIndexes([index], byExtendingSelection: false)
+        table.scrollRowToVisible(index)
     }
 
     /// Fills the lists; for tests too.
@@ -139,7 +173,8 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
                     title: watch.expression,
                     detail: watch.error.isEmpty
                         ? watch.value + (watch.type.isEmpty ? "" : "  \(watch.type)") : watch.error,
-                    depth: 1, reference: watch.reference, value: watch.value, warning: !watch.error.isEmpty)
+                    depth: 1, reference: watch.reference, value: watch.value, warning: !watch.error.isEmpty,
+                    expression: watch.expression)
             }
         case .breakpoints:
             rows = points.map { point in
@@ -159,7 +194,7 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
             rows = []
             for scope in inspection.scopes {
                 rows.append(Row(title: scope.name, detail: "", depth: 0, reference: scope.reference, header: true))
-                rows += scope.variables.map { Self.row($0, depth: 1) }
+                rows += scope.variables.map { Self.row($0, depth: 1, container: scope.reference) }
             }
         case .stack:
             rows = inspection.frames.map { frame in
@@ -181,11 +216,11 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
         showCondition()
     }
 
-    private static func row(_ variable: DebugInspection.Variable, depth: Int) -> Row {
+    private static func row(_ variable: DebugInspection.Variable, depth: Int, container: Int) -> Row {
         let type = variable.type.isEmpty ? "" : "  \(variable.type)"
         return Row(
             title: variable.name, detail: variable.value + type, depth: depth, reference: variable.reference,
-            value: variable.value)
+            value: variable.value, container: container, expression: variable.expression)
     }
 
     private func updateNote() {
@@ -200,7 +235,8 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
         } else if section == .watches, !inspection.active || inspection.stopped {
             note.stringValue =
                 expressions.isEmpty
-                ? "Type an expression to see its value at every stop" : "→ expands · ← folds · ⌫ removes · ⌘C copies"
+                ? "Type an expression to see its value at every stop"
+                : "→ expands · ← folds · e changes a value · ⌫ removes · ⌘C copies"
         } else if !inspection.active {
             note.stringValue = "No debug session. Start one with your nvim-dap mapping or :DapContinue."
         } else if inspection.dapUI {
@@ -211,7 +247,8 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
             let thread = inspection.thread.isEmpty ? "" : "\(inspection.thread) · "
             note.stringValue =
                 thread
-                + (section == .variables ? "→ expands · ← folds · ⌘C copies" : "Return makes a frame current")
+                + (section == .variables
+                    ? "→ expands · ← folds · e changes a value · ⌘C copies" : "Return makes a frame current")
         }
     }
 
@@ -243,6 +280,7 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
     }
 
     private func updateControls() {
+        editing = nil
         let names = ["Debug variables", "Watched expressions", "Breakpoints", "Call stack", "Debug console"]
         table.setAccessibilityLabel(names[section.rawValue])
         scroll.isHidden = section == .console
@@ -277,6 +315,10 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
     /// Return in the field.
     private func submit() {
         let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let row = editing {
+            guard !text.isEmpty else { return NSSound.beep() }
+            return assign(text, to: row)
+        }
         switch section {
         case .watches:
             guard !text.isEmpty else { return }
@@ -301,6 +343,46 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
         }
     }
 
+    /// Puts the selected variable's value in the field, to change it.
+    private func edit(_ index: Int) {
+        guard expands, rows.indices.contains(index), !rows[index].header else { return NSSound.beep() }
+        guard inspection.stopped, !rows[index].warning else {
+            note.stringValue = "Pause first: a value can change only while the program is stopped"
+            return
+        }
+        let row = rows[index]
+        editing = row
+        field.isHidden = false
+        field.stringValue = row.value
+        field.placeholderString = "New value"
+        field.setAccessibilityLabel("New value for \(row.title)")
+        note.stringValue = "New value for \(row.title) · Return sets it · Esc leaves it"
+        needsLayout = true
+        window?.makeFirstResponder(field)
+        field.currentEditor()?.selectAll(nil)
+    }
+
+    private func stopEditing() {
+        updateControls()
+        updateNote()
+        window?.makeFirstResponder(table)
+    }
+
+    private func assign(_ value: String, to row: Row) {
+        Task { [weak self] in
+            guard let self else { return }
+            let error = await self.setValue(row.title, row.container, row.expression, value)
+            guard self.editing != nil else { return }
+            // What was typed stays, to be put right.
+            if let error {
+                self.note.stringValue = error
+                return
+            }
+            self.stopEditing()
+            self.reload()
+        }
+    }
+
     private func apply(_ change: DebugBreakpoint.Change) {
         Task { [weak self] in
             guard let self else { return }
@@ -314,7 +396,9 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         switch selector {
         case #selector(NSResponder.insertNewline(_:)): submit()
+        case #selector(NSResponder.cancelOperation(_:)) where editing != nil: stopEditing()
         case #selector(NSResponder.cancelOperation(_:)): close()
+        case #selector(NSResponder.insertTab(_:)) where editing != nil: stopEditing()
         case #selector(NSResponder.insertTab(_:)) where section != .console: window?.makeFirstResponder(table)
         case #selector(NSResponder.moveUp(_:)) where section == .console: recall(-1)
         case #selector(NSResponder.moveDown(_:)) where section == .console: recall(1)
@@ -350,7 +434,7 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
         let index = table.selectedRow
         guard rows.indices.contains(index) else { return }
         switch section {
-        case .variables, .watches: toggle(index)
+        case .variables, .watches: if rows[index].reference > 0 { toggle(index) } else { edit(index) }
         case .breakpoints:
             guard points.indices.contains(index) else { return }
             let point = points[index]
@@ -384,18 +468,21 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
             return
         }
         guard open != false else { return }
-        Task { [weak self] in
-            guard let self else { return }
-            let found = await self.children(row.reference)
-            // The list may have changed while Neovim answered.
-            guard self.rows.indices.contains(index), self.rows[index].reference == row.reference,
-                !self.rows[index].expanded
-            else { return }
-            self.rows[index].expanded = true
-            self.rows.insert(contentsOf: found.map { Self.row($0, depth: row.depth + 1) }, at: index + 1)
-            self.table.reloadData()
-            self.table.selectRowIndexes([index], byExtendingSelection: false)
-        }
+        Task { [weak self] in await self?.expand(index) }
+    }
+
+    private func expand(_ index: Int) async {
+        let row = rows[index]
+        guard row.reference > 0, !row.header, !row.expanded else { return }
+        let found = await children(row.reference)
+        // The list may have changed while Neovim answered.
+        guard rows.indices.contains(index), rows[index].reference == row.reference, !rows[index].expanded
+        else { return }
+        rows[index].expanded = true
+        rows.insert(
+            contentsOf: found.map { Self.row($0, depth: row.depth + 1, container: row.reference) }, at: index + 1)
+        table.reloadData()
+        table.selectRowIndexes([index], byExtendingSelection: false)
     }
 
     /// → and ← open and fold variables.
@@ -412,6 +499,10 @@ final class DebugPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate
             return true
         }
         guard expands, flags.isEmpty else { return false }
+        if event.charactersIgnoringModifiers == "e" {
+            edit(table.selectedRow)
+            return true
+        }
         switch event.keyCode {
         case 124: toggle(table.selectedRow, open: true)
         case 123: toggle(table.selectedRow, open: false)

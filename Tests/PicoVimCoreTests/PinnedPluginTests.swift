@@ -1669,6 +1669,24 @@ struct PinnedPluginTests {
         let watches = try await editor.debugWatch(["count", "point", "missing"])
         #expect(watches.map(\.value) == ["count is watch", "{x=1, y=2}", ""])
         #expect(watches[1].reference == 2 && watches[2].error.contains("missing is not defined"))
+        // Setting a value: by its container, or by expression where it can.
+        let holder = try #require(try await editor.debugInspection().scopes.first?.reference)
+        #expect(try await editor.debugSet(name: "count", container: holder, expression: "", value: "7") == "")
+        #expect(try await editor.debugInspection().scopes.first?.variables.first?.value == "7", "read again")
+        #expect(
+            try await editor.debugSet(name: "count", container: holder, expression: "", value: "bad")
+                .contains("not a value"))
+        // A watch has no container: a variable of that name will do.
+        #expect(try await editor.debugSet(name: "count", container: 0, expression: "count", value: "8") == "")
+        #expect(try await editor.debugInspection().scopes.first?.variables.first?.value == "8")
+        #expect(try await editor.debugSet(name: "x", container: 2, expression: "", value: "5") == "")
+        #expect(try await editor.debugVariables(2).first?.value == "5")
+        #expect(
+            try await editor.debugSet(name: "point.y", container: 0, expression: "point.y", value: "6")
+                == "This debugger cannot change point.y")
+        _ = try await editor.lua("require('dap').session().capabilities.supportsSetExpression = true")
+        #expect(try await editor.debugSet(name: "y", container: 0, expression: "point.y", value: "6") == "")
+        #expect(try await editor.debugVariables(2).last?.value == "6")
         let before = try #require(try await editor.debugConsole())
         #expect(try await editor.debugExecute("answer") == "")
         _ = try await editor.lua("vim.wait(200)")

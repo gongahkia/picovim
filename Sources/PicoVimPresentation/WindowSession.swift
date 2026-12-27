@@ -407,6 +407,15 @@ package final class WindowSession {
         return (try? await editor.debugWatch(expressions)) ?? []
     }
 
+    /// Gives a variable a new value; an error to show, or nil.
+    package func debugSet(name: String, container: Int, expression: String, value: String) async -> String? {
+        guard phase == .running, let editor else { return "Neovim is not ready" }
+        let error =
+            (try? await editor.debugSet(name: name, container: container, expression: expression, value: value))
+            ?? "Neovim did not answer"
+        return error.isEmpty ? nil : error
+    }
+
     package func debugConsole(since tick: Int) async -> (tick: Int, lines: [String])? {
         guard phase == .running, let editor else { return nil }
         return (try? await editor.debugConsole(since: tick)) ?? nil
