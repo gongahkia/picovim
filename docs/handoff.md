@@ -359,9 +359,11 @@ Built: to-do items 3 to 41 of the [running to-do](native-ui.md#running-to-do-17-
 
 **Next, in order.**
 
-1. **With the owner away from the Mac:** the surfaces listed as not looked at in the 22 December record, and the 23 December changes.
-2. **Multigrid:** use it with a real configuration (manual checks), then decide whether it can become the default. Automatic updates wait for published releases.
-3. **The owner's own checks** in [manual checks](manual-checks.md), with their real configuration.
+1. **Real use: open, the owner's to do (decided 27 December 2026).** The owner will use PicoVim daily and run the [manual checks](manual-checks.md) when they next take over the repository, possibly in another session. Until then nothing recent counts as tried in a focused window.
+2. **Separate windows (multigrid): open, the owner's to try.** It is built and tested; what is missing is their verdict after real use (*Separate windows* in the manual checks). Then decide whether it becomes the default.
+3. **With the owner away from the Mac:** the surfaces listed as not looked at in the 22 December record, the 23 December changes and the 30-minute memory soaks.
+
+Releasing (signing, notarizing, a download page, automatic updates) is not a priority; do not start it unasked.
 
 **Each item ends with the same steps:**
 - its switch in Settings ▸ Native UI;
@@ -377,4 +379,4 @@ Built: to-do items 3 to 41 of the [running to-do](native-ui.md#running-to-do-17-
 - The distribution channel.
 - A week of real editing before calling V1 ready.
 
-**Next action.** Step 1 when the owner is away from the Mac. Further publication requires fresh authorization.
+**Next action.** Ask the owner how steps 1 and 2 went and fix what they found. Further publication requires fresh authorization.
