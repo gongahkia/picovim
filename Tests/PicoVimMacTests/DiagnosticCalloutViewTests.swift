@@ -32,14 +32,17 @@ struct DiagnosticCalloutViewTests {
             try await editor.watchCallouts(enabled: true)
             var found: CalloutSnapshot?
             for await notice in notices {
-                if case .callouts(let value) = notice, value.callouts.count == 3, !value.covers.isEmpty {
+                // The first report can come before the sign column moves the text two cells; another follows.
+                if case .callouts(let value) = notice, value.callouts.count == 3, !value.covers.isEmpty,
+                    value.callouts[0].column == 20
+                {
                     found = value
                     break
                 }
             }
             let snapshot = try #require(found)
             let frame = try await nextMatch(in: editor.frames, "text") {
-                $0.rows[1].map(\.text).joined().contains("undefined_name")
+                $0.rows[1].dropFirst(2).map(\.text).joined().hasPrefix("print(undefined_name")
             }
             let view = EditorView(demo: false, scale: 2)
             view.frame = CGRect(x: 0, y: 0, width: 900, height: 460)

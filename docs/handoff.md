@@ -378,9 +378,10 @@ The first runs of the [workflow](../.github/workflows/macos.yml) on `main` since
 - **Row layers, a test fault, fixed:** `rowsMatchAWholeRedraw` compared pictures at 2x, but GitHub's Macs have a 1x display, so the rows were drawn at 1x. Forcing 1x here gave the same failure. The test's windows are now always 2x. A failing run uploads both pictures (`PICOVIM_TEST_PICTURES`) with its log.
 - **nvim-cmp on the command line, a test race:** cmp closes its menu before it types the choice; the test now waits for the text.
 - **Product bug, fixed:** a Neovim that quit just as its window closed could leave the window open with "Socket is not connected". macOS's `send` returns `ENOTCONN` when the other end closes during the call (about one in five of 140,000 forced races); `writeChunk` now takes it as the end, like `EPIPE`. Seen once in `keyboardQuitRacingCloseFinishesWithoutARefusal`, in a full local run.
-- **Watch: diffview** left a message in `v:errmsg` in the second run and not in the third (`222313f`); the test now prints it.
+- **Three more test races, fixed:** diffview was closed while it still loaded the staged file, which it reports as an error; the callout test took a report from before the sign column was drawn; the Trouble test counted windows before its list had closed (seen locally).
+- **Watch: neotest.** Once in a full local run, Neovim took over 5 seconds to quit after the scenario had passed. It passed 25 of 25 alone; the cause is not known.
 - Checks here: 449 tests in both modes and 74 plugin scenarios in both UIs, one test at a time. The fixes have not run on CI as of this record.
-- Next: rerun the workflow. Debug has not passed there yet, and release, composed plugin UI and the bundle checks come after it, so they have not run; the job's 20-minute limit may be too short for all of it.
+- Next: rerun the workflow. In the fourth run (`59dbc47`, 12 minutes) debug passed in full with both plugin UIs, and release stopped at the first two races above. Release with composed plugin UI, the release workloads and the bundle checks have not run there yet.
 
 ## Left to do · 23 December 2026
 

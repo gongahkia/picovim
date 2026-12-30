@@ -810,6 +810,22 @@ struct PinnedPluginTests {
                 $0.contains("Changes") && $0.contains("alpha.lua")
             }
             #expect(try await editor.state().tabpages.count == 2)
+            // Closed while it still loads the staged file, it reports an error.
+            // Asked from here, since waiting inside Neovim holds up its loading.
+            var loaded = Value.null
+            let start = ContinuousClock.now
+            while loaded != .bool(true), start.duration(to: .now) < .seconds(5) {
+                try await Task.sleep(for: .milliseconds(20))
+                loaded = try await editor.lua(
+                    """
+                    for _, buffer in ipairs(vim.api.nvim_list_bufs()) do
+                      if vim.api.nvim_buf_get_name(buffer):match('^diffview://.*:0:.*alpha%.lua$')
+                        and vim.api.nvim_buf_get_lines(buffer, 0, 1, false)[1] ~= '' then return true end
+                    end
+                    return false
+                    """)
+            }
+            #expect(loaded == .bool(true))
             try await editor.input(":DiffviewClose<CR>")
             _ = try await nextMatch(in: editor.frames, "diffview closed") { !$0.contains("Changes") }
             #expect(try await editor.state().tabpages.count == 1)
@@ -1385,7 +1401,14 @@ struct PinnedPluginTests {
         #expect(jumped == .bool(true), "Return jumps to the diagnostic")
         try await editor.input(":Trouble diagnostics close<CR>")
         _ = try await nextMatch(in: editor.frames, "trouble closed") { !$0.contains("Pico trouble item") }
-        #expect(try await editor.state().tabpages[0].windows.count == before)
+        // Its text can go before its window does.
+        var windows = try await editor.state().tabpages[0].windows.count
+        let start = ContinuousClock.now
+        while windows != before, start.duration(to: .now) < .seconds(5) {
+            try await Task.sleep(for: .milliseconds(20))
+            windows = try await editor.state().tabpages[0].windows.count
+        }
+        #expect(windows == before)
     }
 
     /// The noice scenario, kept out of `exercise` to bound the compiler's memory.
