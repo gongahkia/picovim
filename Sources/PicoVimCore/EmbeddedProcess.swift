@@ -198,7 +198,8 @@ struct EmbeddedProcess {
         while true {
             let count = bytes.withUnsafeBytes { send(channel.fileDescriptor, $0.baseAddress, $0.count, flags) }
             if count >= 0 { return count }
-            if errno == EPIPE || errno == ECONNRESET { return nil }
+            // macOS says ENOTCONN when the peer closes during the call.
+            if errno == EPIPE || errno == ECONNRESET || errno == ENOTCONN { return nil }
             if errno == EAGAIN || errno == EWOULDBLOCK { return 0 }
             if errno != EINTR { throw Self.systemError() }
         }
