@@ -83,7 +83,9 @@ package enum Git {
         package var succeeded: Bool { status == 0 }
     }
 
-    package static func run(_ arguments: [String], in directory: URL) async -> Output {
+    package static func run(
+        _ arguments: [String], in directory: URL, environment extra: [String: String] = [:]
+    ) async -> Output {
         guard let git = Executable.find("git") else {
             return Output(status: -1, output: Data(), error: "git was not found")
         }
@@ -92,7 +94,7 @@ package enum Git {
             process.executableURL = git
             process.arguments = ["-c", "core.quotepath=off", "-c", "color.ui=false"] + arguments
             process.currentDirectoryURL = directory
-            var environment = ProcessInfo.processInfo.environment
+            var environment = ProcessInfo.processInfo.environment.merging(extra) { $1 }
             // Never stop for a prompt nobody can answer.
             environment["GIT_TERMINAL_PROMPT"] = "0"
             environment["GIT_EDITOR"] = "true"

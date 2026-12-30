@@ -1,4 +1,5 @@
 import AppKit
+import PicoVimCore
 import PicoVimPresentation
 import Testing
 
@@ -6,12 +7,14 @@ import Testing
 
 @MainActor
 struct SettingsWindowTests {
-    private func open(_ changed: @escaping (Preferences) -> Void = { _ in }) throws -> (
+    private func open(
+        commandLine: CommandLineSetup? = nil, _ changed: @escaping (Preferences) -> Void = { _ in }
+    ) throws -> (
         SettingsWindowController, SettingsView
     ) {
         _ = NSApplication.shared
         let defaults = try #require(UserDefaults(suiteName: "picovim-settings-\(UUID().uuidString)"))
-        let controller = SettingsWindowController(Preferences(defaults), changed: changed)
+        let controller = SettingsWindowController(Preferences(defaults), commandLine: commandLine, changed: changed)
         return (controller, try #require(controller.window?.contentView as? SettingsView))
     }
 
@@ -76,6 +79,59 @@ struct SettingsWindowTests {
         #expect(!box.isHidden && shown.count == view.list.rows.count * 2 + 2)
         box.performClick(nil)
         #expect(saved?.nativeSurfaces.symmetricDifference(before).count == 1)
+    }
+
+    @Test func theCommandAndGitsEditorAreSwitchedFromHere() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent("picovim-\(UUID().uuidString)")
+        defer { try? files.removeItem(at: root) }
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        let config = root.appendingPathComponent("gitconfig")
+        try "".write(to: config, atomically: true, encoding: .utf8)
+        let setup = CommandLineSetup(
+            launcher: root.appendingPathComponent("PicoVim.app/Contents/Resources/bin/picovim"),
+            folder: root.appendingPathComponent("bin"), environment: ["GIT_CONFIG_GLOBAL": config.path])
+        let (controller, view) = try open(commandLine: setup)
+        func box(_ label: String) throws -> NSButton {
+            try #require(view.pages[0].rows.first { $0.label == label }?.items.first?.view as? NSButton)
+        }
+        let (link, git) = (try box("Terminal"), try box("Git"))
+        func settled() async throws {
+            for _ in 0..<500 where !link.isEnabled || !git.isEnabled { try await Task.sleep(for: .milliseconds(10)) }
+            try #require(link.isEnabled && git.isEnabled)
+        }
+        #expect(!link.isEnabled && !git.isEnabled, "until the disk is read")
+        try await settled()
+        #expect(link.state == .off && git.state == .off)
+        for on in [true, false] {
+            link.performClick(nil)
+            try await settled()
+            git.performClick(nil)
+            try await settled()
+            #expect(await setup.state() == .init(linked: on, editsGit: on))
+            #expect(link.state == (on ? .on : .off) && git.state == link.state)
+        }
+
+        // A change made in a terminal shows when the window comes forward.
+        try await setup.setEditsGit(true)
+        controller.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
+        for _ in 0..<500 where git.state == .off { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(git.state == .on)
+
+        // Someone else's command stays, the switch goes back and the reason is given.
+        try "mine".write(to: setup.link, atomically: true, encoding: .utf8)
+        var reported: [String] = []
+        controller.report = { reported.append($0) }
+        link.performClick(nil)
+        try await settled()
+        #expect(link.state == .off && reported.count == 1 && reported[0].contains("left it alone"))
+        #expect(try String(contentsOf: setup.link, encoding: .utf8) == "mine")
+
+        // Outside an app bundle there is nothing to link.
+        let (bare, plain) = try open()
+        defer { withExtendedLifetime(bare) {} }
+        let off = plain.pages[0].rows.filter { ["Terminal", "Git"].contains($0.label) }
+        #expect(off.count == 2 && off.allSatisfy { ($0.items.first?.view as? NSButton)?.isEnabled == false })
     }
 
     @Test func theAppIconIsChosenByColoursAndTheme() throws {
@@ -148,7 +204,10 @@ struct SettingsWindowTests {
     }
 
     @Test func everyPageFitsAndNothingOverlaps() throws {
-        let (controller, view) = try open()
+        let setup = CommandLineSetup(
+            launcher: URL(fileURLWithPath: "/nowhere/picovim"), folder: URL(fileURLWithPath: "/nowhere"),
+            environment: ["GIT_CONFIG_GLOBAL": "/dev/null"])
+        let (controller, view) = try open(commandLine: setup)
         defer { withExtendedLifetime(controller) {} }
         for index in view.pages.indices {
             view.picker.selectedSegment = index

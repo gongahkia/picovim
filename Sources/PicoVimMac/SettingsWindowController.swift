@@ -1,12 +1,15 @@
 import AppKit
+import PicoVimCore
 import PicoVimPresentation
 
 /// A small settings window. Neovim's own options stay in the user's config:
-/// `guifont` wins over the font here, and nothing here writes dotfiles.
+/// `guifont` wins over the font here. Only the Terminal and Git switches write
+/// outside PicoVim's own settings.
 @MainActor
 package final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private var preferences: Preferences
     private let changed: (Preferences) -> Void
+    private let commandLine: CommandLineSetup?
     private let font = NSPopUpButton()
     private let size = NSTextField()
     private let sizeStepper = NSStepper()
@@ -43,6 +46,13 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
     private let trail = NSSlider(value: 0.7, minValue: 0, maxValue: 1, target: nil, action: nil)
     private let iconColors = IconPicker()
     private let iconTheme = NSPopUpButton()
+    private let commandLink = checkbox("Install the picovim command")
+    private let gitEditor = checkbox("Use PicoVim as Git's editor")
+    private var changingCommandLine = false
+    /// Counts reads and changes, so an overtaken read is not shown.
+    private var commandLineTurn = 0
+    /// Explains a switch that could not change.
+    var report: (String) -> Void = { _ in }
     private let ghosttyNote = NSTextField(labelWithString: "")
 
     private static let systemFont = "System Monospaced"
@@ -60,8 +70,12 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         .newWindow: "A new window", .frontWindow: "The front window",
     ]
 
-    package init(_ preferences: Preferences, changed: @escaping (Preferences) -> Void) {
+    /// Without `commandLine`, as outside an app bundle, its switches are off and disabled.
+    package init(
+        _ preferences: Preferences, commandLine: CommandLineSetup? = nil, changed: @escaping (Preferences) -> Void
+    ) {
         self.preferences = preferences
+        self.commandLine = commandLine
         self.changed = changed
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 660, height: 590),
@@ -79,6 +93,14 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         window.delegate = self
         build()
         reload(preferences)
+        report = { [weak self] message in
+            guard let window = self?.window else { return }
+            let alert = NSAlert()
+            alert.messageText = "PicoVim could not change this setting."
+            alert.informativeText = message
+            alert.beginSheetModal(for: window)
+        }
+        refreshCommandLine()
         window.center()
     }
 
@@ -194,6 +216,11 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
             control.target = self
             control.action = #selector(controlChanged(_:))
         }
+        for box in [commandLink, gitEditor] {
+            box.target = self
+            box.action = #selector(commandLineChanged(_:))
+            box.isEnabled = false
+        }
         size.target = self
         size.action = #selector(controlChanged(_:))
         neovim.target = self
@@ -222,6 +249,17 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
                         "Applies when PicoVim starts from Finder or the Dock. After the first launch Neovim starts with what the shell last reported and takes any changes when it answers.",
                     keywords: "startup speed launch"),
                 SettingsRow("Open files in", [openFiles], keywords: "finder"),
+                SettingsRow(
+                    "Terminal", [commandLink],
+                    note: commandLine == nil
+                        ? "Open PicoVim.app from your Applications folder to change this and Git's editor."
+                        : "Links it in ~/.local/bin, which your shell's PATH has to include.",
+                    keywords: "command line cli shell path symlink unlink"),
+                SettingsRow(
+                    "Git", [gitEditor],
+                    note:
+                        "For commit messages and rebases; close the window to carry on. Switched off, the editor you had before returns. GIT_EDITOR overrides this.",
+                    keywords: "commit message core.editor"),
                 SettingsRow("Windows", [quitLast]),
                 SettingsRow("Windows", [windowTabs]),
                 SettingsRow("Keys", [holdToRepeat], keywords: "keyboard"),
@@ -367,6 +405,47 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         updateTranslucency()
         changed(next)
     }
+
+    /// Shows what is on disk, which a terminal may have changed.
+    private func refreshCommandLine() {
+        guard let commandLine, !changingCommandLine else { return }
+        commandLineTurn += 1
+        let turn = commandLineTurn
+        Task { [weak self] in
+            let state = await commandLine.state()
+            guard let self, turn == self.commandLineTurn else { return }
+            self.show(state)
+        }
+    }
+
+    private func show(_ state: CommandLineSetup.State) {
+        commandLink.state = state.linked ? .on : .off
+        gitEditor.state = state.editsGit ? .on : .off
+        for box in [commandLink, gitEditor] { box.isEnabled = true }
+    }
+
+    @objc private func commandLineChanged(_ sender: NSButton) {
+        guard let commandLine else { return }
+        let on = sender.state == .on
+        let link = sender === commandLink
+        changingCommandLine = true
+        commandLineTurn += 1
+        for box in [commandLink, gitEditor] { box.isEnabled = false }
+        Task {
+            var problem: String?
+            do {
+                if link { try await commandLine.setLinked(on) } else { try await commandLine.setEditsGit(on) }
+            } catch {
+                problem = (error as? CommandLineSetup.Failure)?.message ?? error.localizedDescription
+            }
+            let state = await commandLine.state()
+            changingCommandLine = false
+            show(state)
+            if let problem { report(problem) }
+        }
+    }
+
+    package func windowDidBecomeKey(_ notification: Notification) { refreshCommandLine() }
 
     private func updateTranslucency() {
         (window?.contentView as? SettingsView)?.setTranslucency(opacity: preferences.opacity, blur: preferences.blur)

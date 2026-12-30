@@ -384,6 +384,13 @@ The first runs of the [workflow](../.github/workflows/macos.yml) on `main` since
 - **Result:** the fifth run ([`ede91f0`](https://github.com/gongahkia/picovim/actions/runs/52718345964), 14 minutes of a 20-minute limit) passed every stage: debug and release tests, plugin scenarios in both UIs, release workloads and the bundle.
 - Next: the owner's [manual checks](manual-checks.md).
 
+## Terminal and Git switches · 30 December 2026
+
+- At the owner's request, Settings ▸ General links or unlinks the `picovim` command in `~/.local/bin` and makes PicoVim Git's editor or restores the previous one ([product](product.md#settings)). `CommandLineSetup` in Core reads the disk each time, so changes made in a terminal show when Settings comes forward.
+- Turning the link off while `core.editor` is a bare `picovim --wait` rewrites that to the app's full path, so Git keeps working.
+- Checks: 454 tests in both modes, 74 plugin scenarios in both UIs, strict lint, a picture of the General page. Tests use a disposable folder and `GIT_CONFIG_GLOBAL`, never the real ones.
+- Not tried in the real app, and not pushed as of this record.
+
 ## Left to do · 23 December 2026
 
 Built: to-do items 3 to 41 of the [running to-do](native-ui.md#running-to-do-17-december-2026). Item 12 covers Telescope and Snacks; fzf-lua keeps its results inside the fzf process, so it stays terminal-drawn.

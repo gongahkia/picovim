@@ -79,7 +79,7 @@ picovim .                        # open a project folder as Neovim's working dir
 git config --global core.editor 'picovim --wait'   # returns Neovim's exit status, so :cq aborts
 ```
 
-Each window runs its own Neovim. **⇧⌘N** opens another in the same folder, **⌘+** / **⌘−** / **⌘0** or a pinch zoom, **⇧⌘P** opens the [command palette](docs/product.md#command-palette) and **⌘,** opens [Settings](docs/product.md#settings). A Finder or Dock launch reads `PATH` from your login shell, so language servers, version managers and `:terminal` find the same tools as in your terminal.
+Each window runs its own Neovim. **⇧⌘N** opens another in the same folder, **⌘+** / **⌘−** / **⌘0** or a pinch zoom, **⇧⌘P** opens the [command palette](docs/product.md#command-palette) and **⌘,** opens [Settings](docs/product.md#settings), where you can also link the `picovim` command and make PicoVim Git's editor, or undo either. A Finder or Dock launch reads `PATH` from your login shell, so language servers, version managers and `:terminal` find the same tools as in your terminal.
 
 ### Linux (Omarchy, x86_64)
 

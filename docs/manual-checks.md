@@ -43,6 +43,7 @@ These need a build newer than `7295e3d`, not installed as of 25 December:
 - [ ] **Settings.** ⌘, opens promptly and pages switch at once. Search for "font", "blur" and "tabs", change a setting from the results, then clear the search.
 - [ ] **App icon.** In Settings ▸ Appearance pick a few colour sets: the Dock icon follows at once. With "Match macOS", switch macOS between light and dark. Quit and reopen: the choice is kept.
 - [ ] **Launch from a shell.** `picovim file +12` opens at line 12. `git commit` with `picovim --wait` as the editor waits for the window to close.
+- [ ] **Terminal and Git switches** (Settings ▸ General; needs a build newer than `c070b8b`). Both show what is set up now. Switch Terminal off: a new shell has no `picovim`, and `git commit` still opens PicoVim. Switch Git off: `git commit` opens your previous editor. Switch both back on.
 - [ ] **Insert-mode jump.** An earlier automated session saw the cursor jump to another line once while in Insert mode. Watch for that and note what you had just done.
 - [ ] **Menus and clipboard.** Edit ▸ Cut and Paste on a multi-line Visual selection, then Undo.
 

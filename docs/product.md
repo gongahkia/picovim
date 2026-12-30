@@ -289,7 +289,7 @@ The list refreshes every 3 seconds, and faster while something is working. Witho
 
 ## Settings
 
-**⌘,** opens a settings window with General, Appearance, Cursor and Native UI pages. The search field (⌘F) finds settings on every page by name, note, menu choice or a related word, such as "transparency", and the results work in place. Nothing in it writes Neovim configuration.
+**⌘,** opens a settings window with General, Appearance, Cursor and Native UI pages. The search field (⌘F) finds settings on every page by name, note, menu choice or a related word, such as "transparency", and the results work in place. Nothing in it writes Neovim configuration. Only the Terminal and Git switches change files outside PicoVim's own settings.
 
 On the first launch with no saved appearance, PicoVim reads Ghostty's configuration (font, size, style, padding, opacity, blur, theme background and `macos-option-as-alt`) and saves those as its settings. It happens once and only reads files. Without Ghostty the defaults apply: the system monospaced font at 14 pt, 4 pt padding and an opaque window.
 
@@ -299,6 +299,8 @@ On the first launch with no saved appearance, PicoVim reads Ghostty's configurat
 | Tabs | Default tab policy for normal windows. Command-line flags win. |
 | Command keys | Mac shortcuts or Neovim `<D-…>` mappings. `PICOVIM_COMMAND_KEYS` wins. |
 | Neovim | An explicit executable. `PICOVIM_NVIM` wins. |
+| Terminal | Links the `picovim` command in `~/.local/bin` to the app in use, or removes that link. A `picovim` that isn't PicoVim's is left alone. Your shell's `PATH` has to include the folder. |
+| Git | Sets Git's global `core.editor` to this app with `--wait`; it works without the link. The editor it replaces is kept in Git's configuration as `picovim.previousEditor` and returns when you switch this off. `GIT_EDITOR` wins. Both switches show what is on disk, and work only in the bundled app. |
 | Environment | Read the login shell's environment for Finder and Dock launches, with or without interactive files such as `.zshrc`. Later launches start Neovim at once with the well-known variables remembered from last time (`PATH`, `EDITOR`, `JAVA_HOME` and similar) and pass on what changed when the shell answers; values your configuration set stay. If the shell exports a variable PicoVim doesn't know, which could be a secret, nothing is remembered and Neovim waits for the shell. |
 | Open files in | A new window or the front window, for Finder opens. |
 | Native UI | One switch per native surface (notifications and progress, Packages, and each later one). Off, the surface's menu item and shortcut go away and the key reaches Neovim, so your own mapping or plugin takes over. ⌘ keys reach PicoVim only when one of its menu items owns them, and never when you mapped that key in Neovim. |

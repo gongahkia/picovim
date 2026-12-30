@@ -800,7 +800,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemVali
     @objc func showSettings(_ sender: Any?) {
         let controller =
             settings
-            ?? SettingsWindowController(preferences) { [weak self] in self?.apply($0) }
+            ?? SettingsWindowController(preferences, commandLine: CommandLineSetup(bundle: .main)) { [weak self] in
+                self?.apply($0)
+            }
         settings = controller
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
