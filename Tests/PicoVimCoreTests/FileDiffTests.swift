@@ -50,10 +50,11 @@ struct FileDiffTests {
         #expect(Set(removed.compactMap(\.repeated)) == [12])
         // One removed block, then one added, with no bracket between.
         let kinds = hunk.lines.map(\.kind)
-        #expect(
-            kinds == [.context] + Array(repeating: .removed, count: 11) + Array(repeating: .added, count: 7) + [
-                .context, .context,
-            ])
+        #expect(kinds.count == 21)
+        #expect(kinds.first == .context)
+        #expect(kinds.dropFirst().prefix(11).allSatisfy { $0 == .removed })
+        #expect(kinds.dropFirst(12).prefix(7).allSatisfy { $0 == .added })
+        #expect(kinds.dropFirst(19).allSatisfy { $0 == .context })
     }
 
     @Test func separateEditsStaySeparate() throws {
