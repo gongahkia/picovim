@@ -371,16 +371,22 @@ extension NeovimSession {
         local function snacks_snapshot(buffer, picker)
           local entries, selected = {}, nil
           local count = picker.list:count()
+          -- The panel drops icons, and without an icon plugin each lookup
+          -- searches the whole runtime path, so rows are formatted without.
+          local icons = (picker.opts.icons or {}).files or {}
+          local with_icons = icons.enabled
           for index = 1, math.min(count, limit) do
             local item = picker.list:get(index)
             if item then
               -- The picker's own format: a match's line and text, a symbol's name.
               local text = item.text
+              icons.enabled = false
               local shown, line = pcall(function()
                 Snacks.picker.util.resolve(item)
                 local parts = Snacks.picker.highlight.resolve(picker.format(item, picker), 160)
                 return (Snacks.picker.highlight.to_text(parts))
               end)
+              icons.enabled = with_icons
               if shown and vim.trim(line) ~= '' then text = vim.trim(line) end
               local ok, path = pcall(Snacks.picker.util.path, item)
               entries[#entries + 1] = {

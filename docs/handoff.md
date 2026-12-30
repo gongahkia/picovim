@@ -351,7 +351,7 @@ The owner chose the "p" with a block cursor as the app icon and asked for colour
 - Native text that ignored the colour scheme is fixed, and Telescope's preview shows in small windows. Any new `NSTextView` or attributed string needs an explicit label colour: AppKit's default is fixed black.
 - Newly tested: a failed Mason install, lazy.nvim's Clean, which-key's scroll keys, CodeCompanion and CopilotChat.
 - Checks: 436 tests with and without separate windows, 74 pinned-plugin scenarios with native UI, strict lint. Nothing was tried in a focused window. The memory soak was not repeated.
-- Next: the owner's [manual checks](manual-checks.md); then Snacks' picker, the slowest one in Neovim.
+- Next: the owner's [manual checks](manual-checks.md). Snacks' picker followed on 30 December, below.
 
 ## Diffs in place, discarding, debugger lists · 27 December 2026
 
@@ -361,6 +361,13 @@ The owner chose the "p" with a block cursor as the app icon and asked for colour
 - Not seen: the question before discarding, and anything in a focused window.
 - Same day, at the owner's request: staging, unstaging and discarding single changes or lines, files by importance, and changing a variable's value. 449 tests both ways and the 74 plugin scenarios pass. Not tried with a mouse.
 - Left: commits still to pull.
+
+## Snacks' picker · 30 December 2026
+
+- Opening it cost Neovim about 1,160 million instructions, now about 290 ([figures](performance.md#every-plugins-screen--27-december-2026)). PicoVim's rows looked up an icon each, then dropped it; `snacks_snapshot` in `Pickers.swift` now formats them without.
+- Checks: 74 pinned-plugin scenarios with native and composed UI (the new check fails without the fix), strict lint, both probes. The full suite of 449 tests did not pass in one run: at load 20–30, six tests failed without separate windows and five with, mostly timeouts. Their six suites pass in both modes one test at a time.
+- Not checked: a focused window, or Snacks with an icon plugin installed. Not installed or pushed as of this record.
+- Next: the owner's [manual checks](manual-checks.md).
 
 ## Left to do · 23 December 2026
 

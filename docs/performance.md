@@ -374,7 +374,9 @@ One run at load 11–13, five openings each. *Later* columns are the best of the
 
 **Launch.** Six alternating launches each of the 24 December version and this one, with the owner's configuration and no window shown: 689 and 670 ms median to the first drawn screen with this README, 531 and 523 without a file, and the same work (about 935 and 907 million instructions). The surfaces added since cost launch nothing measurable. The 249 ms of 24 December came from a quieter Mac or another file; it was not reproduced. Neovim alone needs about 300 ms with that configuration and the README.
 
-**Left as they are.** Opening Problems (265) and Settings (500) is mostly macOS laying out its own controls. NERDTree needs about 300 ms by itself in a folder of 300 files. nvim-cmp's 60 ms are its own debounce. Not looked into: Snacks' picker (1,160 in Neovim) and why Packages fills late without working.
+**Left as they are.** Opening Problems (265) and Settings (500) is mostly macOS laying out its own controls. NERDTree needs about 300 ms by itself in a folder of 300 files. nvim-cmp's 60 ms are its own debounce. Not looked into: why Packages fills late without working.
+
+**Snacks' picker, 30 December 2026.** Most of its work was PicoVim's: formatting up to 300 rows for the panel looked up an icon for each, and with no icon plugin installed every lookup is a failed `require` that searches the whole runtime path. The panel drops those icons, so rows are now formatted with Snacks' own `icons.files.enabled` off. Two alternating pairs of release builds at load 17–22, later openings: Neovim's work went from 1,163–1,637 to 290–298 million instructions, and drawn from 264–457 to 173–228 ms. The first opening went from about 1,840 to 490. What remains is mostly Snacks' own windows, list and preview. Not measured: with an icon plugin installed, where lookups succeed and the gain should be smaller.
 
 ## Apple silicon soak · 17 December 2026
 

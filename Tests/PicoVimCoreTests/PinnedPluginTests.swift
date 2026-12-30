@@ -1824,6 +1824,17 @@ struct PinnedPluginTests {
                 return total > 2 and shown == 0 and vim.api.nvim_get_current_win() == picker.input.win.win
                 """)
             #expect(hidden == .bool(true))
+            // The list drops icons, so its rows look none up: each lookup without an icon plugin searches the runtime path.
+            let lookups = try await editor.lua(
+                """
+                local picker, icon, count = Snacks.picker.get({ tab = false })[1], Snacks.util.icon, 0
+                Snacks.util.icon = function(...) count = count + 1 return icon(...) end
+                local before = picker.opts.icons.files.enabled
+                picker.__picovim_send()
+                Snacks.util.icon = icon
+                return { count, picker.opts.icons.files.enabled == before }
+                """)
+            #expect(lookups == .array([.int(0), .bool(true)]))
         } else if source == "mini.pick" {
             let hidden = try await editor.lua(
                 "return vim.api.nvim_win_get_config(MiniPick.get_picker_state().windows.main).hide")
