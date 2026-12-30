@@ -5,7 +5,9 @@ import Testing
 @testable import PicoVimCore
 
 struct TodoTests {
-    @Test func keywordCommentsAreFoundWithTheirSeverityAndMessage() async throws {
+    /// With ripgrep where it is installed, `git grep` and `grep`.
+    @Test(arguments: ["rg", "git grep", "grep"])
+    func keywordCommentsAreFoundWithTheirSeverityAndMessage(tool: String) async throws {
         let root = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(
             "picovim-todo-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -17,7 +19,9 @@ struct TodoTests {
         -- TODOS: not a keyword, nor is todo: in lower case
         """.write(to: root.appendingPathComponent("a.lua"), atomically: true, encoding: .utf8)
         try "XXX: odd\n".write(to: root.appendingPathComponent("b.txt"), atomically: true, encoding: .utf8)
-        let found = await TodoSearch.run(TodoKeyword.defaults, in: root)
+        if tool == "git grep" { try gitInit(root) }
+        let found = await TodoSearch.run(
+            TodoKeyword.defaults, in: root, ripgrep: tool == "rg" ? Executable.find("rg") : nil)
         let summary = found.todos.map { "\($0.path):\($0.line) \($0.source) \($0.severity) \($0.message)" }.sorted()
         #expect(
             summary == [

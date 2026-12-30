@@ -4,6 +4,17 @@ import Testing
 
 @testable import PicoVimCore
 
+/// A real repository, so that ignore files count for `git grep` too.
+func gitInit(_ root: URL) throws {
+    let process = Process()
+    let git: URL = try #require(Executable.find("git"))
+    process.executableURL = git
+    process.arguments = ["init", "-q", root.path]
+    try process.run()
+    process.waitUntilExit()
+    try #require(process.terminationStatus == 0)
+}
+
 struct WorkspaceSearchTests {
     private func project() throws -> URL {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("picovim-search-\(UUID().uuidString)")
@@ -17,8 +28,7 @@ struct WorkspaceSearchTests {
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try text.write(to: url, atomically: true, encoding: .utf8)
         }
-        try FileManager.default.createDirectory(
-            at: root.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        try gitInit(root)
         return root
     }
 
@@ -48,18 +58,19 @@ struct WorkspaceSearchTests {
         #expect(SearchContext(ignoreCase: true).caseSensitive == false)
     }
 
-    @Test func searchAndListRespectIgnoreFiles() async throws {
+    @Test(arguments: [true, false]) func searchAndListRespectIgnoreFiles(ripgrep: Bool) async throws {
+        let rg = ripgrep ? Executable.find("rg") : nil
         let root = try project()
         defer { try? FileManager.default.removeItem(at: root) }
         let index = await FileIndex.list(root)
         #expect(Set(index.paths) == ["a.lua", "src/b.lua", "notes.txt", ".gitignore"] || index.source == "walk")
-        let result = await WorkspaceSearch.run(.init("foo", caseSensitive: false), in: root)
+        let result = await WorkspaceSearch.run(.init("foo", caseSensitive: false), in: root, ripgrep: rg)
         let found = Set(result.matches.map { "\($0.path):\($0.line)" })
         #expect(found.isSuperset(of: ["a.lua:1", "a.lua:2", "src/b.lua:1", "src/b.lua:2"]))
-        if result.tool == "rg" { #expect(!found.contains("build/skip.lua:1")) }
-        let exact = await WorkspaceSearch.run(.init("Foo", caseSensitive: true), in: root)
+        #expect(!found.contains("build/skip.lua:1"))
+        let exact = await WorkspaceSearch.run(.init("Foo", caseSensitive: true), in: root, ripgrep: rg)
         #expect(exact.matches.map(\.line) == [1])
-        let limited = await WorkspaceSearch.run(.init("foo", caseSensitive: false), in: root, limit: 2)
+        let limited = await WorkspaceSearch.run(.init("foo", caseSensitive: false), in: root, limit: 2, ripgrep: rg)
         #expect(limited.matches.count == 2 && limited.truncated)
     }
 

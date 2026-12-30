@@ -243,7 +243,11 @@ package struct WorkspaceSearch: Sendable, Equatable {
 
     /// `path:line:column:text` from `git grep --column` or `grep -n`
     /// (without a column, the first literal occurrence is used).
-    package static func parseGrep(_ line: Substring, _ options: Options) -> Match? {
+    /// `expression` is the compiled pattern of a regex search, since neither
+    /// tool says how long a match is.
+    package static func parseGrep(
+        _ line: Substring, _ options: Options, expression: NSRegularExpression? = nil
+    ) -> Match? {
         let parts = line.split(separator: ":", maxSplits: 3, omittingEmptySubsequences: false)
         guard parts.count >= 3, let number = Int(parts[1]) else { return nil }
         var path = String(parts[0])
@@ -262,16 +266,28 @@ package struct WorkspaceSearch: Sendable, Equatable {
             }
         }
         if text.utf8.count > 400 { text = String(text.prefix(400)) }
+        var width = options.regex ? 1 : options.text.utf8.count
+        let whole = NSRange(text.startIndex..., in: text)
+        for found in expression?.matches(in: text, range: whole) ?? [] {
+            guard let range = Range(found.range, in: text) else { continue }
+            let place = text.utf8.distance(from: text.startIndex, to: range.lowerBound) + 1
+            // git grep names the column; grep does not, so the first one counts.
+            if parts.count == 4, Int(parts[2]) != nil, place != column { continue }
+            column = place
+            width = text[range].utf8.count
+            break
+        }
         let start = min(column - 1, text.utf8.count)
-        let width = options.regex ? 1 : options.text.utf8.count
         return Match(
             path: path, line: number, column: column, text: text, range: start..<min(start + width, text.utf8.count))
     }
 
-    package static func run(_ options: Options, in root: URL, limit: Int = 5000) async -> WorkspaceSearch {
+    package static func run(
+        _ options: Options, in root: URL, limit: Int = 5000, ripgrep: URL? = Executable.find("rg")
+    ) async -> WorkspaceSearch {
         guard !options.text.isEmpty else { return WorkspaceSearch() }
         var result = WorkspaceSearch()
-        if let rg = Executable.find("rg") {
+        if let rg = ripgrep {
             result.tool = "rg"
             let complete = await ToolRun.lines(rg, ripgrepArguments(options), in: root) { line in
                 for match in parseRipgrep(line) {
@@ -292,7 +308,8 @@ package struct WorkspaceSearch: Sendable, Equatable {
             result.tool = "git grep"
             arguments = ["grep", "-n", "--column", "-I", "--no-color", "--untracked"]
             if options.caseSensitive != true { arguments.append("-i") }
-            if !options.regex { arguments.append("-F") } else { arguments.append("-E") }
+            // -P, since on macOS -E knows no \b, \d or \w, which ripgrep does.
+            arguments.append(options.regex ? "-P" : "-F")
             if options.wholeWord { arguments.append("-w") }
             arguments += ["-e", options.text, "--"] + options.globs
         } else {
@@ -305,8 +322,12 @@ package struct WorkspaceSearch: Sendable, Equatable {
             for glob in options.globs { arguments.append("--include=\(glob)") }
             arguments += ["-e", options.text, "."]
         }
+        let expression =
+            options.regex
+            ? try? NSRegularExpression(
+                pattern: options.text, options: options.caseSensitive == true ? [] : .caseInsensitive) : nil
         let complete = await ToolRun.lines(tool, arguments, in: root) { line in
-            guard let match = parseGrep(line, options) else { return true }
+            guard let match = parseGrep(line, options, expression: expression) else { return true }
             guard result.matches.count < limit else { return false }
             result.matches.append(match)
             return true

@@ -23,16 +23,16 @@ package struct TodoKeyword: Sendable, Equatable {
 package enum TodoSearch {
     /// Finds `KEYWORD:` comments (also `KEYWORD(author):`) under `root` with
     /// the same search as Find in Files, as problems with paths relative to `root`.
-    package static func run(_ keywords: [TodoKeyword], in root: URL, limit: Int = 2000) async -> (
-        todos: [Problem], truncated: Bool
-    ) {
+    package static func run(
+        _ keywords: [TodoKeyword], in root: URL, limit: Int = 2000, ripgrep: URL? = Executable.find("rg")
+    ) async -> (todos: [Problem], truncated: Bool) {
         guard !keywords.isEmpty else { return ([], false) }
         let words = keywords.map(\.word).sorted { $0.count > $1.count }
         let pattern =
             "\\b(" + words.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|")
             + ")(\\([^)]*\\))?:"
         let search = await WorkspaceSearch.run(
-            .init(pattern, regex: true, caseSensitive: true), in: root, limit: limit)
+            .init(pattern, regex: true, caseSensitive: true), in: root, limit: limit, ripgrep: ripgrep)
         let severity = Dictionary(keywords.map { ($0.word, $0.severity) }, uniquingKeysWith: { first, _ in first })
         let todos = search.matches.compactMap { match -> Problem? in
             let bytes = Array(match.text.utf8)
