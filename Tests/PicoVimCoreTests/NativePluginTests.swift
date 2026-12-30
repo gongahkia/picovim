@@ -311,7 +311,14 @@ struct CommandLineCompletionTests {
             _ = try await next(in: editor.notices, "selection") { menu($0)?.selected == 0 ? true : nil }
             try await editor.chooseCompletion(3, from: .plugin)
             _ = try await next(in: editor.notices, "closed", closed)
-            #expect(try await editor.run("return vim.fn.getcmdline()") == .string("echo candidate04"))
+            // cmp closes its menu first, then types the text.
+            var typed = try await editor.run("return vim.fn.getcmdline()")
+            let start = ContinuousClock.now
+            while typed != .string("echo candidate04"), start.duration(to: .now) < .seconds(5) {
+                try await Task.sleep(for: .milliseconds(10))
+                typed = try await editor.run("return vim.fn.getcmdline()")
+            }
+            #expect(typed == .string("echo candidate04"))
         }
     }
 

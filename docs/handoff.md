@@ -375,10 +375,12 @@ The first runs of the [workflow](../.github/workflows/macos.yml) on `main` since
 
 - **Product bug, fixed:** without ripgrep, TODO comments got the wrong keyword and severity (`grep`), or none were found (`git grep`, whose `-E` knows no `\b` on macOS). `parseGrep` now finds the match with the pattern itself, and `git grep` uses `-P`.
 - **Tests, fixed:** `verify-macos` runs one test at a time, since together they timed out; the smooth-scroll test is skipped with Reduce Motion on.
-- **Open: row layers on macOS 15.** `rowsMatchAWholeRedraw` differs over all the text there and passes on macOS 26. Not known whether the app looks wrong or only the test's off-screen picture does. A failing run now uploads both pictures (`PICOVIM_TEST_PICTURES`) with its log.
-- **Open: diffview** left a message in `v:errmsg` once; the test now prints it.
+- **Row layers, a test fault, fixed:** `rowsMatchAWholeRedraw` compared pictures at 2x, but GitHub's Macs have a 1x display, so the rows were drawn at 1x. Forcing 1x here gave the same failure. The test's windows are now always 2x. A failing run uploads both pictures (`PICOVIM_TEST_PICTURES`) with its log.
+- **nvim-cmp on the command line, a test race:** cmp closes its menu before it types the choice; the test now waits for the text.
+- **Product bug, fixed:** a Neovim that quit just as its window closed could leave the window open with "Socket is not connected". macOS's `send` returns `ENOTCONN` when the other end closes during the call (about one in five of 140,000 forced races); `writeChunk` now takes it as the end, like `EPIPE`. Seen once in `keyboardQuitRacingCloseFinishesWithoutARefusal`, in a full local run.
+- **Watch: diffview** left a message in `v:errmsg` in the second run and not in the third (`222313f`); the test now prints it.
 - Checks here: 449 tests in both modes and 74 plugin scenarios in both UIs, one test at a time. The fixes have not run on CI as of this record.
-- Next: rerun the workflow and look at the pictures.
+- Next: rerun the workflow. Debug has not passed there yet, and release, composed plugin UI and the bundle checks come after it, so they have not run; the job's 20-minute limit may be too short for all of it.
 
 ## Left to do · 23 December 2026
 

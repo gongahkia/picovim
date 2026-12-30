@@ -80,6 +80,11 @@ struct GridLayersTests {
         }
     }
 
+    /// Pictures are taken at two pixels a point, also on a Mac without a Retina display.
+    private final class RetinaWindow: NSWindow {
+        override var backingScaleFactor: CGFloat { 2 }
+    }
+
     /// What the window server would be given.
     private func layered(_ view: EditorView) throws -> Picture {
         view.displayIfNeeded()
@@ -161,7 +166,7 @@ struct GridLayersTests {
             let view = EditorView(demo: false, scale: 2)
             view.opacity = opacity
             let host = EditorHost(editor: view, fileTabs: strips)
-            let window = NSWindow(
+            let window = RetinaWindow(
                 contentRect: CGRect(x: 0, y: 0, width: 640, height: 480), styleMask: [.titled], backing: .buffered,
                 defer: false)
             window.isReleasedWhenClosed = false
@@ -252,7 +257,7 @@ struct GridLayersTests {
             var last = try await nextMatch(in: editor.frames, "text", matching: top(50))
             let view = EditorView(demo: false, scale: 2)
             view.smoothScroll = true
-            let window = NSWindow(
+            let window = RetinaWindow(
                 contentRect: CGRect(x: 0, y: 0, width: 560, height: 400), styleMask: [.titled], backing: .buffered,
                 defer: false)
             window.isReleasedWhenClosed = false
