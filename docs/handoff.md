@@ -380,8 +380,9 @@ The first runs of the [workflow](../.github/workflows/macos.yml) on `main` since
 - **Product bug, fixed:** a Neovim that quit just as its window closed could leave the window open with "Socket is not connected". macOS's `send` returns `ENOTCONN` when the other end closes during the call (about one in five of 140,000 forced races); `writeChunk` now takes it as the end, like `EPIPE`. Seen once in `keyboardQuitRacingCloseFinishesWithoutARefusal`, in a full local run.
 - **Three more test races, fixed:** diffview was closed while it still loaded the staged file, which it reports as an error; the callout test took a report from before the sign column was drawn; the Trouble test counted windows before its list had closed (seen locally).
 - **Watch: neotest.** Once in a full local run, Neovim took over 5 seconds to quit after the scenario had passed. It passed 25 of 25 alone; the cause is not known.
-- Checks here: 449 tests in both modes and 74 plugin scenarios in both UIs, one test at a time. The fixes have not run on CI as of this record.
-- Next: rerun the workflow. In the fourth run (`59dbc47`, 12 minutes) debug passed in full with both plugin UIs, and release stopped at the first two races above. Release with composed plugin UI, the release workloads and the bundle checks have not run there yet.
+- Checks here: 449 tests in both modes and 74 plugin scenarios in both UIs, one test at a time.
+- **Result:** the fifth run ([`ede91f0`](https://github.com/gongahkia/picovim/actions/runs/52718345964), 14 minutes of a 20-minute limit) passed every stage: debug and release tests, plugin scenarios in both UIs, release workloads and the bundle.
+- Next: the owner's [manual checks](manual-checks.md).
 
 ## Left to do · 23 December 2026
 
