@@ -9,7 +9,9 @@ import Testing
 
 @MainActor
 struct SmoothScrollTests {
-    @Test func aScrollInNeovimEasesIntoPlaceInTheView() async throws {
+    // macOS Reduce Motion turns it off, as on GitHub's Macs.
+    @Test(.enabled(if: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion))
+    func aScrollInNeovimEasesIntoPlaceInTheView() async throws {
         let profile = try Profile(config: "")
         defer { withExtendedLifetime(profile) {} }
         let editor = try await profile.launch()

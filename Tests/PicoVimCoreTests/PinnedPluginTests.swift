@@ -59,7 +59,8 @@ struct PinnedPluginTests {
                     #expect(line.contains("alpha.lua") && line.contains("zeta.lua"))
                 }
                 try await exercise(scenario, in: editor)
-                #expect(try await editor.lua("return vim.v.errmsg") == .string(""))
+                let message = try await editor.lua("return vim.v.errmsg")
+                #expect(message == .string(""))
             } catch {
                 if (try? await editor.awaitingPromptInput()) == true { try? await editor.input("<CR>") }
                 let info = try? await editor.lua(

@@ -86,7 +86,8 @@ for mode in ("--tabs", "--workspaces", "--no-tabs"):
         sys.exit("Smoke child is still running")
     print("Verified smoke profile and child cleanup")
 PY
-    swift test -c "$configuration" -j 2 -Xswiftc -warnings-as-errors 2>&1 | tee "$log"
+    # One test at a time: together they starve each other on a small Mac and time out.
+    swift test -c "$configuration" -j 2 --no-parallel -Xswiftc -warnings-as-errors 2>&1 | tee "$log"
     # A missing platform target can otherwise leave a green portable suite.
     for test in liveNeovimBitmapSmoke barsUseBackingPixelsAndOldCursorRegionsAreCleared \
         drawingHonorsTheClipAndClearsAnOldLargerGrid mapsAppKitKeysWithoutReinterpretingPrintableText \

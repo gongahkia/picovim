@@ -30,6 +30,22 @@ struct GridLayersTests {
             bytes = Array(UnsafeRawBufferPointer(start: data, count: width * height * 4))
         }
 
+        /// Saves both pictures in the folder `PICOVIM_TEST_PICTURES` names, to look at a failure on another Mac.
+        func save(beside other: Picture, _ name: String) {
+            guard let folder = ProcessInfo.processInfo.environment["PICOVIM_TEST_PICTURES"] else { return }
+            for (picture, kind) in [(self, "rows"), (other, "whole")] {
+                guard let provider = CGDataProvider(data: Data(picture.bytes) as CFData),
+                    let image = CGImage(
+                        width: picture.width, height: picture.height, bitsPerComponent: 8, bitsPerPixel: 32,
+                        bytesPerRow: picture.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                        provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+                else { continue }
+                let file = URL(fileURLWithPath: folder).appendingPathComponent("\(name)-\(kind).png")
+                try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: file)
+            }
+        }
+
         /// Colour values that clearly differ, and the rows and columns they span.
         /// Curved underlines are smoothed a little differently in a layer.
         func differences(_ other: Picture) -> (count: Int, rows: ClosedRange<Int>?, columns: ClosedRange<Int>?) {
@@ -156,7 +172,9 @@ struct GridLayersTests {
             try #require(view.fileStripCount > 0 || !strips)
             // Guides and colours are drawn within rows.
             view.showIndentGuides(IndentGuides(rows: [4: [60], 5: [60, 62]], covers: []))
-            var found = try layered(view).differences(try whole(view))
+            let (first, afresh) = (try layered(view), try whole(view))
+            var found = first.differences(afresh)
+            if found.count > 0 { first.save(beside: afresh, "at-first-\(strips)-\(opacity)") }
             #expect(found.count == 0, "at first: \(found)")
 
             let steps = [

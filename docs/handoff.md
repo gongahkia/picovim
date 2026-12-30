@@ -369,6 +369,17 @@ The owner chose the "p" with a block cursor as the app icon and asked for colour
 - Not checked: a focused window, or Snacks with an icon plugin installed. Not installed or pushed as of this record.
 - Next: the owner's [manual checks](manual-checks.md).
 
+## macOS CI · 30 December 2026
+
+The first runs of the [workflow](../.github/workflows/macos.yml) on `main` since the December work (macOS 15, Xcode 16.4, Swift 6.1.2, no ripgrep, Reduce Motion on). `9496063` did not compile there; `39ba85c` did, and tests failed.
+
+- **Product bug, fixed:** without ripgrep, TODO comments got the wrong keyword and severity (`grep`), or none were found (`git grep`, whose `-E` knows no `\b` on macOS). `parseGrep` now finds the match with the pattern itself, and `git grep` uses `-P`.
+- **Tests, fixed:** `verify-macos` runs one test at a time, since together they timed out; the smooth-scroll test is skipped with Reduce Motion on.
+- **Open: row layers on macOS 15.** `rowsMatchAWholeRedraw` differs over all the text there and passes on macOS 26. Not known whether the app looks wrong or only the test's off-screen picture does. A failing run now uploads both pictures (`PICOVIM_TEST_PICTURES`) with its log.
+- **Open: diffview** left a message in `v:errmsg` once; the test now prints it.
+- Checks here: 449 tests in both modes and 74 plugin scenarios in both UIs, one test at a time. The fixes have not run on CI as of this record.
+- Next: rerun the workflow and look at the pictures.
+
 ## Left to do · 23 December 2026
 
 Built: to-do items 3 to 41 of the [running to-do](native-ui.md#running-to-do-17-december-2026). Item 12 covers Telescope and Snacks; fzf-lua keeps its results inside the fzf process, so it stays terminal-drawn.
