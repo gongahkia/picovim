@@ -5,7 +5,7 @@ import PicoVimPresentation
 
 /// ⌃⌘G: the repository's changes by section, each opening into its diff in
 /// place, with staging, discarding, a commit message editor (amend included),
-/// the history with what is not pushed yet first and, with gitsigns.nvim,
+/// the history with what is not pulled or pushed yet first and, with gitsigns.nvim,
 /// hunk commands for the current buffer. Every action is git or Neovim's own.
 @MainActor
 final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableViewDelegate, NSTextViewDelegate,
@@ -43,6 +43,7 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
     private var counts: [Section: [String: (added: Int, removed: Int)]] = [:]
     private var history: [GitCommit] = []
     private var unpushed: [String]?
+    private var incoming: (commits: [GitCommit], fetched: Date?)?
     /// Diffs by the row they belong to; empty while git is asked.
     private var diffs: [String: [FileDiff]] = [:]
     private var open: Set<String> = []
@@ -264,17 +265,30 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
         Task { @MainActor [weak self] in
             async let log = Git.log(root)
             async let waiting = Git.unpushed(root)
-            let (commits, unpushed) = await (log, waiting)
+            async let upstream = Git.incoming(root)
+            let (commits, unpushed, incoming) = await (log, waiting, upstream)
             guard let self, self.showingHistory else { return }
             self.history = commits
             self.unpushed = unpushed
+            self.incoming = incoming
             self.rebuild()
-            self.status.stringValue =
-                commits.isEmpty
-                ? "No commits yet"
-                : (unpushed == nil ? "No remote to push to · " : unpushed == [] ? "Everything is pushed · " : "")
-                    + "↩ diff · ⌘↩ opens in Neovim · ⌘C copies the hash"
+            self.status.stringValue = commits.isEmpty ? "No commits yet" : self.historyHint
         }
+    }
+
+    private var historyHint: String {
+        var parts: [String] = []
+        if unpushed == nil {
+            parts.append("No remote to push to")
+        } else if unpushed == [] {
+            parts.append(incoming?.commits.isEmpty == true ? "Nothing to push or pull" : "Everything is pushed")
+        }
+        // Git knows what to pull only from the last fetch, which PicoVim never runs.
+        if let fetched = incoming?.fetched {
+            let ago = RelativeDateTimeFormatter().localizedString(for: fetched, relativeTo: Date())
+            parts.append("Fetched " + (fetched.timeIntervalSinceNow > -60 ? "just now" : ago))
+        }
+        return (parts + ["↩ diff", "⌘↩ opens in Neovim", "⌘C copies the hash"]).joined(separator: " · ")
     }
 
     // MARK: Rows
@@ -287,6 +301,11 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
             place.map { place in table.selectedRowIndexes.filter { rows[$0].isChange }.map { $0 - place } } ?? []
         rows = []
         if showingHistory {
+            let toPull = incoming?.commits ?? []
+            if !toPull.isEmpty {
+                rows.append(.header("Not Pulled", toPull.count))
+                for commit in toPull { add(.commit(commit)) }
+            }
             let waiting = Set(unpushed ?? [])
             let first = history.filter { waiting.contains($0.hash) }
             if !first.isEmpty {
@@ -294,7 +313,7 @@ final class SourceControlPanel: OverlayPanel, NSTableViewDataSource, NSTableView
                 for commit in first { add(.commit(commit)) }
             }
             let rest = history.filter { !waiting.contains($0.hash) }
-            if !first.isEmpty, !rest.isEmpty { rows.append(.header("Pushed", 0)) }
+            if !rows.isEmpty, !rest.isEmpty { rows.append(.header("Pushed", 0)) }
             for commit in rest { add(.commit(commit)) }
         } else {
             let sections: [(String, [GitStatus.Entry], Section)] = [

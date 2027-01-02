@@ -360,7 +360,7 @@ The owner chose the "p" with a block cursor as the app icon and asked for colour
 - The debugger panel was driven off-screen with the owner's configuration, which now has nvim-dap, against a real Python program (debugpy): variables, changing one (the program's result followed), a refused value, watches, a conditional breakpoint, the call stack and the console. C, C++, Rust and Swift use Xcode's `lldb-dap`, not tried: macOS developer mode is off, and turning it on needs the owner's password.
 - Not seen: the question before discarding, and anything in a focused window.
 - Same day, at the owner's request: staging, unstaging and discarding single changes or lines, files by importance, and changing a variable's value. 449 tests both ways and the 74 plugin scenarios pass. Not tried with a mouse.
-- Left: commits still to pull.
+- Left then: commits still to pull, [added on 30 December](#commits-still-to-pull--30-december-2026).
 
 ## Snacks' picker · 30 December 2026
 
@@ -389,7 +389,14 @@ The first runs of the [workflow](../.github/workflows/macos.yml) on `main` since
 - At the owner's request, Settings ▸ General links or unlinks the `picovim` command in `~/.local/bin` and makes PicoVim Git's editor or restores the previous one ([product](product.md#settings)). `CommandLineSetup` in Core reads the disk each time, so changes made in a terminal show when Settings comes forward.
 - Turning the link off while `core.editor` is a bare `picovim --wait` rewrites that to the app's full path, so Git keeps working.
 - Checks: 454 tests in both modes, 74 plugin scenarios in both UIs, strict lint, a picture of the General page. Tests use a disposable folder and `GIT_CONFIG_GLOBAL`, never the real ones.
-- Not tried in the real app, and not pushed as of this record.
+- Pushed and installed as `8dafe5b`; [CI](https://github.com/gongahkia/picovim/actions/runs/52730301502) passed every stage. Not tried by hand.
+
+## Commits still to pull · 30 December 2026
+
+- Source Control ▸ History lists the upstream's commits HEAD lacks under **Not Pulled**, above **Not Pushed** ([product](product.md#source-control-and-debugging)). `Git.incoming` reads them as of the last fetch and the status line gives that fetch's age. PicoVim itself still never uses the network.
+- Checks: 455 tests in both modes, 74 plugin scenarios in both UIs, strict lint, pictures of the list with an open diff in a dark and a light scheme.
+- Not seen in a focused window. Not committed, installed or pushed as of this record.
+- Possible next: a Fetch button, which needs the owner's decision since it would be the first use of the network.
 
 ## Left to do · 23 December 2026
 

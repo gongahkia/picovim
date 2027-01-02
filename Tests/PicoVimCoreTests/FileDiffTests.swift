@@ -197,6 +197,54 @@ struct FileDiffTests {
         #expect(await Git.diff(commit: unpushed[0], in: root).map(\.path) == ["a.txt"])
     }
 
+    @Test func commitsStillToPullAreThoseOfTheLastFetch() async throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("picovim-pull-\(UUID().uuidString)")
+        let (mine, theirs) = (base.appendingPathComponent("mine"), base.appendingPathComponent("theirs"))
+        let remote = base.appendingPathComponent("remote").path
+        for folder in [mine, theirs] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        defer { try? FileManager.default.removeItem(at: base) }
+        func git(_ root: URL, _ arguments: String...) async {
+            let author = ["-c", "user.email=a@example.invalid", "-c", "user.name=A"]
+            let result = await Git.run(author + arguments, in: root)
+            #expect(result.succeeded, "\(arguments) \(result.error)")
+        }
+        await git(mine, "init", "-q", "--bare", "-b", "main", remote)
+        await git(mine, "init", "-q", "-b", "main")
+        #expect(await Git.incoming(mine) == nil, "no commit yet")
+        await git(mine, "commit", "-q", "--allow-empty", "-m", "first")
+        #expect(await Git.incoming(mine) == nil, "no upstream")
+        await git(mine, "remote", "add", "origin", remote)
+        await git(mine, "push", "-q", "-u", "origin", "main")
+        let pushed = try #require(await Git.incoming(mine))
+        #expect(pushed.commits.isEmpty && pushed.fetched == nil, "pushed, never fetched")
+
+        await git(theirs, "clone", "-q", remote, ".")
+        try "new\n".write(to: theirs.appendingPathComponent("new.txt"), atomically: true, encoding: .utf8)
+        await git(theirs, "add", "new.txt")
+        await git(theirs, "commit", "-q", "-m", "second")
+        await git(theirs, "commit", "-q", "--allow-empty", "-m", "third")
+        await git(theirs, "push", "-q")
+        await git(mine, "commit", "-q", "--allow-empty", "-m", "mine")
+        #expect(await Git.incoming(mine)?.commits.isEmpty == true, "unknown until a fetch")
+
+        await git(mine, "fetch", "-q")
+        let waiting = try #require(await Git.incoming(mine))
+        #expect(waiting.commits.map(\.subject) == ["third", "second"])
+        #expect(abs(try #require(waiting.fetched).timeIntervalSinceNow) < 60)
+        #expect(await Git.unpushed(mine)?.count == 1, "both sides have moved on")
+        #expect(await Git.log(mine).map(\.subject) == ["mine", "first"])
+        #expect(await Git.diff(commit: waiting.commits[1].hash, in: mine).map(\.path) == ["new.txt"])
+        // From a folder inside the repository too.
+        let inside = mine.appendingPathComponent("inside")
+        try FileManager.default.createDirectory(at: inside, withIntermediateDirectories: true)
+        #expect(await Git.incoming(inside)?.fetched == waiting.fetched)
+
+        await git(mine, "merge", "-q", "--no-edit", "@{upstream}")
+        #expect(await Git.incoming(mine)?.commits.isEmpty == true)
+    }
+
     @Test func linesTakeNeovimsColours() async throws {
         try await withEditor { editor in
             _ = try await editor.lua("vim.cmd('syntax on') vim.api.nvim_set_hl(0, '@keyword', { fg = 0x112233 })")

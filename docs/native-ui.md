@@ -150,13 +150,12 @@ Agreed with the owner on 17 December 2026 as a list to work through, not yet sta
 | 42 | Built-in gaps: **built 25 December 2026** | Bucket 1 | Searching `:help` topics, the change list beside marks and registers, and Neovim's numbered questions (several tag matches, a swap file) as native choices |
 | 43 | Popular plugins drawn natively: **built 25 December 2026** | Bucket 2 | File trees (nvim-tree, Neo-tree, NERDTree) and fugitive's blame as rows (`Folders.swift`); blink.cmp's and coc.nvim's menus; airline, lightline and mini.statusline; mini.pick, Harpoon 1 and vim-plug in the existing panels; changes from vim-gitgutter and mini.diff; Avante, CodeCompanion and CopilotChat replies as formatted text |
 | 44 | Look-and-feel audit: **done 25 December 2026** | Both | Every panel compared from pictures, and every mirrored plugin compared with what its own users expect. Fixed and left-over points are below |
-| 45 | Source Control and debugger gaps: **built 27 December 2026** | Both | Diffs in place that tell moved code from changed code (`FileDiff.swift`, `DiffLineView.swift`), discarding through the Trash, commits not pushed; watches, breakpoints and nvim-dap's console in the debugger panel. Also staging and discarding single changes or lines (`DiffPart.swift`), files by importance (`FileOrder.swift`), and changing a variable's value |
+| 45 | Source Control and debugger gaps: **built 27 December 2026** | Both | Diffs in place that tell moved code from changed code (`FileDiff.swift`, `DiffLineView.swift`), discarding through the Trash, commits not pushed (and, since 30 December 2026, not pulled); watches, breakpoints and nvim-dap's console in the debugger panel. Also staging and discarding single changes or lines (`DiffPart.swift`), files by importance (`FileOrder.swift`), and changing a variable's value |
 
 The audit's fixes: panels are as tall as their lists, share one selection colour and keep key hints at the bottom. Pickers show each match's line and text, marked entries, matched and total counts, preview scrolling and Normal mode, and "next" always moves down. Packages lists what Clean deletes and asks first, says what an update brings and why a mason install failed. Trees tell staged from unstaged and show cut, copied, unsaved, bookmarked and faulty files. Blame has the commit and time. Staged diffs through gitsigns compare with HEAD, not the commit before it.
 
 Known gaps, none planned yet:
 - lualine's `on_click` handlers may act on the wrong component, and `%=` does not centre.
-- Source Control does not list commits still to pull.
 - Custom nvim-cmp and blink.cmp columns are not drawn, nor which-key's icons.
 - Snacks' explorer keeps its own look.
 

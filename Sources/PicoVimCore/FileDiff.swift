@@ -480,6 +480,18 @@ extension Git {
         return String(decoding: result.output, as: UTF8.self).split(separator: "\n").map(String.init)
     }
 
+    /// The upstream's commits HEAD lacks, newest first, and when anything was
+    /// last fetched, if ever. Nil without an upstream. As of that fetch, too.
+    package static func incoming(_ root: URL) async -> (commits: [GitCommit], fetched: Date?)? {
+        let result = await run(["log", "-n", "1000", GitCommit.format, "HEAD..@{upstream}"], in: root)
+        guard result.succeeded else { return nil }
+        let place = await run(["rev-parse", "--git-path", "FETCH_HEAD"], in: root)
+        let path = String(decoding: place.output, as: UTF8.self).trimmingCharacters(in: .newlines)
+        let file = path.hasPrefix("/") ? URL(fileURLWithPath: path) : root.appendingPathComponent(path)
+        let fetched = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
+        return (GitCommit.parse(result.output), fetched)
+    }
+
     /// Takes a file back to its staged version, or removes an untracked one.
     /// What goes is handed to `trash` first, and nothing changes if that
     /// fails. Returns an error, or nil.
